@@ -36,7 +36,10 @@ final class ScriptedModel: Sendable {
             case "worker.extract":
                 // Echo the first line that mentions NEEDLE, as an extractor would.
                 .structured(["relevant": true, "facts": [["fact": request.prompt.contains("NEEDLE") ? "NEEDLE value is 42" : "nothing special", "line": 7]]])
-            case "think.decide": .structured(["thought": "", "action": "delegate", "calls": [], "goal": .string(brief)])
+            case "think.decide": .structured(["thought": "", "action": "worker", "calls": [], "goal": .string(brief)])
+            case "tools.pick": .structured(["tools": []])
+            case "think.review": .structured(["approve": true, "reason": "helps"])
+            case "worker.split": .structured(["subtasks": []])
             default: .text(["reply"])
             }
         }
@@ -138,7 +141,7 @@ final class ScriptedModel: Sendable {
         let workspace = try Workspace()
         try workspace.write("x.txt", "x\n")
         let model = ScriptedModel(rounds: [["thought": "Two independent parts.", "action": "split", "calls": [], "subtasks": ["Count the lines of ./x.txt", "Find the file size of ./x.txt"]]])
-        let result = await run("tell me about the file x.txt", in: workspace, model: model, profile: .thorough)
+        let result = await run("count the lines of x.txt and tell me its size", in: workspace, model: model, profile: .thorough)
         #expect(result.status == .completed)
         let goals = model.prompts("agent.step").map(\.prompt)
         #expect(goals.contains { $0.contains("G Count the lines of ./x.txt") })
@@ -182,11 +185,12 @@ final class ScriptedModel: Sendable {
 @Suite struct ReplyRenderingTests {
     @Test func replyRenderingIsLabeledAndOmitsEmptySections() {
         let report = WorkReport(status: .done, findings: [Finding("threshold = 4", source: "./SlotPool.swift:L8")])
-        #expect(report.forReply(limit: 500) == "Status: done\nFound:\n- threshold = 4 (./SlotPool.swift:L8)\nNothing was changed.")
+        #expect(report.forReply(limit: 500, changeAsked: true) == "Status: done\nNothing was changed on the Mac.\nFound:\n- threshold = 4 (./SlotPool.swift:L8)")
         let changed = WorkReport(status: .partial, changes: ["Created ./a.txt"], problems: ["Approval required"])
+        #expect(!report.forReply(limit: 500).contains("Nothing was changed"), "a question gets no change line")
         #expect(changed.forReply(limit: 500) == "Status: partly done\nChanged on the Mac:\n- Created ./a.txt\nProblems:\n- Approval required")
         let ran = WorkReport(status: .done, conclusion: "Swift 6.4 is installed.", commands: ["swift --version   (in /p, exit status 0)"])
-        #expect(ran.forReply(limit: 500) == "Status: done\nConclusion: Swift 6.4 is installed.\nRan:\n- swift --version   (in /p, exit status 0)\nNothing was changed.")
+        #expect(ran.forReply(limit: 500, changeAsked: true) == "Status: done\nNothing was changed on the Mac.\nConclusion: Swift 6.4 is installed.\nRan:\n- swift --version   (in /p, exit status 0)")
         #expect(ran.rendered(limit: 500) == "S done\nA Swift 6.4 is installed.\nR swift --version   (in /p, exit status 0)")
         // Reports encoded before these fields existed still decode.
         let old = try? (["status": "done", "findings": [], "changes": [], "problems": []] as JSONValue).decode(WorkReport.self)

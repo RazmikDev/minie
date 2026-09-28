@@ -2,7 +2,7 @@ import Foundation
 import MinieCore
 import MinieTools
 
-/// The worker (dispatch) agent as a dispatcher task: its own context, fed only by the `WorkRequest`.
+/// The worker as a dispatcher task: `WorkRequest` → `WorkReport`, in its own context.
 public struct WorkerHandler: TaskHandler {
     public let kind = WorkflowKind.worker
     public let retrySafety = RetrySafety.requiresReconciliation
@@ -11,8 +11,7 @@ public struct WorkerHandler: TaskHandler {
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
         let request = try context.task.input.decode(WorkRequest.self)
-        var worker = await WorkerRun(context, request: request)
-        let outcome = try await worker.run()
+        let outcome = try await WorkerAgent(context, request: request).run()
         return TaskResult(
             status: outcome.report.status.completion,
             value: .structured(try JSONValue.encode(outcome.report)),

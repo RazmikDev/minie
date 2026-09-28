@@ -2,15 +2,17 @@ import Foundation
 import MinieCore
 import MinieTools
 
-/// The task kinds this module handles. Roots (`chat`, `respond`) delegate to `think` and `worker`; the worker
-/// spawns `worker.extract` subagents; the rest are deterministic commands and single-purpose model tasks.
+/// The task kinds this module handles. The chat delegates to `think` and `worker`; the thinker and workers ask
+/// `tools.select`; workers spawn sub-workers and `worker.extract` subagents; the rest are deterministic commands
+/// and single-purpose model tasks.
 public enum WorkflowKind {
-    /// Headless root for `minie "request"`: thinker → direct answer or worker report.
-    public static let respond: TaskKind = "respond"
-    /// Chat agent: one conversation turn (`ChatHandler.Input` → `Reply`).
+    /// Chat agent: one conversation turn (`ChatHandler.Input` → `Reply`). Every natural-language request starts
+    /// here, interactive or headless.
     public static let chat: TaskKind = "chat"
-    /// Thinker: decides whether a message needs actions on this Mac and what the worker's task is.
+    /// Thinker: decides the chat's action for a message (`ThinkRequest` → `Decision`).
     public static let think: TaskKind = "think"
+    /// ToolsSelector: tool names for a query (`ToolSelectRequest` → `ToolSelection`).
+    public static let selectTools: TaskKind = "tools.select"
     /// Worker agent: runs a `WorkRequest`, returns a `WorkReport`.
     public static let worker: TaskKind = "worker"
     /// Extraction subagent: condenses one large output into facts (`ExtractRequest` → `Extract`).
@@ -32,7 +34,7 @@ public enum WorkflowKind {
 public enum Workflows {
     public static func handlers() -> [any TaskHandler] {
         [
-            ChatHandler(), RespondHandler(), ThinkHandler(), WorkerHandler(), ExtractHandler(),
+            ChatHandler(), ThinkHandler(), ToolsSelectHandler(), WorkerHandler(), ExtractHandler(),
             SummarizeHandler(), SummarizeChunkHandler(),
             ToolHandler(WorkflowKind.listFiles, ListDirectoryTool()),
             ToolHandler(WorkflowKind.searchFiles, SearchFilesTool()) { $0.incomplete ? .partial : .completed },

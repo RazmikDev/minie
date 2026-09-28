@@ -5,7 +5,7 @@ import MinieWorkflows
 
 /// Turns a session's final value into text for a person, by decoding the typed outputs the handlers produce.
 enum ResultRendering {
-    /// The chat agent and the headless root return a `Reply`; only its text is for the user.
+    /// The chat returns a `Reply` (interactive and headless alike); only its text is for the user.
     static func reply(_ value: ResultValue?) -> String? {
         value?.decoded(Reply.self)?.reply
     }

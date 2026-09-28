@@ -43,7 +43,9 @@ struct Grounding {
 
         var definition: Definition?
         var fileNameMatched = false
-        for term in SearchTerms.extract(goal).prefix(3) {
+        // Tool names and the vocabulary of other tool groups ("git_status", "Git", "version") say which tool to use,
+        // not what to find: searching for them filled a Git question with unrelated files.
+        for term in SearchTerms.extract(goal).filter({ !ToolGroup.isToolVocabulary($0.text) }).prefix(3) {
             if !term.isFileName, let entry = localEntry(named: term.text) {
                 // A term naming an entry of the current folder ("Documentation") is covered by listing, not searching.
                 let listing = ToolCall(tool: .listDirectory, path: entry.path)

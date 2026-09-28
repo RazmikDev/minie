@@ -89,6 +89,51 @@ enum ObservationText {
         return "\(staged ? "Staged" : "Unstaged") changes in \(output.repository):\n" + text
     }
 
+    /// Git status in words, grouped by area and kind of change ("Staged, deleted (3): a, b, c"), so neither the
+    /// model nor a reader has to decode porcelain letters. A condensed paraphrase of the letter form turned deleted
+    /// and renamed files into "created" ones; this form is compact enough to be shown whole instead.
+    static func gitStatus(_ status: GitStatus, repository: String) -> String {
+        var lines = ["Repository \((repository as NSString).lastPathComponent) on branch \(status.branch ?? "(detached HEAD)")"
+            + (status.upstream.map { ", tracking \($0) (\(status.ahead) ahead, \(status.behind) behind)" } ?? "")]
+        if status.isClean { lines.append("Working tree clean: nothing staged, modified or untracked.") }
+        func groups(_ area: String, _ entries: [GitStatus.Entry], code: (GitStatus.Entry) -> String) {
+            var order: [String] = []
+            var paths: [String: [String]] = [:]
+            for entry in entries {
+                let kind = changeName(code(entry))
+                if paths[kind] == nil { order.append(kind) }
+                paths[kind, default: []].append(entry.path)
+            }
+            for kind in order {
+                let list = paths[kind] ?? []
+                lines.append("\(area), \(kind) (\(list.count)): " + list.joined(separator: ", "))
+            }
+        }
+        groups("Staged", status.staged) { $0.staged }
+        groups("Not staged", status.unstaged) { $0.unstaged }
+        if !status.conflicted.isEmpty { lines.append("Conflicted (\(status.conflicted.count)): " + status.conflicted.joined(separator: ", ")) }
+        if !status.untracked.isEmpty {
+            let shown = status.untracked.prefix(50)
+            lines.append("Untracked, new and not added (\(status.untracked.count)): " + shown.joined(separator: ", ")
+                + (status.untracked.count > shown.count ? ", and \(status.untracked.count - shown.count) more" : ""))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Porcelain status letters in words.
+    static func changeName(_ code: String) -> String {
+        switch code {
+        case "M": "modified"
+        case "A": "added"
+        case "D": "deleted"
+        case "R": "renamed"
+        case "C": "copied"
+        case "T": "type changed"
+        case "U": "unmerged"
+        default: "changed (\(code))"
+        }
+    }
+
     static func gitLog(_ output: GitTool.Output) -> String {
         "Recent commits (hash, author, date, subject):\n" + output.text
     }

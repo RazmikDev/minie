@@ -1,16 +1,14 @@
 import Foundation
 import MinieCore
 
-/// The chat agent: the human-facing layer. It keeps the conversation (recent turns + compact memory of earlier
-/// work) and turns worker reports into replies; it decides nothing about tools itself. Each turn asks the thinker
-/// whether the message needs actions, and if so hands the thinker's `WorkRequest` to the worker (child tasks with
-/// separate contexts). Raw tool output never enters this context. Headless runs do not use this agent at all.
+/// The chat as a dispatcher task: one conversation turn (`ChatHandler.Input` → `Reply`). Every natural-language
+/// request starts here; headless `minie "request"` is a one-turn chat with an empty conversation.
 public struct ChatHandler: TaskHandler {
     public struct Input: Codable, Sendable {
         @Default public var history: [ChatTurn]
         /// Compact results of earlier work (labeled `WorkReport` renderings), oldest first. Never raw tool output.
         @Default public var memory: [String]
-        /// Delegate to the worker even when the thinker would answer directly.
+        /// Hand the message to a worker even when the thinker would answer directly (`--agent`).
         @Default public var forceAgent: Bool
 
         public init(history: [ChatTurn] = [], memory: [String] = [], forceAgent: Bool = false) {
@@ -27,38 +25,131 @@ public struct ChatHandler: TaskHandler {
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
         let input = (try? context.task.input.decode(Input.self)) ?? Input()
-        let contextTokens = await context.contextSize()
-        let (history, dropped) = ChatContext.recentHistory(input.history, message: context.request.text, contextTokens: contextTokens)
-        let trimmed = dropped > 0 ? [TaskWarning("contextTrimmed", "\(dropped) older turn(s) were left out of the model context.")] : []
-        let memory = ChatContext.boundedMemory(input.memory, bytes: TokenEstimate.bytes(forTokens: contextTokens / 5))
-        let turn = try await RootTurn(context, contextTokens: contextTokens, history: history)
+        return try await ChatAgent(context).turn(input)
+    }
+}
 
-        if let (work, done) = try await turn.work(history: history, memory: memory, forceAct: input.forceAgent) {
-            return try await reply(turn, history: history, memory: memory, work: work, done: done, warnings: trimmed)
-        }
-        let text = try await turn.respond(history: history)
-        return .completed(Reply(text).value, sources: turn.environment.sources, warnings: trimmed)
+/// The chat: holds the conversation (recent turns and compact memory of earlier work, handed in by the interface
+/// as `ChatSession`) and talks to the user. Each new message makes it think: it asks the `ThinkerAgent`, which
+/// returns one of three actions, and then the chat itself either responds right away, runs the few read-only calls
+/// the thinker prepared and responds from their results, or hands the task to a `WorkerAgent` and waits for its
+/// report. Raw tool output never enters the chat's context; it sees findings and reports only.
+final class ChatAgent: LocalAgent {
+    init(_ context: TaskContext) {
+        super.init(context, role: "Chat")
     }
 
-    /// Rewrites the worker's report for the user, in the conversation's context.
-    private func reply(_ turn: RootTurn, history: [ChatTurn], memory: [String], work: WorkRequest, done: WorkOutcome, warnings: [TaskWarning]) async throws -> TaskResult {
-        let report = done.report
-        await turn.context.progress("Chat: replying from the worker's report", kind: .agent)
-        let rendered = report.forReply(limit: TokenEstimate.bytes(forTokens: turn.contextTokens * 7 / 20))
+    /// Reserve 25 % of the window for output; what remains is the prompt budget.
+    static func promptBudget(contextTokens: Int) -> Int { contextTokens * 3 / 4 }
+
+    static func requestTokens(_ message: String) -> Int {
+        TokenEstimate.tokens(message) + TokenEstimate.tokens(Prompts.assistantInstructions)
+    }
+
+    private var message: String { context.request.text }
+
+    func turn(_ input: ChatHandler.Input) async throws -> TaskResult {
+        let contextTokens = await contextTokens()
+        let promptBudget = Self.promptBudget(contextTokens: contextTokens)
+        let requestTokens = Self.requestTokens(message)
+        // Fails before any generation when the message alone overflows the prompt budget.
+        guard requestTokens < promptBudget else {
+            throw TaskFailure(.contextTooLarge, "The request is too long for the local model (about \(requestTokens) tokens, limit \(promptBudget)).")
+        }
+        let (history, dropped) = ChatContext.recentHistory(input.history, message: message, contextTokens: contextTokens)
+        let trimmed = dropped > 0 ? [TaskWarning("contextTrimmed", "\(dropped) older turn(s) were left out of the model context.")] : []
+        let memory = ChatContext.boundedMemory(input.memory, bytes: TokenEstimate.bytes(forTokens: contextTokens / 5))
+        let environment = await EnvironmentContext.gather(context, message: message, history: history)
+
+        let decision = try await think(history: history, memory: memory, forceAct: input.forceAgent)
+        switch decision.kind {
+        case .respond:
+            break
+        case .tools:
+            let outcome = await lookUp(decision.calls, goal: decision.goal)
+            return try await reply(history: history, memory: memory, environment: environment, task: WorkRequest(goal: decision.goal), performer: .tools, outcome: outcome, warnings: trimmed)
+        case .worker:
+            guard let work = decision.work else { break }
+            let outcome = try await runWorker(work)
+            // The worker found the request does not concern this folder: answer directly after all.
+            if outcome.report.status != .notApplicable {
+                return try await reply(history: history, memory: memory, environment: environment, task: work, performer: .worker, outcome: outcome, warnings: trimmed)
+            }
+        }
+        let text = try await generateText(Prompts.respond(message, history: history, memory: memory, environment: environment.lines), streamToUser: true)
+        return .completed(Reply(text).value, sources: environment.sources, warnings: trimmed)
+    }
+
+    // MARK: The three actions
+
+    /// Asks the thinker. Without a decision the safe default is to answer; nothing is looked up or changed.
+    private func think(history: [ChatTurn], memory: [String], forceAct: Bool) async throws -> Decision {
+        let (decision, _) = try await delegate(WorkflowKind.think, key: "think", title: "Thinking",
+                                               input: ThinkRequest(history: history, memory: memory, forceAct: forceAct), as: Decision.self)
+        return decision ?? .respond("the thinker did not return a decision")
+    }
+
+    /// Runs the thinker's read-only calls, in parallel, after vetting them again at the chat's own boundary: the
+    /// chat runs nothing the gate would refuse, whoever proposed it. Large outputs are condensed by extraction
+    /// subagents, so the chat reads facts, not raw text.
+    private func lookUp(_ proposed: [ToolCall], goal: String) async -> WorkOutcome {
+        let contextTokens = await contextTokens()
+        let runner = ToolRunner(context)
+        let subagents = Subagents(context: context, extractCapacity: TokenEstimate.bytes(forTokens: contextTokens / 2))
+        let vetting = CallVetting(workingDirectory: context.workingDirectory, allowed: CallVetting.allowed(mayChange: false, readOnly: true),
+                                  roots: context.policy.workspaceRoots, request: message + "\n" + goal)
+        var scratchpad = Scratchpad()
+        var calls: [ToolCall] = []
+        for call in proposed.prefix(LookupCalls.maxCalls) {
+            switch vetting.vet(call) {
+            case .success(let call): if scratchpad.admit(call) { calls.append(call) }
+            case .failure(let rejection): scratchpad.reject(rejection, thought: nil)
+            }
+        }
+        if !calls.isEmpty {
+            let share = await subagents.rawLimit(share: max(400, TokenEstimate.bytes(forTokens: contextTokens * 2 / 5) / calls.count))
+            await context.progress(calls.count == 1 ? calls[0].progressMessage : "Running \(calls.count) tools in parallel: " + calls.map(\.signature).joined(separator: ", "), kind: .tool)
+            let attempts = await runner.attemptInParallel(calls, limit: share)
+            for (call, attempt) in zip(calls, attempts) { scratchpad.record(call, attempt) }
+            await subagents.condense(&scratchpad, goal: goal)
+        }
+        return WorkOutcome(report: scratchpad.report(conclusion: nil, keepGrounding: true), warnings: scratchpad.warnings, sources: scratchpad.sources.deduplicated())
+    }
+
+    /// Hands the task to a worker (its own task and context) and waits for the report.
+    private func runWorker(_ work: WorkRequest) async throws -> WorkOutcome {
+        // When routed only by an identifier, the worker first checks deterministically whether this folder defines
+        // it; announcing a worker for what may be a general question confused users.
+        if !work.requireMatches { await announce("waiting for a worker: \(work.goal.singleLine)") }
+        let (report, result) = try await delegate(WorkflowKind.worker, key: "work", title: "Worker: \(work.goal.singleLine)", input: work, as: WorkReport.self)
+        return WorkOutcome(report: report ?? WorkReport(status: .failed, problems: result.failures.map(\.message)), warnings: result.warnings, sources: result.sources)
+    }
+
+    // MARK: Replying
+
+    /// Rewrites what the tools or the worker found for the user, in the conversation's context.
+    private func reply(history: [ChatTurn], memory: [String], environment: EnvironmentContext, task: WorkRequest, performer: Prompts.Performer, outcome: WorkOutcome, warnings: [TaskWarning]) async throws -> TaskResult {
+        let report = outcome.report
+        await announce(performer == .tools ? "replying from the tools' results" : "replying from the worker's report")
+        let contextTokens = await contextTokens()
+        let rendered = report.forReply(limit: TokenEstimate.bytes(forTokens: contextTokens * 7 / 20), changeAsked: task.mayChange)
+        // A change was asked for and none happened (refused, blocked, failed): the reply must say so.
+        let missingChange = task.mayChange && report.changes.isEmpty && report.commands.isEmpty ? report.problems : nil
         // The reply prompt keeps the 25 % output reserve: the report is fixed, memory and then history give way.
-        let fixed = Prompts.chatReply(turn.message, history: [], memory: [], work: work, report: rendered, environment: turn.environment.lines)
+        let fixed = Prompts.chatReply(message, history: [], memory: [], task: task, performer: performer, report: rendered, environment: environment.lines, missingChange: missingChange)
         let fixedTokens = TokenEstimate.tokens(fixed.instructions) + TokenEstimate.tokens(fixed.prompt)
-        let (replyMemory, replyHistory) = ChatContext.fitReplyContext(memory: memory, history: Array(history.suffix(Prompts.recentTurns)), available: turn.promptBudget - fixedTokens)
-        let request = Prompts.chatReply(turn.message, history: replyHistory, memory: replyMemory, work: work, report: rendered, environment: turn.environment.lines)
-        let text = try await turn.context.generateText(request, streamToUser: true)
-        // What the chat agent keeps for later turns: the task and its compact report, never raw output. Memory is
-        // read by the reply prompt (the human boundary), so it uses the labeled form the small model reads reliably.
-        let remembered = "Asked worker: \(work.goal.singleLine)\n" + report.forReply(limit: 600)
+        let available = Self.promptBudget(contextTokens: contextTokens) - fixedTokens
+        let (replyMemory, replyHistory) = ChatContext.fitReplyContext(memory: memory, history: Array(history.suffix(Prompts.recentTurns)), available: available)
+        let request = Prompts.chatReply(message, history: replyHistory, memory: replyMemory, task: task, performer: performer, report: rendered, environment: environment.lines, missingChange: missingChange)
+        let text = try await generateText(request, streamToUser: true)
+        // What the chat keeps for later turns: the task and its compact report, never raw output. Memory is read by
+        // the reply prompt (the human boundary), so it uses the labeled form the small model reads reliably.
+        let remembered = "\(performer == .tools ? "Looked up" : "Asked worker"): \(task.goal.singleLine)\n" + report.forReply(limit: 600, changeAsked: task.mayChange)
         return TaskResult(
             status: report.status.completion,
             value: Reply(text, memory: remembered, report: report).value,
-            warnings: warnings + done.warnings,
-            sources: (turn.environment.sources + done.sources).deduplicated()
+            warnings: warnings + outcome.warnings,
+            sources: (environment.sources + outcome.sources).deduplicated()
         )
     }
 }
@@ -68,8 +159,8 @@ public struct ChatHandler: TaskHandler {
 enum ChatContext {
     /// The most recent turns that fit half of the prompt budget after the message itself, and how many were dropped.
     static func recentHistory(_ history: [ChatTurn], message: String, contextTokens: Int) -> (kept: [ChatTurn], dropped: Int) {
-        let promptBudget = RootTurn.promptBudget(contextTokens: contextTokens)
-        let requestTokens = RootTurn.requestTokens(message)
+        let promptBudget = ChatAgent.promptBudget(contextTokens: contextTokens)
+        let requestTokens = ChatAgent.requestTokens(message)
         var kept: [ChatTurn] = []
         var spent = requestTokens
         var dropped = 0
@@ -140,7 +231,7 @@ public struct ChatSession: Sendable, Hashable {
     public mutating func record(message: String, result: SessionResult) -> String? {
         guard result.status == .completed || result.status == .partial, let reply = result.output?.decoded(Reply.self) else { return nil }
         history.append(ChatTurn(role: .user, text: message))
-        history.append(ChatTurn(role: .assistant, text: reply.reply))
+        history.append(ChatTurn(role: .assistant, text: reply.reply, checked: reply.report != nil))
         if history.count > maxTurns { history.removeFirst(history.count - maxTurns) }
         if let remembered = reply.memory {
             memory.append(remembered)

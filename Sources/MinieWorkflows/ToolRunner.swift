@@ -96,7 +96,7 @@ struct ToolRunner {
         case .gitStatus:
             let outcome = try await context.invoke(GitTool(), .init(.status, directory: path))
             guard let status = outcome.value.status else { throw TaskFailure(.toolExecutionFailed, "Could not parse git status.") }
-            return Observed(text: status.summary(repository: outcome.value.repository).clipped(to: limit), sources: outcome.sources)
+            return Observed(text: ObservationText.gitStatus(status, repository: outcome.value.repository).clipped(to: max(limit, 4_000)), sources: outcome.sources)
         case .gitDiff:
             let staged = ToolCall.wantsStagedDiff(query)
             let outcome = try await context.invoke(GitTool(), .init(staged ? .diffStaged : .diffUnstaged, directory: path))
@@ -116,7 +116,7 @@ struct ToolRunner {
         case .localeInfo:
             let outcome = try await context.invoke(LocaleInfoTool(), .init())
             return Observed(text: outcome.value.summary, sources: outcome.sources)
-        case .runCommand, .createFile, .createFolder, .moveItem, .copyItem, .replaceText:
+        case .runCommand, .createFile, .createFolder, .moveItem, .copyItem, .replaceText, .appendText:
             throw TaskFailure(.invalidInput, "\(tool.rawValue) is not a read-only tool.")
         }
     }
@@ -146,6 +146,11 @@ struct ToolRunner {
             let snapshot = try await context.invoke(ReadFileTool(), .init(path: path, maxBytes: .max))
             let outcome = try await context.invoke(ReplaceTextTool(), .init(path: path, find: call.query, replacement: call.content, expectedDigest: snapshot.value.digest))
             return Observed(text: "Replaced \(outcome.value.replacements) occurrence(s) in \(outcome.value.path).", sources: outcome.sources).noting(note)
+        case .appendText:
+            let (path, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+            let snapshot = try await context.invoke(ReadFileTool(), .init(path: path, maxBytes: .max))
+            let outcome = try await context.invoke(AppendTextTool(), .init(path: path, text: call.content, expectedDigest: snapshot.value.digest))
+            return Observed(text: "Added \(outcome.value.appendedBytes) bytes at the end of \(outcome.value.path).", sources: outcome.sources).noting(note)
         default:
             throw TaskFailure(.invalidInput, "\(call.tool.rawValue) does not change files.")
         }

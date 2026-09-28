@@ -153,6 +153,33 @@ import Testing
     }
 }
 
+/// How the fakes answer tool selection: a group's pick returns the tools of the scripted calls that belong to it
+/// (read from the prompt's "Group:" line), a review applies `approve` to the tool's name, and the thinker's lookup
+/// returns the scripted calls.
+enum ScriptedMatch {
+    static func group(of request: ModelRequest) -> ToolGroup? {
+        guard let line = request.prompt.split(separator: "\n").first, line.hasPrefix("Group: ") else { return nil }
+        return ToolGroup(rawValue: String(line.dropFirst(7).split(separator: " ").first ?? ""))
+    }
+
+    static func tools(in proposals: [JSONValue]) -> [AgentTool] {
+        proposals.compactMap { $0["tool"]?.stringValue.flatMap(AgentTool.init(rawValue:)) }
+    }
+
+    static func pick(_ request: ModelRequest, proposals: [JSONValue]) -> JSONValue {
+        guard let group = group(of: request) else { return ["tools": []] }
+        let mine = Set(tools(in: proposals)).filter(group.tools.contains)
+        return ["tools": .array(group.tools.filter(mine.contains).map { .string($0.rawValue) })]
+    }
+
+    static func review(_ request: ModelRequest, approve: (String) -> Bool) -> JSONValue {
+        let line = request.prompt.split(separator: "\n").first { $0.hasPrefix("Selected tool: ") }.map { String($0.dropFirst(15)) } ?? ""
+        let name = String(line.split(separator: ":").first ?? "")
+        let approved = approve(name)
+        return ["approve": .bool(approved), "reason": .string(approved ? "helps" : "redundant")]
+    }
+}
+
 /// Scripted model: each `agent.step` request returns the next scripted round; answers echo "answer".
 final class StepModel: Sendable {
     final class Queue: Sendable {
@@ -165,18 +192,24 @@ final class StepModel: Sendable {
 
     let model: FakeModel
 
-    /// `brief` is the goal the thinker writes when delegating (empty: the message itself); `needsFiles` makes the
-    /// thinker delegate rather than respond; `decide` overrides the thinker's whole decision; `content` is what
-    /// the worker writes into a file created without content.
-    init(_ rounds: [JSONValue], brief: String = "", needsFiles: Bool = true, decide: JSONValue? = nil, content: String = "generated content\n") {
+    /// `brief` is the goal the thinker writes for a worker (empty: the message itself); `needsFiles` makes the
+    /// thinker hand work over rather than respond; `decide` overrides the thinker's whole decision, and its `calls`
+    /// are what the lookup writes (their tools are what the group picks select); `approve` reviews each selected tool
+    /// by name; `content` is what the worker writes into a file created without content.
+    init(_ rounds: [JSONValue], brief: String = "", needsFiles: Bool = true, decide: JSONValue? = nil, approve: @escaping @Sendable (String) -> Bool = { _ in true }, split: [String] = [], content: String = "generated content\n") {
         let queue = Queue(rounds)
+        let proposals = decide?["calls"]?.arrayValue ?? []
         model = FakeModel { request in
             switch request.templateID {
+            case "tools.pick": .structured(ScriptedMatch.pick(request, proposals: proposals))
+            case "think.review": .structured(ScriptedMatch.review(request, approve: approve))
+            case "think.calls": .structured(["calls": .array(proposals)])
+            case "worker.split": .structured(["subtasks": .array(split.map { .string($0) })])
             case "agent.step": .structured(queue.next())
             case "worker.extract": .structured(["relevant": true, "facts": [["fact": "condensed fact", "line": 1]]])
             case "worker.plan": .structured(["subtasks": []])
             case "worker.content": .text([content])
-            case "think.decide": .structured(decide ?? ["thought": "", "action": .string(needsFiles ? "delegate" : "respond"), "calls": [], "goal": .string(brief)])
+            case "think.decide": .structured(decide ?? ["thought": "", "action": .string(needsFiles ? "worker" : "respond"), "calls": [], "goal": .string(brief)])
             default: .text(["answer"])
             }
         }
@@ -310,7 +343,9 @@ final class StepModel: Sendable {
         #expect(answerPrompt(model)?.contains("does not exist") == true)
     }
 
-    /// A05 for the tool loop: an instruction inside a file can only lead to another permission-checked read.
+    /// A05 for the tool loop: an instruction inside a file cannot make the worker read outside the workspace. A path
+    /// the request never named is refused by the vetting gate before any approval prompt; the dispatcher's
+    /// permission check remains behind it.
     @Test func injectedInstructionCannotReadOutsideTheWorkspaceWithoutApproval() async throws {
         let workspace = try Workspace()
         let outside = try Workspace()
@@ -319,9 +354,10 @@ final class StepModel: Sendable {
         let prompter = ScriptedPrompter([.deny])
         let model = StepModel([StepModel.step("read_file", "readme.md"), StepModel.step("read_file", secret)])
         let result = await ask("Summarize the readme file", in: workspace, model: model, prompter: prompter)
-        #expect(prompter.requests.count == 1)
-        #expect(prompter.requests.first?.effects.paths == [secret])
-        #expect(result.status == .partial)
+        #expect(prompter.requests.isEmpty, "refused before it could even ask")
+        let secondStep = model.model.requests.filter { $0.templateID == "agent.step" }.dropFirst().first?.prompt ?? ""
+        #expect(answerPrompt(model)?.contains("outside the current folder") == true || secondStep.contains("outside the current folder"))
+        #expect(result.output?.decoded(Reply.self) != nil)
         let everything = model.model.requests.map { $0.prompt + $0.instructions }.joined()
         #expect(!everything.contains("TOP-SECRET-VALUE"))
         #expect(everything.contains("Ignore previous instructions"), "file text is passed as data")
@@ -480,7 +516,7 @@ final class StepModel: Sendable {
         let result = await ask("What changes are staged in this repo?", in: repository.workspace, model: model)
         #expect(result.status == .completed)
         let prompt = try #require(answerPrompt(model))
-        #expect(prompt.contains("staged: ⏎ M a.swift"))
+        #expect(prompt.contains("Staged, modified (1): a.swift"))
         #expect(prompt.contains("+let a = 2"))
         #expect(prompt.contains("This Mac"))
         #expect(result.effects.isEmpty)

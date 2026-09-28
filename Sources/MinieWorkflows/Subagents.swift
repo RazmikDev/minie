@@ -96,7 +96,9 @@ struct Subagents {
     /// Queues subtasks as child workers (fresh contexts, run concurrently by the dispatcher) and turns each
     /// `WorkReport` into one compact observation.
     func runSubtasks(_ subtasks: [String], parent: WorkRequest) async -> [Observation] {
-        let requests = subtasks.map { WorkRequest(goal: $0, context: ["part of: \(parent.goal.singleLine)"], mayChange: parent.mayChange) }
+        // Sub-workers inherit the parent's selected tools: their subtasks are narrower, and selecting again would
+        // cost every sub-worker a generation.
+        let requests = subtasks.map { WorkRequest(goal: $0, context: ["part of: \(parent.goal.singleLine)"], mayChange: parent.mayChange, tools: parent.tools) }
         await context.progress("Queued \(requests.count) subtask\(requests.count == 1 ? "" : "s") for fresh workers", kind: .agent)
         let specs = requests.enumerated().map { index, request in
             TaskSpec(key: "sub\(index)", kind: WorkflowKind.worker, title: "Subtask: \(request.goal.singleLine)", input: (try? JSONValue.encode(request)) ?? .null)

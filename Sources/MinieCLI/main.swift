@@ -45,7 +45,8 @@ case .request(var text):
         text += "\n<data>\n\(piped.text)\n</data>"
         if piped.truncated { standardError.write(Style.yellow("warning: stdin was truncated to 1 MiB") + "\n") }
     }
-    runtime.exit(with: try await runtime.run(text, kind: WorkflowKind.respond, input: RespondHandler.Input(forceAgent: options.agent)))
+    // Headless is a one-turn chat: the same chat → thinker → worker path, with an empty conversation.
+    runtime.exit(with: try await runtime.run(text, kind: WorkflowKind.chat, input: ChatHandler.Input(forceAgent: options.agent)))
 
 case .summarize(let path, let focus):
     runtime.exit(with: try await runtime.run("Summarize \(path)", kind: WorkflowKind.summarize, input: SummarizeHandler.Input(path: path, focus: focus)))

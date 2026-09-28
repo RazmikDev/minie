@@ -109,7 +109,7 @@ import Testing
 @Suite struct EnvironmentContextTests {
     func respond(_ text: String, policy: SessionPolicy = SessionPolicy(interactive: false)) async -> (SessionResult, ModelRequest?) {
         let model = FakeModel(reply: "ok")
-        let result = await run(WorkflowKind.respond, input: .null, policy: policy, model: model, text: text)
+        let result = await run(WorkflowKind.chat, input: .null, policy: policy, model: model, text: text)
         return (result, model.requests.first)
     }
 

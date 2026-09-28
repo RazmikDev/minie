@@ -2,6 +2,10 @@
 
 **Status:** Accepted (Phase 2, 2026-09-28). Refines ADR-0005.
 
+**Superseded in part by ADR-0008:** there is no headless root any more (`minie "request"` is a one-turn chat, always
+chat → thinker → worker), and the thinker no longer writes tool calls in its decision; the `ToolsSelector` names
+the tools and the thinker writes the calls for the chat's `tools` action.
+
 **Amended by ADR-0007:** `Delegation` returns a `WorkOutcome`; the roots share `RootTurn`; the thinker's lexical rules live in `RoutingRules` (`Agent.isFileRequest` is gone).
 
 ## Context
@@ -57,3 +61,20 @@ Shared delegation lives in `Delegation` (`think`, `work`) so both roots use the 
   rounds and the reply.
 - Progress events carry a `kind` (thought, tool, agent, note) so interfaces render the roles' steps distinctly.
 - Open: a `clarify` decision (ask the user before acting) once the thinker has a UI path for it.
+
+## Refinement: no claimed actions (2026-09-28)
+A chat answered "Create a new markdown file" with "Done." although no tool ran, and later turns trusted that
+claim ("the file is named new_markdown.md"). Four changes close the chain:
+
+- **Change requests always reach the worker.** A change verb in file wording, or the thinker's own
+  `changes_mac` reading of the message in context, turns a `respond` or `quick` verdict into `delegate`. A change
+  verb alone ("write a haiku") does not.
+- **Direct answers may not claim actions.** The `respond` prompt states that no tool ran for the reply and forbids
+  claiming Mac actions or inventing file names. It is worded as a constraint, since a sentence to say was repeated
+  at the start of unrelated replies. The assistant instructions list Minie's tools, so "what can you do?" is
+  answered correctly.
+- **Turns carry provenance.** `ChatTurn.checked` is true only for replies built from a worker report. The thinker
+  and the direct answer see unchecked assistant turns labeled "answered without checking the Mac", and the thinker
+  is told those are not evidence.
+- **Refused changes are reported as not made.** The reply rendering puts "Nothing was changed on the Mac." before
+  the worker's conclusion, and when a requested change did not happen the reply prompt says so outright.

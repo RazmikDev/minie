@@ -35,18 +35,15 @@ struct WorkerStep: Codable, Hashable, Sendable {
         Array(subtasks.map(\.trimmed).filter { !$0.isEmpty }.prefix(Self.maxSubtasks))
     }
 
-    /// The read-only variant omits the change tools and their fields, which saves schema tokens on every round
-    /// and removes the "offered but forbidden" contradiction for the small model.
-    static func schema(mayChange: Bool) -> StructuredSchema {
-        mayChange ? fullSchema : readOnlySchema
+    /// Only the offered tools are choices: the read-only variant omits the change tools and their fields, which
+    /// saves schema tokens on every round and removes the "offered but forbidden" contradiction for the small model.
+    static func schema(tools: [AgentTool], mayChange: Bool) -> StructuredSchema {
+        makeSchema(tools: tools, mayChange: mayChange && tools.contains(where: \.changesFiles))
     }
 
-    private static let fullSchema = makeSchema(mayChange: true)
-    private static let readOnlySchema = makeSchema(mayChange: false)
-
-    private static func makeSchema(mayChange: Bool) -> StructuredSchema {
+    private static func makeSchema(tools: [AgentTool], mayChange: Bool) -> StructuredSchema {
         var call: [StructuredSchema.Property] = [
-            .init("tool", .string(choices: AgentTool.offered(mayChange: mayChange).map(\.rawValue)), description: "Tool to run."),
+            .init("tool", .string(choices: tools.map(\.rawValue)), description: "Tool to run."),
             .init("path", .string(), description: "File or folder path (. is the current folder, ~ the home folder). Empty for tools without a path."),
             .init("query", .string(), description: "Search text, date phrase, 'staged' for git_diff, or 'from line N' to continue a truncated read_file. Empty if not needed."),
             .init("command", .array(of: .string(), maxItems: 12), description: "For run_command only: the program and its arguments as separate items, e.g. [\"swift\", \"--version\"]. Empty otherwise."),
@@ -54,7 +51,7 @@ struct WorkerStep: Codable, Hashable, Sendable {
         if mayChange {
             call += [
                 .init("destination", .string(), description: "For move and copy only: the new path. Empty otherwise."),
-                .init("content", .string(), description: "For create_file: the full file text, or empty to write it in a separate step. For replace_text: the replacement text. Empty otherwise."),
+                .init("content", .string(), description: "For create_file: the full file text, or empty to write it in a separate step. For replace_text: the replacement text. For append_text: the text to add. Empty otherwise."),
             ]
         }
         return .object(name: "AgentStep", description: "Reasoning and the next action.", properties: [
@@ -66,30 +63,78 @@ struct WorkerStep: Codable, Hashable, Sendable {
     }
 }
 
-/// The thinker's verdict on the latest message (`think.decide`).
+/// The thinker's verdict on the latest message (`think.decide`): which action, and the self-contained task. For
+/// `tools` the thinker then asks the `ToolsSelector` for names and writes the calls itself (`LookupCalls`).
 struct ThinkerVerdict: Codable, Hashable, Sendable {
     @Default var thought: String
     @Default var action: Decision.Kind
-    /// For `quick`: the read-only calls to run. Mutating tools are not in the schema; any that slip through are refused.
-    @Default var calls: LossyArray<ToolCall>
-    /// For `delegate`: the self-contained task for the worker.
+    /// For `tools` and `worker`: the self-contained task.
     @Default var goal: String
+    /// The model's reading of whether the message asks Minie to create, change, move, copy or run something on
+    /// this Mac. It catches requests the change-verb rule misses ("add a hello world message there").
+    @Default var changesMac: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case thought, action, goal
+        case changesMac = "changes_mac"
+    }
 
     var thoughtText: String { thought.trimmed }
 
-    var quickCalls: [ToolCall] {
-        Array(calls.elements.filter { AgentTool.quickLookupTools.contains($0.tool) }.compactMap { $0.validated() }.prefix(WorkerStep.maxParallelCalls))
-    }
-
     static let schema = StructuredSchema.object(name: "ThinkerDecision", description: "How to handle the latest message.", properties: [
         .init("thought", .string(), description: "One short sentence: what the user needs and how to get it."),
-        .init("action", .string(choices: Decision.Kind.allCases.map(\.rawValue)), description: "respond to answer now, quick for up to three read-only tool calls, delegate for a worker."),
-        .init("calls", .array(of: .object(name: "QuickCall", properties: [
-            .init("tool", .string(choices: AgentTool.quickLookupTools.map(\.rawValue)), description: "Tool to run."),
-            .init("path", .string(), description: "File or folder path (. is the current folder, ~ the home folder)."),
-            .init("query", .string(), description: "Search text, or 'staged' for git_diff. Empty if not needed."),
-        ]), maxItems: WorkerStep.maxParallelCalls), description: "For quick only: independent read-only calls. Empty otherwise."),
-        .init("goal", .string(), description: "For delegate only: the self-contained task for the worker. Empty otherwise."),
+        .init("action", .string(choices: Decision.Kind.allCases.map(\.rawValue)), description: "respond to answer now, tools for a few read-only lookups, worker for everything else."),
+        .init("goal", .string(), description: "For tools and worker: the self-contained task, with exact names and paths. Empty for respond."),
+        .init("changes_mac", .boolean(), description: "True if the user asks Minie to create, change, move, copy, delete or run something on this Mac."),
+    ])
+}
+
+/// One tool group's pick for a query (`tools.pick`): names only.
+struct ToolPick: Codable, Hashable, Sendable {
+    @Default var tools: LossyArray<AgentTool>
+
+    /// The group's own tools that were picked, in declaration order.
+    func picked(from group: ToolGroup) -> [AgentTool] {
+        let chosen = Set(tools.elements)
+        return group.tools.filter(chosen.contains)
+    }
+
+    static func schema(for group: ToolGroup) -> StructuredSchema {
+        .object(name: "ToolPick", description: "Which of these tools the query needs.", properties: [
+            .init("tools", .array(of: .string(choices: group.tools.map(\.rawValue)), maxItems: group.tools.count), description: "The tools needed; empty if none of them helps."),
+        ])
+    }
+}
+
+/// The thinker's read-only calls for the chat's tools path (`think.calls`), limited to the approved tools.
+struct LookupCalls: Codable, Hashable, Sendable {
+    @Default var calls: LossyArray<ToolCall>
+
+    static let maxCalls = 3
+
+    func runnable(among tools: [AgentTool]) -> [ToolCall] {
+        Array(calls.elements.filter { tools.contains($0.tool) }.compactMap { $0.validated() }.prefix(Self.maxCalls))
+    }
+
+    static func schema(tools: [AgentTool]) -> StructuredSchema {
+        .object(name: "Lookup", description: "The read-only calls to make.", properties: [
+            .init("calls", .array(of: .object(name: "LookupCall", properties: [
+                .init("tool", .string(choices: tools.map(\.rawValue)), description: "Tool to run."),
+                .init("path", .string(), description: "File or folder path exactly as in the listing (. is the current folder, ~ the home folder)."),
+                .init("query", .string(), description: "Search text naming what to find, a date phrase, or 'staged' for git_diff. Empty if not needed."),
+            ]), maxItems: maxCalls), description: "Up to 3 independent calls with concrete arguments."),
+        ])
+    }
+}
+
+/// The thinker's review of one selected tool (`think.review`).
+struct ReviewVerdict: Codable, Hashable, Sendable {
+    @Default var approve: Bool
+    @Default var reason: String
+
+    static let schema = StructuredSchema.object(name: "Review", description: "Approve or reject one selected tool.", properties: [
+        .init("approve", .boolean(), description: "True if the tool directly helps with the task and is not redundant with the approved ones."),
+        .init("reason", .string(), description: "A few words why."),
     ])
 }
 

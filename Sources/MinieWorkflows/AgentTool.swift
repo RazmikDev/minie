@@ -1,6 +1,6 @@
 import Foundation
 
-/// The tools the worker may call, and the thinker may pick for a quick lookup, by the names the model uses.
+/// The tools the worker may call, and the thinker may prepare for the chat's tools path, by the names the model uses.
 /// Each carries how it is called and what it does, so the schema, the prompt's tool list and the dispatch stay in
 /// step from one declaration.
 public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
@@ -22,11 +22,12 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
     case moveItem = "move"
     case copyItem = "copy"
     case replaceText = "replace_text"
+    case appendText = "append_text"
 
     /// Changes something (or may, for commands). Rounds containing one run their calls one at a time, in order.
     var isMutating: Bool {
         switch self {
-        case .runCommand, .createFile, .createFolder, .moveItem, .copyItem, .replaceText: true
+        case .runCommand, .createFile, .createFolder, .moveItem, .copyItem, .replaceText, .appendText: true
         default: false
         }
     }
@@ -43,7 +44,8 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
         }
     }
 
-    /// Tools the thinker may choose for a quick lookup: reads only, so nothing needs approval or ordering.
+    /// Tools of the chat's tools path, as listed in the thinker's decision prompt: reads only, so nothing needs
+    /// approval or ordering.
     static let quickLookupTools: [AgentTool] = [.listDirectory, .readFile, .searchNames, .searchContents, .fileInfo, .gitStatus, .gitDiff, .gitLog]
 
     /// The tools offered to a worker; without change intent the file-changing ones are left out.
@@ -59,7 +61,7 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
         case .currentTime, .computerInfo, .localeInfo: "\(rawValue)()"
         case .resolveDates: "\(rawValue)(query)"
         case .runCommand: "\(rawValue)(path, command)"
-        case .createFile: "\(rawValue)(path, content)"
+        case .createFile, .appendText: "\(rawValue)(path, content)"
         case .moveItem, .copyItem: "\(rawValue)(path, destination)"
         case .replaceText: "\(rawValue)(path, query, content)"
         }
@@ -86,6 +88,7 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
         case .moveItem: "move or rename a file or folder (never overwrites); the user approves it first"
         case .copyItem: "copy a file or folder (never overwrites); the user approves it first"
         case .replaceText: "replace every occurrence of query with content in a file; the user approves it first"
+        case .appendText: "add content at the end of an existing text file; the user approves it first"
         }
     }
 }
@@ -103,6 +106,8 @@ extension ToolCall {
             return "create_file(\(path), \(content.utf8.count) bytes)"
         case .replaceText:
             return "replace_text(\(path), \(query.debugDescription) → \(content.debugDescription))"
+        case .appendText:
+            return "append_text(\(path), \(content.debugDescription))"
         default:
             let target = tool.takesPath ? path : ""
             let arguments = [target, query.isEmpty ? "" : query.debugDescription].filter { !$0.isEmpty }.joined(separator: ", ")
@@ -131,6 +136,21 @@ extension ToolCall {
         case .moveItem: "Moving \(path) to \(destination)"
         case .copyItem: "Copying \(path) to \(destination)"
         case .replaceText: "Editing \(path)"
+        case .appendText: "Adding text to \(path)"
+        }
+    }
+
+    /// Identifies calls that would return the same thing. Git status, diff and log describe the whole repository,
+    /// so the folder inside it does not matter ("git_status(.)" and "git_status(./Documentation)" are one call);
+    /// everything else is identified by its signature.
+    var dedupeKey: String {
+        switch tool {
+        case .gitStatus, .gitLog: tool.rawValue
+        case .gitDiff: "\(tool.rawValue)(\(wantsStagedDiff ? "staged" : "unstaged"))"
+        // These ignore the query: "file_info(., \"total size\")" is "file_info(.)".
+        case .listDirectory, .fileInfo: "\(tool.rawValue)(\(path))"
+        case .currentTime, .computerInfo, .localeInfo: tool.rawValue
+        default: signature
         }
     }
 

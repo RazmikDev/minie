@@ -13,10 +13,15 @@ public struct ChatTurn: Codable, Sendable, Hashable {
     public enum Role: String, Codable, Sendable { case user, assistant }
     public var role: Role
     public var text: String
+    /// An assistant turn answered from a worker report (something on this Mac was actually looked at or changed).
+    /// False for direct answers: those are the model's words only and never evidence that anything exists or was
+    /// done, so the thinker is shown which is which.
+    @Default public var checked: Bool
 
-    public init(role: Role, text: String) {
+    public init(role: Role, text: String, checked: Bool = false) {
         self.role = role
         self.text = text
+        self.checked = checked
     }
 }
 
@@ -37,37 +42,44 @@ public struct ThinkRequest: Codable, Sendable, Hashable {
     }
 }
 
-/// Thinker → root: how to handle the message, and the worker's task when tools are needed.
+/// Thinker → chat: which of the three actions the chat takes for the message.
 public struct Decision: Codable, Sendable, Hashable {
     public enum Kind: String, Codable, Sendable, CaseIterable, DefaultValue {
-        /// Answer from knowledge, the conversation and environment facts; nothing is looked up or changed.
+        /// The chat answers from the conversation, knowledge and environment facts; nothing is looked up or changed.
         case respond
-        /// A few read-only tool calls the thinker already chose (`work.calls`), then answer from their results.
-        case quick
-        /// Hand `work` to the worker for reasoning rounds, changes and commands; answer from its report.
-        case delegate
+        /// The chat runs a few read-only tool calls the thinker prepared (`calls`), then answers from their results.
+        case tools
+        /// The chat hands `work` to a worker, waits for its report and answers from it.
+        case worker
 
-        /// Used when a verdict omits `action`: the worker can always find out.
-        public static var defaultValue: Kind { .delegate }
+        /// Used when a verdict omits `action`: a worker can always find out.
+        public static var defaultValue: Kind { .worker }
     }
 
     public var kind: Kind
+    /// What the tools path looks up (the self-contained task the calls serve).
+    @Default public var goal: String
+    /// For `tools`: vetted read-only calls, at most three.
+    @Default public var calls: [ToolCall]
+    /// For `worker`: the task.
     public var work: WorkRequest?
-    /// Why, in a few words (for progress and diagnostics), e.g. "path named", "model: needs files".
+    /// Why, in a few words (for progress and diagnostics), e.g. "change request", "model: answer directly".
     public var reason: String
 
-    public init(kind: Kind, work: WorkRequest? = nil, reason: String) {
+    public init(kind: Kind, goal: String = "", calls: [ToolCall] = [], work: WorkRequest? = nil, reason: String) {
         self.kind = kind
+        self.goal = goal
+        self.calls = calls
         self.work = work
         self.reason = reason
     }
 
     public static func respond(_ reason: String) -> Decision { Decision(kind: .respond, reason: reason) }
-    public static func quick(_ work: WorkRequest, reason: String) -> Decision { Decision(kind: .quick, work: work, reason: reason) }
-    public static func delegate(_ work: WorkRequest, reason: String) -> Decision { Decision(kind: .delegate, work: work, reason: reason) }
+    public static func tools(_ calls: [ToolCall], goal: String, reason: String) -> Decision { Decision(kind: .tools, goal: goal, calls: calls, reason: reason) }
+    public static func worker(_ work: WorkRequest, reason: String) -> Decision { Decision(kind: .worker, goal: work.goal, work: work, reason: reason) }
 }
 
-/// One tool call as the model proposes it: the thinker's quick lookups carry a tool, path and query; the worker's
+/// One tool call as the model proposes it: the thinker's lookups for the chat carry a tool, path and query; the worker's
 /// rounds add a command, destination or content where the tool needs one.
 public struct ToolCall: Codable, Sendable, Hashable {
     public var tool: AgentTool
@@ -103,6 +115,7 @@ public struct ToolCall: Codable, Sendable, Hashable {
         case .runCommand where call.command.isEmpty: return nil
         case .moveItem where call.destination.isEmpty, .copyItem where call.destination.isEmpty: return nil
         case .createFile where call.path.isEmpty, .createFolder where call.path.isEmpty, .replaceText where call.query.isEmpty: return nil
+        case .appendText where call.path.isEmpty || call.content.isEmpty: return nil
         default: break
         }
         if call.path.isEmpty { call.path = "." }
@@ -110,17 +123,8 @@ public struct ToolCall: Codable, Sendable, Hashable {
     }
 }
 
-/// Thinker or chat agent → worker: a self-contained task. The worker never sees the conversation.
+/// Chat (or a parent worker) → worker: a self-contained task. The worker never sees the conversation.
 public struct WorkRequest: Codable, Sendable, Hashable {
-    public enum Mode: String, Codable, Sendable, DefaultValue {
-        /// Grounding, then reason–act rounds.
-        case deep
-        /// Run `calls` once and report, no reasoning.
-        case quick
-
-        public static var defaultValue: Mode { .deep }
-    }
-
     public var goal: String
     /// Facts from the conversation the worker needs (short lines).
     @Default public var context: [String]
@@ -128,21 +132,44 @@ public struct WorkRequest: Codable, Sendable, Hashable {
     @Default public var mayChange: Bool
     /// Routed only because the request names identifiers: report `notApplicable` if this folder does not define them.
     @Default public var requireMatches: Bool
-    @Default public var mode: Mode
-    /// The read-only calls of a quick lookup, chosen by the thinker.
-    @Default public var calls: [ToolCall]
+    /// Tools already selected for this task (a parent worker passes its own); empty means the worker asks the
+    /// `ToolsSelector`. The file tools are always offered on top.
+    @Default public var tools: [AgentTool]
 
-    public init(goal: String, context: [String] = [], mayChange: Bool = false, requireMatches: Bool = false, mode: Mode = .deep, calls: [ToolCall] = []) {
+    public init(goal: String, context: [String] = [], mayChange: Bool = false, requireMatches: Bool = false, tools: [AgentTool] = []) {
         self.goal = goal
         self.context = context
         self.mayChange = mayChange
         self.requireMatches = requireMatches
-        self.mode = mode
-        self.calls = calls
+        self.tools = tools
     }
 
     public var rendered: String {
         (["G \(goal)"] + context.map { "W \($0)" }).joined(separator: "\n")
+    }
+}
+
+/// Any agent → `ToolsSelector`: which tools a query needs.
+public struct ToolSelectRequest: Codable, Sendable, Hashable {
+    public var query: String
+    /// Only read-only tools may be selected (the chat's tools path).
+    @Default public var readOnly: Bool
+    /// File-changing tools may be selected.
+    @Default public var mayChange: Bool
+
+    public init(query: String, readOnly: Bool = false, mayChange: Bool = false) {
+        self.query = query
+        self.readOnly = readOnly
+        self.mayChange = mayChange
+    }
+}
+
+/// `ToolsSelector` → caller: tool names only, in declaration order; the caller writes the arguments.
+public struct ToolSelection: Codable, Sendable, Hashable {
+    @Default public var tools: [AgentTool]
+
+    public init(tools: [AgentTool] = []) {
+        self.tools = tools
     }
 }
 

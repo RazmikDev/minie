@@ -18,35 +18,19 @@ extension WorkReport {
     }
 
     /// Labeled rendering for the chat agent's reply prompt (the human boundary): the small model misreads
-    /// single-letter records there. Empty sections are omitted; the reply is told explicitly when nothing changed.
-    func forReply(limit: Int) -> String {
+    /// single-letter records there. Empty sections are omitted. When a change was asked for (`changeAsked`) and
+    /// none happened, the reply is told so explicitly; for a question it would only be noise the model repeats.
+    func forReply(limit: Int, changeAsked: Bool = false) -> String {
         var lines = ["Status: \(status == .done ? "done" : status == .partial ? "partly done" : "failed")"]
+        // Before the conclusion: the worker may have written it before a change was refused ("we must create
+        // one"), and the small model then reported the change as made.
+        if changeAsked, changes.isEmpty { lines.append("Nothing was changed on the Mac.") }
         if let conclusion, !conclusion.isEmpty { lines.append("Conclusion: \(conclusion.singleLine)") }
         lines += Self.section("Changed on the Mac:", changes.map(Self.bullet))
         lines += Self.section("Ran:", commands.map(Self.bullet))
         lines += Self.section("Problems:", problems.map(Self.bullet))
         let (found, _) = fitting(findings.map(Self.bullet), after: lines, limit: limit)
         lines += Self.section("Found:", found)
-        if changes.isEmpty { lines.append("Nothing was changed.") }
-        return lines.joined(separator: "\n")
-    }
-
-    /// Plain text for a user with no chat agent in front of the worker (headless `minie "request"`): the
-    /// conclusion first, then what changed, ran or failed, then the findings that fit.
-    func forDisplay(limit: Int) -> String {
-        var lines: [String] = []
-        if let conclusion, !conclusion.isEmpty { lines.append(conclusion.singleLine) }
-        lines += Self.section("Changed:", changes.map(Self.bullet))
-        lines += Self.section("Ran:", commands.map(Self.bullet))
-        lines += Self.section("Problems:", problems.map(Self.bullet))
-        let (found, omitted) = fitting(findings.map(Self.bullet), after: lines, limit: limit)
-        lines += Self.section(omitted > 0 ? "Found (first \(found.count) of \(findings.count)):" : "Found:", found)
-        switch status {
-        case .done, .notApplicable: break
-        case .partial: lines.append("Partly done.")
-        case .failed where lines.isEmpty: lines.append("Nothing was found.")
-        case .failed: break
-        }
         return lines.joined(separator: "\n")
     }
 

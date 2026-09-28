@@ -53,7 +53,7 @@ import Testing
         let model = FakeModel(reply: "ok")
         let constants = RuntimeConstantsTests.constants(workingDirectory: workspace.root)
         _ = await dispatcher(model, constants: constants).run(
-            SessionRequest(text: "When did you start?", rootKind: WorkflowKind.respond, interface: .chat),
+            SessionRequest(text: "When did you start?", rootKind: WorkflowKind.chat, interface: .chat),
             policy: SessionPolicy(interactive: false)
         )
         let instructions = try #require(model.requests.first?.instructions)
@@ -84,7 +84,7 @@ import Testing
         let constants = RuntimeConstantsTests.constants(workingDirectory: workspace.root)
         for question in ["When did you start, and which folder are you working in?", "How long have you been running?"] {
             _ = await dispatcher(script.model, constants: constants).run(
-                SessionRequest(text: question, rootKind: WorkflowKind.respond, interface: .chat),
+                SessionRequest(text: question, rootKind: WorkflowKind.chat, interface: .chat),
                 policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false)
             )
         }

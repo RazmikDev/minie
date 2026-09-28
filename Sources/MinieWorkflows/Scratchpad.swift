@@ -41,7 +41,13 @@ struct Observation {
 
     /// A raw tool output large enough to be worth a subagent and not yet condensed.
     var needsCondensing: Bool {
-        facts == nil && call != nil && !failed && text.utf8.count > Scratchpad.condenseThreshold
+        facts == nil && call != nil && !failed && !isStructured && text.utf8.count > Scratchpad.condenseThreshold
+    }
+
+    /// Output that is already a compact, exact rendering (Git status): a paraphrase could only lose its meaning,
+    /// so it is kept whole rather than condensed into loose facts.
+    var isStructured: Bool {
+        call?.tool == .gitStatus
     }
 }
 
@@ -56,12 +62,20 @@ struct Scratchpad {
     private(set) var sources: [SourceReference] = []
     private(set) var warnings: [TaskWarning] = []
     private var seen: Set<String> = []
+    /// Calls the vetting gate refused so far.
+    private(set) var rejections = 0
+
+    /// Records a refused call as a failed observation, so the model reads the reason and the report lists it.
+    mutating func reject(_ rejection: CallVetting.Rejection, thought: String?) {
+        rejections += 1
+        observations.append(Observation(origin: .call(rejection.call), text: "Not run: \(rejection.reason).", thought: thought, failed: true))
+    }
 
     var usedBytes: Int { observations.reduce(0) { $0 + $1.text.utf8.count } }
 
     /// Registers a call about to run; false when the same call was already made.
     mutating func admit(_ call: ToolCall) -> Bool {
-        seen.insert(call.signature).inserted
+        seen.insert(call.dedupeKey).inserted
     }
 
     /// Keeps the calls that were not made yet, in order, at most `limit`.
@@ -168,7 +182,8 @@ struct Scratchpad {
             } else {
                 // Raw outputs below the condense threshold are kept whole: clipping shorter than that threshold
                 // silently dropped the end of medium-sized files.
-                let finding = Finding("\(observation.name) → \(observation.text.clipped(to: Self.condenseThreshold))", source: observation.source)
+                let limit = observation.isStructured ? 4_000 : Self.condenseThreshold
+                let finding = Finding("\(observation.name) → \(observation.text.clipped(to: limit))", source: observation.source)
                 if observation.grounding { grounding.append(finding) } else { findings.append(finding) }
             }
         }
@@ -181,6 +196,19 @@ struct Scratchpad {
     }
 
     /// What is known so far, as record lines for a planning or writing prompt.
+    /// The findings alone (no status, change or problem records), as material for writing a file.
+    func facts(limit: Int) -> [String] {
+        var used = 0
+        var lines: [String] = []
+        for finding in report(conclusion: nil, keepGrounding: true).findings {
+            let line = finding.text.singleLine
+            if used + line.utf8.count > limit { break }
+            lines.append(line)
+            used += line.utf8.count
+        }
+        return lines
+    }
+
     func knownFacts(limit: Int) -> [String] {
         report(conclusion: nil, keepGrounding: true).rendered(limit: limit).split(separator: "\n").map(String.init)
     }

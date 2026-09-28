@@ -35,11 +35,16 @@ enum RoutingRules {
     /// How strongly the wording points at files, folders or the repository: paths and file names are certain,
     /// strong terms nearly so, weak terms only a hint.
     static func signal(in request: String) -> Signal {
-        if request.contains("~/") || request.range(of: #"(^|\s)\.{0,2}/[\w.-]+"#, options: .regularExpression) != nil { return .strong }
-        if request.range(of: fileExtensionPattern, options: [.regularExpression, .caseInsensitive]) != nil { return .strong }
+        if namesPathOrFile(request) { return .strong }
         let words = lowercasedWords(request)
         if words.contains(where: { strongFileTerms.contains($0) }) { return .strong }
         return words.contains(where: { weakFileTerms.contains($0) }) ? .weak : .none
+    }
+
+    /// A path ("~/Downloads", "./Sources") or a file name with a known extension ("Package.swift").
+    static func namesPathOrFile(_ request: String) -> Bool {
+        request.contains("~/") || request.range(of: #"(^|\s)\.{0,2}/[\w.-]+"#, options: .regularExpression) != nil
+            || request.range(of: fileExtensionPattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     static let acknowledgements: Set<String> = [
@@ -69,7 +74,7 @@ enum RoutingRules {
     }
 
     /// Words that ask about a folder's contents, so the worker's orientation listing belongs in its report.
-    private static let listingTerms: Set<String> = ["list", "listing", "folder", "folders", "directory", "directories", "contents", "inside", "contains", "items", "everything"]
+    private static let listingTerms: Set<String> = ["list", "listing", "folder", "folders", "directory", "directories", "contents", "inside", "contains", "items", "everything", "here", "see"]
 
     static func asksForListing(_ goal: String) -> Bool {
         lowercasedWords(goal).contains { listingTerms.contains($0) }

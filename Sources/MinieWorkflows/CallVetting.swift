@@ -1,0 +1,151 @@
+import Foundation
+import MinieCore
+import MinieTools
+
+/// The deterministic gate every model-proposed tool call crosses before it runs or is shown to the thinker for
+/// review: arguments complete, tool allowed for this task, search text that means something, paths that exist
+/// (or, for new files, that do not), no change aimed at the current folder itself. The dispatcher's permission,
+/// budget and approval gates still apply afterwards; this gate stops calls that could only fail or mislead.
+struct CallVetting {
+    let workingDirectory: String
+    /// The tools this task may use (the chat's tools path: read-only; without change intent: no file changes).
+    let allowed: Set<AgentTool>
+    /// Folders calls may touch freely (the session's workspace roots, else the current folder).
+    var roots: [String] = []
+    /// What the user and the thinker asked for. A path outside the roots passes only when this names it ("my
+    /// Downloads folder" → ~/Downloads), so a model cannot wander into the parent folder or the home folder.
+    var request: String = ""
+
+    /// Search text that matches nearly everything and answers nothing ("search for files named file").
+    static let vagueQueries: Set<String> = [
+        "file", "files", "folder", "folders", "directory", "directories", "name", "names", "text", "content",
+        "contents", "type", "types", "kind", "tool", "tools", "something", "anything", "everything", "it", "this",
+        "that", "here", "item", "items", "data", "info", "information",
+    ]
+
+    /// Tools a task may use at all: read-only paths (the chat's tools path) never mutate; file changes need
+    /// change intent.
+    static func allowed(mayChange: Bool, readOnly: Bool) -> Set<AgentTool> {
+        Set(AgentTool.allCases.filter { tool in
+            if readOnly, tool.isMutating { return false }
+            return mayChange || !tool.changesFiles
+        })
+    }
+
+    /// The call, cleaned up, or why it may not run.
+    func vet(_ call: ToolCall) -> Result<ToolCall, Rejection> {
+        guard let call = call.validated() else { return .failure(Rejection(call, "\(call.tool.rawValue) is missing an argument it needs")) }
+        guard allowed.contains(call.tool) else { return .failure(Rejection(call, "\(call.tool.rawValue) is not available for this task")) }
+
+        switch call.tool {
+        case .searchNames, .searchContents:
+            let query = call.query.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+            if query.isEmpty { return .failure(Rejection(call, "a search needs search text")) }
+            if Self.vagueQueries.contains(query) || AgentTool(rawValue: query) != nil {
+                return .failure(Rejection(call, "\(call.query.debugDescription) is not something to search for; name what to find"))
+            }
+        case .createFile, .createFolder:
+            if let reason = newItemProblem(call.path, isFolder: call.tool == .createFolder) { return .failure(Rejection(call, reason)) }
+        case .moveItem, .copyItem:
+            // An existing folder is a valid destination ("move a.txt into archive"); an existing file is not.
+            if let reason = newItemProblem(call.destination, isFolder: false, label: "destination", intoFolderAllowed: true) { return .failure(Rejection(call, reason)) }
+        case .replaceText:
+            if call.query == call.content { return .failure(Rejection(call, "the replacement is the same as the text to find")) }
+        default:
+            break
+        }
+
+        // Everything that reads or changes an existing item needs it to exist (paths are repaired like the runner
+        // does); tools without a path and new items are exempt.
+        let needsExisting = call.tool.takesPath && call.tool != .createFile && call.tool != .createFolder
+        var touched: [String] = []
+        if needsExisting {
+            guard let (resolved, _) = try? ToolRunner.resolve(call.path, workingDirectory: workingDirectory) else {
+                return .failure(Rejection(call, "\(call.path) does not exist"))
+            }
+            touched.append(resolved)
+        } else if call.tool.takesPath {
+            touched.append(CanonicalPath.resolved(call.path, relativeTo: workingDirectory))
+        }
+        if call.tool == .moveItem || call.tool == .copyItem {
+            touched.append(CanonicalPath.resolved(call.destination, relativeTo: workingDirectory))
+        }
+        if let outside = touched.first(where: { !isInsideRoots($0) && !isNamed($0) }) {
+            return .failure(Rejection(call, "\(outside) is outside the current folder and the request does not name it"))
+        }
+        return .success(call)
+    }
+
+    private var effectiveRoots: [String] {
+        (roots.isEmpty ? [workingDirectory] : roots).map { CanonicalPath.resolved($0) }
+    }
+
+    func isInsideRoots(_ path: String) -> Bool {
+        effectiveRoots.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
+    /// Whether `path` occurs in `text` as a whole path: "/a/b" is not named by "/a/b/c" (the thinker's task text
+    /// carries the working folder's full path, and every parent folder is a prefix of it).
+    static func containsWholePath(_ text: String, _ path: String) -> Bool {
+        var start = text.startIndex
+        while let range = text.range(of: path, range: start ..< text.endIndex) {
+            let after = text[range.upperBound...]
+            // The path goes on if a path character follows; a dot goes on only if more non-space text follows it
+            // ("/a/b.txt"), not at the end of a sentence ("in /a/b.").
+            let continues = after.first.map { next in
+                next == "/" || next.isLetter || next.isNumber || next == "-" || next == "_"
+                    || (next == "." && (after.dropFirst().first.map { !$0.isWhitespace } ?? false))
+            } ?? false
+            if !continues { return true }
+            start = range.upperBound
+        }
+        return false
+    }
+
+    /// Path components that say nothing about what the user meant: system folders and the home folder's own path.
+    private static let genericComponents: Set<String> = ["users", "var", "private", "folders", "volumes", "system", "tmp", "opt", "usr"]
+
+    /// Whether the request names this path: the path itself, or a distinctive component of it (a known folder like
+    /// Downloads, a file name) appears as a word in the request.
+    func isNamed(_ path: String) -> Bool {
+        let text = request.lowercased()
+        guard !text.isEmpty else { return false }
+        if Self.containsWholePath(text, path.lowercased()) { return true }
+        // Components of the home folder and of the workspace roots appear in every mention of the workspace itself
+        // (the thinker's task text carries its full path), so they cannot name anything outside it.
+        let home = Set(([FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)] + effectiveRoots)
+            .flatMap { ($0 as NSString).pathComponents.map { $0.lowercased() } })
+        let words = Set(text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "." && $0 != "-" && $0 != "_" }).map(String.init))
+        return (path as NSString).pathComponents.map { $0.lowercased() }.contains { component in
+            component.count >= 3 && !home.contains(component) && !Self.genericComponents.contains(component) && words.contains(component)
+        }
+    }
+
+    /// Why a new file or folder cannot be made at `path`: empty, the current folder itself, or already there.
+    private func newItemProblem(_ path: String, isFolder: Bool, label: String = "path", intoFolderAllowed: Bool = false) -> String? {
+        let trimmed = path.trimmed
+        if trimmed.isEmpty || (!intoFolderAllowed && (trimmed == "." || trimmed == "./" || trimmed == "~" || trimmed.hasSuffix("/") && !isFolder)) {
+            return "the \(label) \(trimmed.isEmpty ? "is empty" : "\(trimmed.debugDescription) is not a new \(isFolder ? "folder" : "file") name")"
+        }
+        let resolved = CanonicalPath.resolved(trimmed, relativeTo: workingDirectory)
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: resolved, isDirectory: &isDirectory)
+        if intoFolderAllowed, exists, isDirectory.boolValue { return nil }
+        if resolved == CanonicalPath.resolved(workingDirectory) { return "the \(label) is the current folder" }
+        if exists { return "\(trimmed) already exists" }
+        return nil
+    }
+
+    /// A refused call and the reason, phrased for the model and the progress log.
+    struct Rejection: Error, Hashable {
+        var call: ToolCall
+        var reason: String
+
+        init(_ call: ToolCall, _ reason: String) {
+            self.call = call
+            self.reason = reason
+        }
+
+        var message: String { "Rejected \(call.signature): \(reason)." }
+    }
+}

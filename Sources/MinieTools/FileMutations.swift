@@ -354,3 +354,92 @@ public struct ReplaceTextTool: MinieTool {
         )
     }
 }
+
+// MARK: - Append text
+
+/// Adds text at the end of an existing UTF-8 file. Same protocol as `ReplaceTextTool`: prepared against a
+/// snapshot digest, applied only if the file is unchanged when the user approves, verified after writing. A
+/// newline separates the addition from a last line that lacks one.
+public struct AppendTextTool: MinieTool {
+    public struct Arguments: Codable, Sendable {
+        public var path: String
+        public var text: String
+        /// Digest of the snapshot the change was prepared against.
+        public var expectedDigest: String
+
+        public init(path: String, text: String, expectedDigest: String) {
+            self.path = path
+            self.text = text
+            self.expectedDigest = expectedDigest
+        }
+    }
+
+    public struct Output: Codable, Sendable {
+        public var path: String
+        public var appendedBytes: Int
+        public var newDigest: String
+    }
+
+    public let descriptor = ToolDescriptor(
+        name: "text.append",
+        purpose: "Add text at the end of one file.",
+        capability: .text,
+        maximumRisk: .localMutation,
+        retrySafety: .requiresReconciliation,
+        reversible: true,
+        timeout: .seconds(10)
+    )
+
+    public init() {}
+
+    public func effects(for arguments: Arguments) throws -> ToolEffects {
+        guard !arguments.text.isEmpty else { throw TaskFailure(.invalidInput, "There is no text to add.") }
+        return ToolEffects(effects: [.localRead, .localMutation], paths: [CanonicalPath.resolved(arguments.path)])
+    }
+
+    public func describe(_ arguments: Arguments) -> String {
+        "\(CanonicalPath.resolved(arguments.path)): add \(arguments.text.utf8.count) bytes at the end"
+    }
+
+    /// The user approves the exact text that will be added.
+    public func preview(_ arguments: Arguments) -> String? {
+        arguments.text
+    }
+
+    public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
+        let path = CanonicalPath.resolved(arguments.path)
+        let url = URL(filePath: path)
+        let current = try Data(contentsOf: url)
+        let currentDigest = ContentDigest.sha256(current)
+        guard currentDigest == arguments.expectedDigest else {
+            throw TaskFailure(.conflict, "\(path) changed after the addition was prepared; nothing was written.",
+                              details: ["path": path, "expected": arguments.expectedDigest, "actual": currentDigest])
+        }
+        guard let (text, encoding) = TextFile.decode(current), encoding == "utf-8" else {
+            throw TaskFailure(.unsupportedCapability, "Only UTF-8 files can be edited.")
+        }
+        let separator = text.isEmpty || text.hasSuffix("\n") ? "" : "\n"
+        let addition = separator + arguments.text + (arguments.text.hasSuffix("\n") ? "" : "\n")
+        let updated = Data((text + addition).utf8)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+        do {
+            try updated.write(to: url, options: .atomic)
+        } catch {
+            throw TaskFailure(.toolExecutionFailed, "Writing \(path) failed: \(error.localizedDescription)")
+        }
+        if let permissions = attributes?[.posixPermissions] {
+            try? FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: path)
+        }
+        let written = try Data(contentsOf: url)
+        guard written == updated else {
+            throw TaskFailure(.effectUnknown, "\(path) does not contain the expected content after writing.")
+        }
+        let newDigest = ContentDigest.sha256(written)
+        return ToolOutcome(
+            Output(path: path, appendedBytes: addition.utf8.count, newDigest: newDigest),
+            sources: [SourceReference(kind: .file, identity: path, retrievedAt: Date(), revision: newDigest)],
+            effects: [EffectRecord(summary: "Added \(addition.utf8.count) bytes at the end of \(path)", effects: .localMutation, outcome: .applied,
+                                   taskID: context.taskID, toolName: descriptor.name, paths: [path])]
+        )
+    }
+}
