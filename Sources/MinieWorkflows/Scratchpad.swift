@@ -1,0 +1,187 @@
+import Foundation
+import MinieCore
+
+/// One thing the worker learned: a tool call's rendered output, or a sub-worker's compact report.
+struct Observation {
+    enum Origin {
+        case call(ToolCall)
+        /// A subtask handed to a fresh worker, shown under its label.
+        case subtask(label: String)
+    }
+
+    var origin: Origin
+    var text: String
+    /// The model's thought for the round that produced this observation, if any.
+    var thought: String?
+    /// Facts an extraction subagent kept from a large output; `text` then holds their record lines.
+    var facts: [Finding]?
+    /// Default source for facts from this observation (a path or tool name).
+    var source: String?
+    var failed = false
+    /// Failed for lack of permission: the answer is then partial (spec §18.1). Other problems are reported only.
+    var blocked = false
+    /// Changes and problems reported by a sub-worker.
+    var changes: [String] = []
+    var problems: [String] = []
+    /// Deterministic orientation the harness gathered (the current-folder listing): it grounds the model's
+    /// paths but is not an answer, so it stays out of the report unless nothing else was found.
+    var grounding = false
+
+    var call: ToolCall? {
+        if case .call(let call) = origin { return call }
+        return nil
+    }
+
+    var name: String {
+        switch origin {
+        case .call(let call): call.signature
+        case .subtask(let label): label
+        }
+    }
+
+    /// A raw tool output large enough to be worth a subagent and not yet condensed.
+    var needsCondensing: Bool {
+        facts == nil && call != nil && !failed && text.utf8.count > Scratchpad.condenseThreshold
+    }
+}
+
+/// The worker's working memory: observations in order, the sources they cite, the warnings raised along the way,
+/// and the calls already made. Bounded by compaction; rendered as the step prompt's data blocks and, at the end,
+/// as the `WorkReport`.
+struct Scratchpad {
+    /// Outputs larger than this go to an extraction subagent (when the budget allows).
+    static let condenseThreshold = 1_200
+
+    private(set) var observations: [Observation] = []
+    private(set) var sources: [SourceReference] = []
+    private(set) var warnings: [TaskWarning] = []
+    private var seen: Set<String> = []
+
+    var usedBytes: Int { observations.reduce(0) { $0 + $1.text.utf8.count } }
+
+    /// Registers a call about to run; false when the same call was already made.
+    mutating func admit(_ call: ToolCall) -> Bool {
+        seen.insert(call.signature).inserted
+    }
+
+    /// Keeps the calls that were not made yet, in order, at most `limit`.
+    mutating func admitting(_ calls: [ToolCall], limit: Int) -> [ToolCall] {
+        Array(calls.filter { admit($0) }.prefix(limit))
+    }
+
+    mutating func record(_ call: ToolCall, _ attempt: ToolRunner.Attempt, thought: String? = nil, grounding: Bool = false) {
+        switch attempt {
+        case .success(let observed):
+            observations.append(Observation(origin: .call(call), text: observed.text, thought: thought, source: observed.source, grounding: grounding))
+            sources += observed.sources
+        case .failure(let failure):
+            let blocked = failure.code == .permissionRequired || failure.code == .permissionDenied
+            observations.append(Observation(origin: .call(call), text: "Not available: \(failure.message)", thought: thought, failed: true, blocked: blocked))
+            warnings.append(TaskWarning(failure.code.rawValue, failure.message))
+        }
+    }
+
+    mutating func append(contentsOf more: [Observation]) {
+        observations += more
+    }
+
+    mutating func warn(_ code: String, _ message: String) {
+        warnings.append(TaskWarning(code, message))
+    }
+
+    /// Every early stop is a warning, never silent.
+    mutating func stop(_ reason: String) {
+        warn("agentStopped", "Stopped gathering information early: \(reason)")
+    }
+
+    /// Replaces a raw output with the facts a subagent kept from it.
+    mutating func condensed(at index: Int, facts: [Finding], text: String) {
+        observations[index].facts = facts
+        observations[index].text = text
+    }
+
+    /// Keeps the scratchpad within budget by shortening the oldest observations first (spec §13 compaction).
+    mutating func compact(to budget: Int) {
+        var total = usedBytes
+        var index = 0
+        while total > budget, index < observations.count - 1 {
+            let before = observations[index].text.utf8.count
+            observations[index].text = observations[index].text.clipped(to: 300)
+            total -= before - observations[index].text.utf8.count
+            index += 1
+        }
+    }
+
+    /// Once subtasks are planned, the detailed observations are represented by their compact facts.
+    mutating func abbreviateRawOutputs() {
+        for index in observations.indices where observations[index].call != nil && !observations[index].failed {
+            observations[index].text = observations[index].text.clipped(to: 300)
+        }
+    }
+
+    /// Scratchpad for the next decision: each call with its observation, and the round's thought.
+    var promptEntries: [Prompts.Entry] {
+        observations.map { observation in
+            let label = observation.thought.map { "Thought: \($0)\nAction: \(observation.name)" } ?? observation.name
+            return Prompts.Entry(label: label, data: observation.text)
+        }
+    }
+
+    // MARK: Report
+
+    /// Builds the worker's report deterministically: condensed facts as they are, small raw outputs as one clipped
+    /// finding, changes, commands and problems as their own records. Distilled facts (subagents, sub-workers) rank
+    /// before raw clipped outputs, so a bounded rendering keeps what was actually found rather than the listing.
+    func report(conclusion: String?, keepGrounding: Bool) -> WorkReport {
+        var distilled: [Finding] = []
+        var findings: [Finding] = []
+        var grounding: [Finding] = []
+        var changes: [String] = []
+        var commands: [String] = []
+        var problems: [String] = []
+        for observation in observations {
+            changes += observation.changes
+            problems += observation.problems
+            if observation.failed {
+                problems.append("\(observation.name): \(observation.text.replacingOccurrences(of: "Not available: ", with: ""))")
+                continue
+            }
+            guard let call = observation.call else {
+                distilled += observation.facts ?? []
+                continue
+            }
+            if call.tool.changesFiles {
+                changes.append(observation.text.singleLine)
+                continue
+            }
+            if call.tool == .runCommand {
+                // "$ program args   (in folder, exit status N)": the command and how it ended, not a file change.
+                let header = observation.text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? call.command.joined(separator: " ")
+                commands.append(header.hasPrefix("$ ") ? String(header.dropFirst(2)) : header)
+            }
+            if let facts = observation.facts, !facts.isEmpty {
+                // Facts from reading content outrank facts condensed from search hits and listings.
+                switch call.tool {
+                case .readFile, .runCommand, .gitDiff, .gitLog: distilled = facts + distilled
+                default: distilled += facts
+                }
+            } else {
+                // Raw outputs below the condense threshold are kept whole: clipping shorter than that threshold
+                // silently dropped the end of medium-sized files.
+                let finding = Finding("\(observation.name) → \(observation.text.clipped(to: Self.condenseThreshold))", source: observation.source)
+                if observation.grounding { grounding.append(finding) } else { findings.append(finding) }
+            }
+        }
+        findings = distilled + findings
+        if keepGrounding || (findings.isEmpty && changes.isEmpty && commands.isEmpty) { findings += grounding }
+        let blocked = observations.contains { $0.blocked }
+        let empty = findings.isEmpty && changes.isEmpty && commands.isEmpty && (conclusion ?? "").isEmpty
+        let status: WorkReport.Status = blocked ? .partial : (empty ? .failed : .done)
+        return WorkReport(status: status, conclusion: conclusion, findings: findings, changes: changes, commands: commands, problems: problems)
+    }
+
+    /// What is known so far, as record lines for a planning or writing prompt.
+    func knownFacts(limit: Int) -> [String] {
+        report(conclusion: nil, keepGrounding: true).rendered(limit: limit).split(separator: "\n").map(String.init)
+    }
+}

@@ -30,7 +30,7 @@ public enum EventPayload: Hashable, Sendable, Codable {
     case progress(message: String, kind: StepKind = .note)
     /// Streamed model text. `provisional` until the producing task validates it.
     case outputDelta(text: String, provisional: Bool)
-    case toolOutput(toolName: String, stream: String, text: String)
+    case toolOutput(toolName: String, stream: ProcessStream, text: String)
     // Associated values are labeled so the JSON/JSONL wire format uses named keys, not "_0".
     case permissionRequested(request: PermissionRequest)
     case permissionResolved(requestID: PermissionRequestID, decision: PermissionDecision)
@@ -58,6 +58,11 @@ public enum EventPayload: Hashable, Sendable, Codable {
         if case .progress = self { return true }
         return false
     }
+}
+
+/// Which output stream of a child process a piece of text came from.
+public enum ProcessStream: String, Hashable, Sendable, Codable {
+    case stdout, stderr
 }
 
 /// What a progress line is about, so interfaces can show the agents' steps distinctly.

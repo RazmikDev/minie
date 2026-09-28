@@ -82,7 +82,7 @@ import Testing
 @Suite struct ThinkingLogTests {
     @Test func thoughtsHangOffTheBarAndWrapWithIndent() {
         let text = "The current directory has 5 items, but individual sizes are needed to compute the total size; we must get sizes of each item."
-        let lines = EventRenderer.plainThinkingLines(text, width: 50)
+        let lines = ThinkingLog.plainLines(text, width: 50)
         #expect(lines.count > 1)
         #expect(lines[0].hasPrefix("The current"))
         #expect(lines.allSatisfy { $0.count <= 50 - 4 }, "every line leaves room for the bar and the mark")
@@ -92,10 +92,10 @@ import Testing
     @Test func eachKindOfStepHasItsOwnMark() {
         // Styles are off outside a terminal, so the marks are visible as plain text.
         let stripped = { (text: String) in text.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression) }
-        #expect(stripped(EventRenderer.thinkingLines("Listing ./", kind: .tool, width: 80)) == "│ ▸ Listing ./")
-        #expect(stripped(EventRenderer.thinkingLines("Five items, so sum them.", kind: .thought, width: 80)) == "│ ◦ Five items, so sum them.")
-        #expect(stripped(EventRenderer.thinkingLines("Worker: size of .", kind: .agent, width: 80)) == "│ ◆ Worker: size of .")
-        let wrapped = stripped(EventRenderer.thinkingLines("one two three four five six seven eight", kind: .note, width: 24)).split(separator: "\n")
+        #expect(stripped(ThinkingLog.lines("Listing ./", kind: .tool, width: 80)) == "│ ▸ Listing ./")
+        #expect(stripped(ThinkingLog.lines("Five items, so sum them.", kind: .thought, width: 80)) == "│ ◦ Five items, so sum them.")
+        #expect(stripped(ThinkingLog.lines("Worker: size of .", kind: .agent, width: 80)) == "│ ◆ Worker: size of .")
+        let wrapped = stripped(ThinkingLog.lines("one two three four five six seven eight", kind: .note, width: 24)).split(separator: "\n")
         #expect(wrapped.first?.hasPrefix("│ · one") == true)
         #expect(wrapped.dropFirst().allSatisfy { $0.hasPrefix("│   ") })
     }

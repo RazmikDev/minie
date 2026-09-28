@@ -2,6 +2,8 @@
 
 **Status:** Accepted (Phase 2)
 
+**Amended by ADR-0007:** `Agent` is now `WorkerRun` (loop), `Scratchpad` (memory and report), `Grounding`, `ToolRunner` and `Subagents`; the tool vocabulary is `AgentTool`.
+
 ## Context
 File, repository and system questions often need several lookups, some dependent on earlier results
 (consecutive) and some independent (parallel). Spec §12 requires every model-proposed call to cross the

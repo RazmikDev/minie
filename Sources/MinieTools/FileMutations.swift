@@ -6,14 +6,12 @@ import MinieCore
 /// link cannot redirect a write outside the approved location; the final component is kept as given.
 public enum NewPath {
     public static func canonical(_ path: String, relativeTo base: String = FileManager.default.currentDirectoryPath) throws -> String {
-        let expanded = (path as NSString).expandingTildeInPath
-        let absolute = expanded.hasPrefix("/") ? expanded : (base as NSString).appendingPathComponent(expanded)
-        let standardized = (absolute as NSString).standardizingPath.trimmingTrailingSlash()
+        let standardized = CanonicalPath.standardized(CanonicalPath.absolute(path, relativeTo: base))
         let name = (standardized as NSString).lastPathComponent
         guard !name.isEmpty, name != "/", name != ".", name != ".." else {
             throw TaskFailure(.invalidInput, "\(path) is not a valid file or folder name.")
         }
-        let parent = FileSystemPaths.canonical((standardized as NSString).deletingLastPathComponent)
+        let parent = CanonicalPath.resolved((standardized as NSString).deletingLastPathComponent)
         return (parent as NSString).appendingPathComponent(name)
     }
 
@@ -137,15 +135,15 @@ public struct CreateFolderTool: MinieTool {
     public init() {}
 
     public func effects(for arguments: Arguments) throws -> ToolEffects {
-        ToolEffects(effects: .localMutation, paths: [FileSystemPaths.canonical(arguments.path)])
+        ToolEffects(effects: .localMutation, paths: [CanonicalPath.resolved(arguments.path)])
     }
 
     public func describe(_ arguments: Arguments) -> String {
-        FileSystemPaths.canonical(arguments.path)
+        CanonicalPath.resolved(arguments.path)
     }
 
     public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
-        let path = FileSystemPaths.canonical(arguments.path)
+        let path = CanonicalPath.resolved(arguments.path)
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) {
             guard isDirectory.boolValue else { throw TaskFailure(.conflict, "\(path) exists and is not a folder.") }
@@ -255,6 +253,104 @@ public struct TransferItemTool: MinieTool {
             Output(mode: arguments.mode, source: source, destination: destination),
             sources: [SourceReference(kind: .file, identity: destination, retrievedAt: Date())],
             effects: [EffectRecord(summary: "\(verb) \(source) → \(destination)", effects: .localMutation, outcome: .applied, taskID: context.taskID, toolName: descriptor.name, paths: [source, destination])]
+        )
+    }
+}
+
+// MARK: - Exact text replacement
+
+/// Deterministic exact replacement following the mutation protocol (spec §18.4): the caller supplies the preimage
+/// digest it read; the tool rechecks it immediately before an atomic write and verifies the result.
+public struct ReplaceTextTool: MinieTool {
+    public struct Arguments: Codable, Sendable {
+        public var path: String
+        public var find: String
+        public var replacement: String
+        /// Digest of the snapshot the change was prepared against.
+        public var expectedDigest: String
+
+        public init(path: String, find: String, replacement: String, expectedDigest: String) {
+            self.path = path
+            self.find = find
+            self.replacement = replacement
+            self.expectedDigest = expectedDigest
+        }
+    }
+
+    public struct Output: Codable, Sendable {
+        public var path: String
+        public var replacements: Int
+        public var previousDigest: String
+        public var newDigest: String
+    }
+
+    public let descriptor = ToolDescriptor(
+        name: "text.replace",
+        purpose: "Replace exact text in one file.",
+        capability: .text,
+        maximumRisk: .localMutation,
+        retrySafety: .requiresReconciliation,
+        reversible: true,
+        timeout: .seconds(10)
+    )
+
+    public init() {}
+
+    public func effects(for arguments: Arguments) throws -> ToolEffects {
+        guard !arguments.find.isEmpty else { throw TaskFailure(.invalidInput, "--find must not be empty.") }
+        return ToolEffects(effects: [.localRead, .localMutation], paths: [CanonicalPath.resolved(arguments.path)])
+    }
+
+    public func describe(_ arguments: Arguments) -> String {
+        "\(CanonicalPath.resolved(arguments.path)): replace \(arguments.find.debugDescription) with \(arguments.replacement.debugDescription)"
+    }
+
+    public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
+        let path = CanonicalPath.resolved(arguments.path)
+        let url = URL(filePath: path)
+        let current = try Data(contentsOf: url)
+        let currentDigest = ContentDigest.sha256(current)
+        guard currentDigest == arguments.expectedDigest else {
+            throw TaskFailure(
+                .conflict,
+                "\(path) changed after the edit was prepared; nothing was written.",
+                details: ["path": path, "expected": arguments.expectedDigest, "actual": currentDigest]
+            )
+        }
+        guard let (text, encoding) = TextFile.decode(current), encoding == "utf-8" else {
+            throw TaskFailure(.unsupportedCapability, "Only UTF-8 files can be edited.")
+        }
+        let occurrences = text.components(separatedBy: arguments.find).count - 1
+        guard occurrences > 0 else {
+            throw TaskFailure(.invalidInput, "The text to find does not occur in \(path).")
+        }
+        let updated = Data(text.replacingOccurrences(of: arguments.find, with: arguments.replacement).utf8)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+        do {
+            try updated.write(to: url, options: .atomic)
+        } catch {
+            throw TaskFailure(.toolExecutionFailed, "Writing \(path) failed: \(error.localizedDescription)")
+        }
+        if let permissions = attributes?[.posixPermissions] {
+            try? FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: path)
+        }
+        // Verify the postcondition rather than trusting the write call.
+        let written = try Data(contentsOf: url)
+        let newDigest = ContentDigest.sha256(written)
+        guard written == updated else {
+            throw TaskFailure(.effectUnknown, "\(path) does not contain the expected content after writing.")
+        }
+        return ToolOutcome(
+            Output(path: path, replacements: occurrences, previousDigest: currentDigest, newDigest: newDigest),
+            sources: [SourceReference(kind: .file, identity: path, retrievedAt: Date(), revision: newDigest)],
+            effects: [EffectRecord(
+                summary: "Replaced \(occurrences) occurrence(s) in \(path)",
+                effects: .localMutation,
+                outcome: .applied,
+                taskID: context.taskID,
+                toolName: descriptor.name,
+                paths: [path]
+            )]
         )
     }
 }

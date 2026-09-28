@@ -88,8 +88,7 @@ final class ScriptedModel: Sendable {
         #expect(secondDecision.contains("[condensed by a subagent from"))
         #expect(!secondDecision.contains("filler line 399"))
         #expect(result.usage.tasks >= 3, "chat turn, worker and at least one extraction subagent")
-        guard case .structured(let value)? = result.output else { Issue.record("no output"); return }
-        #expect(value["memory"]?.stringValue?.contains("- NEEDLE value is 42") == true, "memory uses the labeled form the reply prompt reads")
+        #expect(result.output?.decoded(Reply.self)?.memory?.contains("- NEEDLE value is 42") == true, "memory uses the labeled form the reply prompt reads")
     }
 
     /// A failed extraction is neither silent nor a total loss: the reply learns what could not be read.
@@ -113,7 +112,7 @@ final class ScriptedModel: Sendable {
         let extracts = model.prompts("worker.extract")
         #expect(extracts.count >= 3, "one per part (the splitting extractor itself only delegates)")
         #expect(extracts.contains { $0.prompt.contains("part 1/") })
-        let tasks = await result.usage.tasks
+        let tasks = result.usage.tasks
         #expect(tasks >= 5)
     }
 
@@ -195,7 +194,7 @@ final class ScriptedModel: Sendable {
     }
 
     @Test func sourcesAreRelativeToTheCurrentFolder() {
-        #expect(Agent.relative("/work/proj/Sources/A.swift", to: "/work/proj") == "./Sources/A.swift")
-        #expect(Agent.relative("/elsewhere/B.swift", to: "/work/proj") == "/elsewhere/B.swift")
+        #expect(ToolRunner.relative("/work/proj/Sources/A.swift", to: "/work/proj") == "./Sources/A.swift")
+        #expect(ToolRunner.relative("/elsewhere/B.swift", to: "/work/proj") == "/elsewhere/B.swift")
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import MinieCore
+import MinieTools
 
 enum OutputFormat: String {
     case text, markdown, json, jsonl
@@ -22,13 +23,19 @@ enum Command {
     case chat
     case summarize(path: String, focus: String?)
     case filesList(path: String, includeHidden: Bool)
-    case filesSearch(query: String, root: String, names: Bool, includeHidden: Bool)
+    case filesSearch(query: String, root: String, mode: SearchFilesTool.Mode, includeHidden: Bool)
     case filesInfo(path: String)
     case textReplace(path: String, find: String, replacement: String)
     case gitStatus
     case review
     case exec(program: String, arguments: [String])
     case doctor
+
+    /// Which surface the runtime records for this command's sessions.
+    var interface: InterfaceKind {
+        if case .chat = self { return .chat }
+        return .cli
+    }
 }
 
 struct UsageError: Error, CustomStringConvertible {
@@ -115,7 +122,7 @@ enum ArgumentParser {
             case "list" where rest.count <= 2:
                 return (options, .filesList(path: rest.count == 2 ? rest[1] : ".", includeHidden: switches.contains("all")))
             case "search" where rest.count == 2 || rest.count == 3:
-                return (options, .filesSearch(query: rest[1], root: rest.count == 3 ? rest[2] : ".", names: switches.contains("names"), includeHidden: switches.contains("all")))
+                return (options, .filesSearch(query: rest[1], root: rest.count == 3 ? rest[2] : ".", mode: switches.contains("names") ? .names : .contents, includeHidden: switches.contains("all")))
             case "info" where rest.count == 2:
                 return (options, .filesInfo(path: rest[1]))
             default:
@@ -179,33 +186,4 @@ enum ArgumentParser {
       0 completed  2 invalid input  3 permission required/denied  4 capability unavailable
       5 execution failure  6 partial result  7 budget/timeout  130 SIGINT  143 SIGTERM
     """
-}
-
-enum ExitCode {
-    static let completed: Int32 = 0
-    static let invalidInput: Int32 = 2
-    static let permission: Int32 = 3
-    static let unavailable: Int32 = 4
-    static let failure: Int32 = 5
-    static let partial: Int32 = 6
-    static let budget: Int32 = 7
-    static let sigint: Int32 = 130
-    static let sigterm: Int32 = 143
-
-    /// Final status first: a useful partial result is 6 regardless of its unmet requirement (spec §6.1).
-    static func of(_ result: SessionResult, signal: Int32?) -> Int32 {
-        switch result.status {
-        case .completed: return completed
-        case .partial: return partial
-        case .cancelled: return signal == SIGTERM ? sigterm : sigint
-        case .failed:
-            switch result.failures.first?.code {
-            case .invalidInput?, .contextTooLarge?: return invalidInput
-            case .permissionRequired?, .permissionDenied?: return permission
-            case .modelUnavailable?, .toolUnavailable?, .unsupportedCapability?, .networkUnavailable?: return unavailable
-            case .budgetExceeded?, .timeout?: return budget
-            default: return failure
-            }
-        }
-    }
 }

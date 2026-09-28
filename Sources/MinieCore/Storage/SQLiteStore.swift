@@ -31,7 +31,7 @@ public final class SQLiteStore: SessionStore, GrantStore, Sendable {
     public init(path: String, messageLimit: Int = 50_000, isOwnerAlive: (@Sendable (String) -> Bool)? = nil) throws {
         database = try SQLiteDatabase(path: path)
         self.messageLimit = messageLimit
-        self.isOwnerAlive = isOwnerAlive ?? SQLiteStore.processIsAlive
+        self.isOwnerAlive = isOwnerAlive ?? ProcessOwner.isAlive
         try migrate()
     }
 
@@ -322,11 +322,5 @@ public final class SQLiteStore: SessionStore, GrantStore, Sendable {
 
     static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
-    }
-
-    /// Owner IDs of the form `pid-<n>` are checked with `kill(pid, 0)`; unknown formats are assumed alive.
-    public static let processIsAlive: @Sendable (String) -> Bool = { owner in
-        guard owner.hasPrefix("pid-"), let pid = Int32(owner.dropFirst(4)) else { return true }
-        return kill(pid, 0) == 0 || errno == EPERM
     }
 }

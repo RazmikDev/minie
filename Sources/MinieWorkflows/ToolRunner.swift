@@ -1,0 +1,197 @@
+import Foundation
+import MinieCore
+import MinieTools
+
+/// Runs one model-proposed tool call through the dispatcher (permission, budget, concurrency and cancellation
+/// gates) and renders a bounded, model-readable observation. Paths the model invents are repaired against the
+/// current folder; paths that do not exist fail without a permission prompt.
+struct ToolRunner {
+    /// What a call produced: text for the scratchpad, the sources it touched, and the source label facts from it
+    /// default to (a path relative to the current folder, else the tool name).
+    struct Observed {
+        var text: String
+        var sources: [SourceReference]
+        var source: String? = nil
+
+        /// Prepends a note about how the path was resolved.
+        func noting(_ note: String?) -> Observed {
+            Observed(text: note.map { "(\($0))\n" + text } ?? text, sources: sources, source: source)
+        }
+    }
+
+    typealias Attempt = Result<Observed, TaskFailure>
+
+    let context: TaskContext
+    let workingDirectory: String
+
+    init(_ context: TaskContext) {
+        self.context = context
+        workingDirectory = context.workingDirectory
+    }
+
+    /// Performs the call, turning any error into a failure the scratchpad can record.
+    func attempt(_ call: ToolCall, limit: Int) async -> Attempt {
+        do { return .success(labeled(try await perform(call, limit: limit), for: call)) }
+        catch let failure as TaskFailure { return .failure(failure) }
+        catch { return .failure(TaskFailure(.toolExecutionFailed, "\(call.signature) was cancelled or failed.")) }
+    }
+
+    /// Independent calls run concurrently; the dispatcher serializes approvals and enforces slot limits.
+    func attemptInParallel(_ calls: [ToolCall], limit: Int) async -> [Attempt] {
+        await withTaskGroup(of: (Int, Attempt).self) { group in
+            for (index, call) in calls.enumerated() {
+                group.addTask { (index, await attempt(call, limit: limit)) }
+            }
+            var collected: [(Int, Attempt)] = []
+            for await outcome in group { collected.append(outcome) }
+            return collected.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+
+    func perform(_ call: ToolCall, limit: Int) async throws -> Observed {
+        if call.tool.changesFiles { return try await change(call) }
+        guard call.tool.takesPath else { return try await read(call.tool, path: workingDirectory, query: call.query, limit: limit) }
+        let (path, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+        if call.tool == .runCommand {
+            return try await runCommand(call.command, in: path, limit: limit).noting(note)
+        }
+        return try await read(call.tool, path: path, query: call.query, limit: limit).noting(note)
+    }
+
+    /// Source a fact defaults to: the file or folder the call touched (relative to the current folder, to save
+    /// tokens), else the tool name. Line numbers come from the extractor, not the read range.
+    func labeled(_ observed: Observed, for call: ToolCall) -> Observed {
+        var observed = observed
+        if let file = observed.sources.first(where: { $0.kind == .file || $0.kind == .git }) {
+            observed.source = Self.relative(file.identity, to: workingDirectory)
+        } else {
+            observed.source = call.tool.rawValue
+        }
+        return observed
+    }
+
+    /// Reads with an explicit start line and size, as grounding does for a definition site.
+    func read(_ path: String, from line: Int, maxBytes: Int) async throws -> Observed {
+        let outcome = try await context.invoke(ReadFileTool(), .init(path: path, startLine: line, maxBytes: maxBytes))
+        return Observed(text: ObservationText.read(outcome.value).clipped(to: maxBytes), sources: outcome.sources)
+    }
+
+    // MARK: Read-only tools
+
+    private func read(_ tool: AgentTool, path: String, query: String, limit: Int) async throws -> Observed {
+        switch tool {
+        case .listDirectory:
+            let outcome = try await context.invoke(ListDirectoryTool(), .init(path: path, limit: 200))
+            return Observed(text: ObservationText.listing(outcome.value).clipped(to: limit), sources: outcome.sources)
+        case .readFile:
+            return try await read(path, from: ObservationText.startLine(in: query) ?? 1, maxBytes: limit)
+        case .searchNames, .searchContents:
+            guard !query.isEmpty else { throw TaskFailure(.invalidInput, "A search needs search text.") }
+            let mode: SearchFilesTool.Mode = tool == .searchNames ? .names : .contents
+            let outcome = try await context.invoke(SearchFilesTool(), .init(root: path, query: query, mode: mode, limit: 40))
+            return Observed(text: ObservationText.matches(outcome.value, query: query).clipped(to: limit), sources: outcome.sources)
+        case .fileInfo:
+            let outcome = try await context.invoke(FileInfoTool(), .init(path: path))
+            return Observed(text: outcome.value.summary, sources: outcome.sources)
+        case .gitStatus:
+            let outcome = try await context.invoke(GitTool(), .init(.status, directory: path))
+            guard let status = outcome.value.status else { throw TaskFailure(.toolExecutionFailed, "Could not parse git status.") }
+            return Observed(text: status.summary(repository: outcome.value.repository).clipped(to: limit), sources: outcome.sources)
+        case .gitDiff:
+            let staged = ToolCall.wantsStagedDiff(query)
+            let outcome = try await context.invoke(GitTool(), .init(staged ? .diffStaged : .diffUnstaged, directory: path))
+            return Observed(text: ObservationText.gitDiff(outcome.value, staged: staged).clipped(to: limit), sources: outcome.sources)
+        case .gitLog:
+            let outcome = try await context.invoke(GitTool(), .init(.log, directory: path, limit: 15))
+            return Observed(text: ObservationText.gitLog(outcome.value).clipped(to: limit), sources: outcome.sources)
+        case .currentTime:
+            let outcome = try await context.invoke(ClockTool(), .init())
+            return Observed(text: outcome.value.summary, sources: outcome.sources)
+        case .resolveDates:
+            let outcome = try await context.invoke(DateResolverTool(), .init(text: query.isEmpty ? context.request.text : query))
+            return Observed(text: outcome.value.dates.isEmpty ? "No dates found in \(query.debugDescription)." : outcome.value.summary, sources: outcome.sources)
+        case .computerInfo:
+            let outcome = try await context.invoke(ComputerInfoTool(), .init())
+            return Observed(text: outcome.value.summary, sources: outcome.sources)
+        case .localeInfo:
+            let outcome = try await context.invoke(LocaleInfoTool(), .init())
+            return Observed(text: outcome.value.summary, sources: outcome.sources)
+        case .runCommand, .createFile, .createFolder, .moveItem, .copyItem, .replaceText:
+            throw TaskFailure(.invalidInput, "\(tool.rawValue) is not a read-only tool.")
+        }
+    }
+
+    // MARK: Changes and commands
+
+    /// File changes. Each goes through the mutation protocol of its tool: prepare, ask the user, recheck, apply,
+    /// verify. Paths that do not exist yet are resolved against the current folder, never "repaired".
+    private func change(_ call: ToolCall) async throws -> Observed {
+        func newPath(_ path: String) throws -> String { try NewPath.canonical(path, relativeTo: workingDirectory) }
+        switch call.tool {
+        case .createFile:
+            let outcome = try await context.invoke(CreateFileTool(), .init(path: try newPath(call.path), content: call.content))
+            return Observed(text: "Created \(outcome.value.path) (\(outcome.value.bytes) bytes).", sources: outcome.sources)
+        case .createFolder:
+            let outcome = try await context.invoke(CreateFolderTool(), .init(path: try newPath(call.path)))
+            return Observed(text: outcome.value.created ? "Created folder \(outcome.value.path)." : "\(outcome.value.path) already exists.", sources: outcome.sources)
+        case .moveItem, .copyItem:
+            let (source, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+            let mode: TransferItemTool.Mode = call.tool == .moveItem ? .move : .copy
+            let outcome = try await context.invoke(TransferItemTool(), .init(mode, source: source, destination: try newPath(call.destination)))
+            let verb = mode == .move ? "Moved" : "Copied"
+            return Observed(text: "\(verb) \(outcome.value.source) → \(outcome.value.destination).", sources: outcome.sources).noting(note)
+        case .replaceText:
+            let (path, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+            // Snapshot first; the replacement applies only if the file is unchanged when the user approves.
+            let snapshot = try await context.invoke(ReadFileTool(), .init(path: path, maxBytes: .max))
+            let outcome = try await context.invoke(ReplaceTextTool(), .init(path: path, find: call.query, replacement: call.content, expectedDigest: snapshot.value.digest))
+            return Observed(text: "Replaced \(outcome.value.replacements) occurrence(s) in \(outcome.value.path).", sources: outcome.sources).noting(note)
+        default:
+            throw TaskFailure(.invalidInput, "\(call.tool.rawValue) does not change files.")
+        }
+    }
+
+    /// Runs a model-proposed program through `ExecTool`: argument array only (never a shell string), explicit
+    /// approval of the exact command, blocked in offline/read-only mode, output captured rather than streamed.
+    private func runCommand(_ command: [String], in directory: String, limit: Int) async throws -> Observed {
+        guard let program = command.first else { throw TaskFailure(.invalidInput, "run_command needs a command.") }
+        let arguments = ExecTool.Arguments(program: program, arguments: Array(command.dropFirst()), workingDirectory: directory, quiet: true)
+        let outcome = try await context.invoke(ExecTool(), arguments)
+        return Observed(text: ObservationText.command(command, in: directory, output: outcome.value).clipped(to: limit), sources: outcome.sources)
+    }
+
+    // MARK: Paths
+
+    /// Resolves a model-proposed path. A path that does not exist is repaired by trying its trailing components
+    /// inside the current folder ("~/.minie/Package.swift" → "./Package.swift"); if nothing matches, the step fails
+    /// as "does not exist" without a permission prompt for a path the user never mentioned.
+    static func resolve(_ proposed: String, workingDirectory: String) throws -> (path: String, note: String?) {
+        let manager = FileManager.default
+        let path = CanonicalPath.resolved(proposed, relativeTo: workingDirectory)
+        if manager.fileExists(atPath: path) { return (path, nil) }
+        let components = (((proposed as NSString).expandingTildeInPath) as NSString).pathComponents.filter { $0 != "/" && $0 != "." }
+        // The model often names the current folder itself ("./minie" or "minie/Sources" while inside minie).
+        let folderName = (workingDirectory as NSString).lastPathComponent
+        if let index = components.lastIndex(of: folderName) {
+            let rest = components[(index + 1)...].joined(separator: "/")
+            let candidate = rest.isEmpty ? CanonicalPath.resolved(workingDirectory) : CanonicalPath.resolved(rest, relativeTo: workingDirectory)
+            if manager.fileExists(atPath: candidate) {
+                return (candidate, "\(proposed) is the current folder; using \(candidate)")
+            }
+        }
+        for start in components.indices {
+            let tail = components[start...].joined(separator: "/")
+            let candidate = CanonicalPath.resolved(tail, relativeTo: workingDirectory)
+            if manager.fileExists(atPath: candidate) {
+                return (candidate, "\(proposed) does not exist; using \(candidate) instead")
+            }
+        }
+        throw TaskFailure(.invalidInput, "\(proposed) does not exist.")
+    }
+
+    static func relative(_ path: String, to base: String) -> String {
+        let root = CanonicalPath.resolved(base)
+        if path == root { return "." }
+        return path.hasPrefix(root + "/") ? "./" + path.dropFirst(root.count + 1) : path
+    }
+}

@@ -94,7 +94,7 @@ import Testing
         let policy = SessionPolicy()
         let read = request(ToolEffects(effects: .localRead, paths: [folder + "/a.txt"]), tool: "files.read", arguments: "a")
         let grant = PermissionGrant.covering(read, lifetime: .session)
-        #expect(grant.pathScopes == [PathScope.canonical(folder)])
+        #expect(grant.pathScopes == [CanonicalPath.standardized(folder)])
         let sibling = request(ToolEffects(effects: .localRead, paths: [folder + "/b.txt"]), tool: "files.search", arguments: "b")
         #expect(engine.evaluate(sibling, policy: policy, grants: [grant]) == .allow(grant: grant.id))
         let elsewhere = request(ToolEffects(effects: .localRead, paths: ["/etc/hosts"]), tool: "files.read", arguments: "c")

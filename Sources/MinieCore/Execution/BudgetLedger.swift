@@ -4,10 +4,6 @@ import Foundation
 ///
 /// Owned by the dispatcher actor, so each reservation is atomic with respect to concurrently ready work.
 struct BudgetLedger: Sendable {
-    enum Counter: String, Sendable {
-        case task, generation, toolCall, retry
-    }
-
     let limits: ExecutionBudget
     private(set) var usage = BudgetUsage()
     private var generationsByTask: [TaskID: Int] = [:]
@@ -77,19 +73,4 @@ struct BudgetLedger: Sendable {
     private func exhausted(_ what: String, limit: Int) -> TaskFailure {
         TaskFailure(.budgetExceeded, "Session budget for \(what) (\(limit)) is exhausted.", details: ["limit": what], recovery: .permanent)
     }
-}
-
-/// Per-process concurrency ceilings (spec §17).
-public struct ConcurrencyLimits: Hashable, Sendable {
-    public var modelGenerations: Int
-    public var readOnlyTools: Int
-    public var mutatingTools: Int
-
-    public init(modelGenerations: Int = 1, readOnlyTools: Int = 4, mutatingTools: Int = 1) {
-        self.modelGenerations = modelGenerations
-        self.readOnlyTools = readOnlyTools
-        self.mutatingTools = mutatingTools
-    }
-
-    public static let `default` = ConcurrencyLimits()
 }

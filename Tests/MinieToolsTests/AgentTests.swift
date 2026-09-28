@@ -73,11 +73,11 @@ import Testing
         let path = try workspace.write("a.txt", "hello")
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: path)
         let file = try FileInfoTool.info(path)
-        #expect(file.kind == "file")
+        #expect(file.kind == .file)
         #expect(file.sizeBytes == 5)
         #expect(file.permissions == "rw-r----- (640)")
         let folder = try FileInfoTool.info(workspace.root)
-        #expect(folder.kind == "folder")
+        #expect(folder.kind == .directory)
         #expect(folder.itemCount == 1)
         #expect(throws: TaskFailure.self) { try FileInfoTool.info(workspace.root + "/missing") }
     }
@@ -85,36 +85,25 @@ import Testing
 
 @Suite struct FileRoutingTests {
     @Test func fileWordsPathsAndFileNamesRoute() {
-        #expect(Thinker.isFileRequest("what's in my Downloads folder?"))
-        #expect(Thinker.isFileRequest("summarize ./notes/todo"))
-        #expect(Thinker.isFileRequest("what does Package.swift declare?"))
-        #expect(Thinker.isFileRequest("which class handles retries?"))
-        #expect(!Thinker.isFileRequest("write a haiku about autumn"))
-        #expect(!Thinker.isFileRequest("what time is it?"))
-        // Generic words only hint at files; the chat agent asks the model before paying for the loop.
-        #expect(Thinker.routingSignal("what's in my Downloads folder?") == .strong)
-        #expect(Thinker.routingSignal("which class handles retries?") == .weak)
-        #expect(Thinker.routingSignal("create a haiku about autumn") == .weak)
-        #expect(Thinker.routingSignal("what time is it?") == .none)
+        #expect(RoutingRules.signal(in: "what's in my Downloads folder?") == .strong)
+        #expect(RoutingRules.signal(in: "summarize ./notes/todo") == .strong)
+        #expect(RoutingRules.signal(in: "what does Package.swift declare?") == .strong)
+        // Generic words only hint at files; the thinker asks the model before paying for the loop.
+        #expect(RoutingRules.signal(in: "which class handles retries?") == .weak)
+        #expect(RoutingRules.signal(in: "create a haiku about autumn") == .weak)
+        #expect(RoutingRules.signal(in: "write a haiku about autumn") == .none)
+        #expect(RoutingRules.signal(in: "what time is it?") == .none)
     }
 
     @Test func questionsDoNotCountAsChangeRequests() {
-        #expect(Thinker.asksForChange("Create the file a.txt"))
-        #expect(Thinker.asksForChange("In the file config.txt change slow to fast"))
-        #expect(Thinker.asksForChange("Can you rename a.txt to b.txt?"))
-        #expect(Thinker.asksForChange("please run the tests"))
-        #expect(!Thinker.asksForChange("What does the build do?"))
-        #expect(!Thinker.asksForChange("How do I run the tests?"))
-        #expect(!Thinker.asksForChange("Which file creates the database?"))
-        #expect(!Thinker.asksForChange("What is in Package.swift?"))
-    }
-
-    @Test func followUpsAreDetectedByReferringWords() {
-        #expect(Thinker.refersBack("What is its aging threshold?"))
-        #expect(Thinker.refersBack("and Handlers.swift?"))
-        #expect(Thinker.refersBack("the second one"))
-        #expect(Thinker.refersBack("thanks") && !Thinker.refersBack("thanks", strictly: true))
-        #expect(!Thinker.refersBack("What tables does SQLiteStore create in the database?"))
+        #expect(RoutingRules.asksForChange("Create the file a.txt"))
+        #expect(RoutingRules.asksForChange("In the file config.txt change slow to fast"))
+        #expect(RoutingRules.asksForChange("Can you rename a.txt to b.txt?"))
+        #expect(RoutingRules.asksForChange("please run the tests"))
+        #expect(!RoutingRules.asksForChange("What does the build do?"))
+        #expect(!RoutingRules.asksForChange("How do I run the tests?"))
+        #expect(!RoutingRules.asksForChange("Which file creates the database?"))
+        #expect(!RoutingRules.asksForChange("What is in Package.swift?"))
     }
 
     /// A follow-up without file words after a file question is offered to the routing decision, not answered
@@ -133,12 +122,12 @@ import Testing
     @Test func replyContextGivesWayToTheReport() {
         let memory = (1 ... 6).map { "memory entry \($0) " + String(repeating: "x", count: 300) }
         let history = (1 ... 6).map { ChatTurn(role: $0 % 2 == 1 ? .user : .assistant, text: String(repeating: "h", count: 300)) }
-        let (keptMemory, keptHistory) = ChatHandler.fitReplyContext(memory: memory, history: history, available: 500)
+        let (keptMemory, keptHistory) = ChatContext.fitReplyContext(memory: memory, history: history, available: 500)
         #expect(keptMemory.count == 2, "memory is trimmed to a floor of two entries first")
         #expect(keptHistory.count < history.count)
         let cost = keptMemory.reduce(0) { $0 + TokenEstimate.tokens($1) + 2 } + keptHistory.reduce(0) { $0 + TokenEstimate.tokens($1.text) + 4 }
         #expect(cost <= 500)
-        let (all, whole) = ChatHandler.fitReplyContext(memory: memory, history: history, available: 100_000)
+        let (all, whole) = ChatContext.fitReplyContext(memory: memory, history: history, available: 100_000)
         #expect(all.count == 6 && whole.count == 6)
     }
 
@@ -153,14 +142,14 @@ import Testing
     @Test func pathRepairUsesTrailingComponentsInsideTheCurrentFolder() throws {
         let workspace = try Workspace()
         let real = try workspace.write("Package.swift", "x")
-        let (path, note) = try Agent.resolve("~/.minie/Package.swift", workingDirectory: workspace.root)
+        let (path, note) = try ToolRunner.resolve("~/.minie/Package.swift", workingDirectory: workspace.root)
         #expect(path == real)
         #expect(note?.contains("does not exist") == true)
-        #expect(throws: TaskFailure.self) { try Agent.resolve("~/nowhere/missing.txt", workingDirectory: workspace.root) }
+        #expect(throws: TaskFailure.self) { try ToolRunner.resolve("~/nowhere/missing.txt", workingDirectory: workspace.root) }
         // Naming the current folder itself resolves to it.
         let name = (workspace.root as NSString).lastPathComponent
-        #expect(try Agent.resolve("./\(name)", workingDirectory: workspace.root).path == workspace.root)
-        #expect(try Agent.resolve("\(name)/Package.swift", workingDirectory: workspace.root).path == real)
+        #expect(try ToolRunner.resolve("./\(name)", workingDirectory: workspace.root).path == workspace.root)
+        #expect(try ToolRunner.resolve("\(name)/Package.swift", workingDirectory: workspace.root).path == real)
     }
 }
 
@@ -258,8 +247,7 @@ final class StepModel: Sendable {
         #expect(result.status == .completed)
         let prompt = try #require(answerPrompt(model))
         #expect(prompt.contains("Conclusion: The notes file says the launch is on Friday."))
-        guard case .structured(let value)? = result.output else { Issue.record("no output"); return }
-        #expect(value["memory"]?.stringValue?.contains("Conclusion: The notes file says") == true)
+        #expect(result.output?.decoded(Reply.self)?.memory?.contains("Conclusion: The notes file says") == true)
     }
 
     @Test func truncatedReadsCanContinueFromALine() async throws {
@@ -275,7 +263,7 @@ final class StepModel: Sendable {
     @Test func mediumOutputsReachTheReportWhole() async throws {
         let workspace = try Workspace()
         let body = (1 ... 30).map { "row \($0) " + String(repeating: "x", count: 20) }.joined(separator: "\n") + "\nLAST-ROW\n"
-        #expect(body.utf8.count > 600 && body.utf8.count < Agent.condenseThreshold)
+        #expect(body.utf8.count > 600 && body.utf8.count < Scratchpad.condenseThreshold)
         try workspace.write("medium.txt", body)
         let model = StepModel([StepModel.step("read_file", "medium.txt")])
         _ = await ask("What is the last row of the file medium.txt?", in: workspace, model: model)

@@ -35,15 +35,19 @@ public struct AppleModelClient: ModelClient {
         model.supportsLocale()
     }
 
+    /// A fresh session per request: Minie keeps its own bounded context, so nothing accumulates in the framework.
+    private func makeSession(for request: ModelRequest) -> (LanguageModelSession, GenerationOptions) {
+        var options = GenerationOptions()
+        options.maximumResponseTokens = request.maximumResponseTokens
+        options.temperature = request.temperature
+        return (LanguageModelSession(model: model, instructions: request.instructions), options)
+    }
+
     public func streamText(_ request: ModelRequest) -> AsyncThrowingStream<ModelStreamEvent, any Error> {
-        let model = self.model
+        let (session, options) = makeSession(for: request)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let session = LanguageModelSession(model: model, instructions: request.instructions)
-                    var options = GenerationOptions()
-                    options.maximumResponseTokens = request.maximumResponseTokens
-                    options.temperature = request.temperature
                     var usage: LanguageModelSession.Usage?
                     for try await snapshot in session.streamResponse(to: request.prompt, options: options) {
                         continuation.yield(.snapshot(snapshot.content))
@@ -66,10 +70,7 @@ public struct AppleModelClient: ModelClient {
     public func generateStructured(_ request: ModelRequest, schema: StructuredSchema) async throws -> JSONValue {
         do {
             let generationSchema = try GenerationSchema(root: SchemaMapper.map(schema, name: "Root"), dependencies: [])
-            let session = LanguageModelSession(model: model, instructions: request.instructions)
-            var options = GenerationOptions()
-            options.maximumResponseTokens = request.maximumResponseTokens
-            options.temperature = request.temperature
+            let (session, options) = makeSession(for: request)
             let response = try await session.respond(to: request.prompt, schema: generationSchema, options: options)
             try Task.checkCancellation()
             return try JSONDecoder().decode(JSONValue.self, from: Data(response.content.jsonString.utf8))

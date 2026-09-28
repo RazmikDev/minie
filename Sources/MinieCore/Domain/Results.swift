@@ -86,6 +86,12 @@ public enum ResultValue: Hashable, Sendable, Codable {
         return nil
     }
 
+    /// The structured value decoded as `type`, or nil when this is text or the shape does not match.
+    public func decoded<T: Decodable>(_ type: T.Type = T.self) -> T? {
+        guard case .structured(let value) = self else { return nil }
+        return try? value.decode(type)
+    }
+
     // Wire format: {"kind": "text", "text": "..."} or {"kind": "structured", "value": {...}}.
     private enum CodingKeys: String, CodingKey { case kind, text, value }
 

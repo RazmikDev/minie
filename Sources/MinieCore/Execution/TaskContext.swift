@@ -50,18 +50,22 @@ public struct TaskContext: Sendable {
 
     // MARK: Model
 
+    /// Planning figure used when no model adapter is configured.
+    public static let fallbackContextSize = 4096
+
+    /// Context capacity of the local model in tokens; handlers size prompts and scratchpads from it.
+    public func contextSize() async -> Int {
+        await dispatcher.environment.model?.contextSize() ?? Self.fallbackContextSize
+    }
+
     public func modelAvailability() async -> CapabilityState {
         guard let model = dispatcher.environment.model else { return .unavailable(reason: "No local model adapter is configured.") }
         return await model.availability()
     }
 
-    public var model: (any ModelClient)? { dispatcher.environment.model }
-
     /// Streams one generation. Deltas are emitted as provisional output when `streamToUser` is set.
     public func generateText(_ request: ModelRequest, streamToUser: Bool = false) async throws -> String {
-        let model = try await requireModel()
-        try await dispatcher.reserveGeneration(sessionID: sessionID, taskID: task.id)
-        return try await withWork { try await dispatcher.modelSlots.withSlot(priority: task.priority) {
+        try await withGeneration { model in
             var text = ""
             for try await event in model.streamText(request) {
                 try Task.checkCancellation()
@@ -80,17 +84,23 @@ public struct TaskContext: Sendable {
             try Task.checkCancellation()
             if await dispatcher.isCancelled(sessionID: sessionID) { throw CancellationError() }
             return text
-        } }
+        }
     }
 
+    /// One guided generation into `schema`, returned as JSON for the caller to decode into its typed output.
     public func generateStructured(_ request: ModelRequest, schema: StructuredSchema) async throws -> JSONValue {
-        let model = try await requireModel()
-        try await dispatcher.reserveGeneration(sessionID: sessionID, taskID: task.id)
-        return try await withWork { try await dispatcher.modelSlots.withSlot(priority: task.priority) {
+        try await withGeneration { model in
             let value = try await model.generateStructured(request, schema: schema)
             try Task.checkCancellation()
             return value
-        } }
+        }
+    }
+
+    /// Every generation: an available model, one reserved generation, the model slot, and the deadline running.
+    private func withGeneration<T: Sendable>(_ body: (any ModelClient) async throws -> T) async throws -> T {
+        let model = try await requireModel()
+        try await dispatcher.reserveGeneration(sessionID: sessionID, taskID: task.id)
+        return try await withWork { try await dispatcher.modelSlots.withSlot(priority: task.priority) { try await body(model) } }
     }
 
     private func requireModel() async throws -> any ModelClient {
@@ -215,6 +225,11 @@ public struct TaskContext: Sendable {
     /// every child's terminal result keyed by spec key. The parent waits without holding concurrency slots.
     public func runChildren(_ specs: [TaskSpec]) async throws -> [String: TaskResult] {
         try await dispatcher.runChildren(specs, parentID: task.id, sessionID: sessionID)
+    }
+
+    /// Runs one child (a delegated role, a subagent) and returns its terminal result.
+    public func runChild(_ spec: TaskSpec) async throws -> TaskResult {
+        try await runChildren([spec])[spec.key] ?? .failed(TaskFailure(.dependencyFailed, "The child task '\(spec.key)' produced no result."))
     }
 
     public func recordArtifact(_ artifact: Artifact) async {

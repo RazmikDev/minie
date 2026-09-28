@@ -59,7 +59,7 @@ import Testing
         let input = try JSONValue.encode(ThinkRequest(history: history, memory: memory))
         let decided = try decision(await run(WorkflowKind.think, "Not the count, but size", in: workspace, model: model.model, input: input))
         #expect(decided.kind == .quick)
-        #expect(decided.work?.calls == [ToolCall(tool: "file_info", path: "./Sources", query: "")])
+        #expect(decided.work?.calls == [ToolCall(tool: .fileInfo, path: "./Sources")])
         let prompt = try #require(model.model.requests.first?.prompt)
         #expect(prompt.contains("User: What's the size of the directory?") && prompt.contains("- 5 items (.)"))
 
@@ -145,7 +145,6 @@ import Testing
 /// Reads the reply the CLI would print.
 enum EventRendererLike {
     static func reply(_ result: SessionResult) -> String? {
-        if case .structured(let json)? = result.output { return json["reply"]?.stringValue }
-        return nil
+        result.output?.decoded(Reply.self)?.reply
     }
 }

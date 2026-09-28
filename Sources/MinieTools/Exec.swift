@@ -6,27 +6,19 @@ import MinieCore
 public struct ExecTool: MinieTool {
     public struct Arguments: Codable, Sendable {
         public var program: String
-        public var arguments: [String]
+        @Default public var arguments: [String]
         public var workingDirectory: String
-        public var environment: [String: String]
-        /// Stream stdout/stderr as events (the `minie exec` command); agent calls capture output silently.
-        public var streamOutput: Bool
+        @Default public var environment: [String: String]
+        /// Capture output for the caller only. By default stdout/stderr stream as events (the `minie exec`
+        /// command); the agent sets this so command output reaches the model, not the screen.
+        @Default public var quiet: Bool
 
-        public init(program: String, arguments: [String], workingDirectory: String, environment: [String: String] = [:], streamOutput: Bool = true) {
+        public init(program: String, arguments: [String], workingDirectory: String, environment: [String: String] = [:], quiet: Bool = false) {
             self.program = program
             self.arguments = arguments
             self.workingDirectory = workingDirectory
             self.environment = environment
-            self.streamOutput = streamOutput
-        }
-
-        public init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            program = try container.decode(String.self, forKey: .program)
-            arguments = try container.decodeIfPresent([String].self, forKey: .arguments) ?? []
-            workingDirectory = try container.decode(String.self, forKey: .workingDirectory)
-            environment = try container.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
-            streamOutput = try container.decodeIfPresent(Bool.self, forKey: .streamOutput) ?? true
+            self.quiet = quiet
         }
     }
 
@@ -57,7 +49,7 @@ public struct ExecTool: MinieTool {
         guard ProcessEnvironment.resolve(arguments.program) != nil else {
             throw TaskFailure(.invalidInput, "Program '\(arguments.program)' was not found or is not executable.")
         }
-        let directory = FileSystemPaths.canonical(arguments.workingDirectory)
+        let directory = CanonicalPath.resolved(arguments.workingDirectory)
         if Self.isInterpreter(arguments.program) {
             return .unknown(paths: [directory])
         }
@@ -67,8 +59,8 @@ public struct ExecTool: MinieTool {
     /// Everything shown before approval: resolved executable, arguments, directory, environment overrides.
     public func describe(_ arguments: Arguments) -> String {
         let executable = ProcessEnvironment.resolve(arguments.program) ?? arguments.program
-        var parts = [([executable] + arguments.arguments).map(Self.quote).joined(separator: " ")]
-        parts.append("in \(FileSystemPaths.canonical(arguments.workingDirectory))")
+        var parts = [ShellQuoting.render([executable] + arguments.arguments)]
+        parts.append("in \(CanonicalPath.resolved(arguments.workingDirectory))")
         if !arguments.environment.isEmpty {
             parts.append("env " + arguments.environment.keys.sorted().map { "\($0)=…" }.joined(separator: " "))
         }
@@ -82,12 +74,12 @@ public struct ExecTool: MinieTool {
         let spec = ProcessSpec(
             executable: executable,
             arguments: arguments.arguments,
-            workingDirectory: FileSystemPaths.canonical(arguments.workingDirectory),
+            workingDirectory: CanonicalPath.resolved(arguments.workingDirectory),
             environment: ProcessEnvironment.minimal(adding: arguments.environment),
             captureLimit: descriptor.outputLimit
         )
-        let silent: @Sendable (String, String) async -> Void = { _, _ in }
-        let output = try await ProcessRunner.run(spec, onOutput: arguments.streamOutput ? context.emitOutput : silent)
+        let silent: @Sendable (ProcessStream, String) async -> Void = { _, _ in }
+        let output = try await ProcessRunner.run(spec, onOutput: arguments.quiet ? silent : context.emitOutput)
         var warnings: [TaskWarning] = []
         if output.stdoutTruncated || output.stderrTruncated {
             warnings.append(.truncated("Output beyond \(descriptor.outputLimit) bytes per stream was discarded and cannot be recovered."))
@@ -110,8 +102,16 @@ public struct ExecTool: MinieTool {
             warnings: warnings
         )
     }
+}
 
+/// Renders argument arrays the way a shell user would type them, for approval prompts and reports only. Minie
+/// never passes these strings to a shell.
+public enum ShellQuoting {
     public static func quote(_ argument: String) -> String {
         argument.isEmpty || argument.contains(where: { " \t\"'$\\".contains($0) }) ? "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'" : argument
+    }
+
+    public static func render(_ command: [String]) -> String {
+        command.map(quote).joined(separator: " ")
     }
 }

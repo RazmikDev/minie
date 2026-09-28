@@ -52,7 +52,7 @@ public enum ProcessEnvironment {
     /// Resolves a bare program name against PATH. Returns nil if not found or not executable.
     public static func resolve(_ program: String, path: String? = nil) -> String? {
         if program.contains("/") {
-            let absolute = FileSystemPaths.canonical(program)
+            let absolute = CanonicalPath.resolved(program)
             return FileManager.default.isExecutableFile(atPath: absolute) ? absolute : nil
         }
         let search = path ?? ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
@@ -71,7 +71,7 @@ public enum ProcessRunner {
 
     public static func run(
         _ spec: ProcessSpec,
-        onOutput: @escaping @Sendable (_ stream: String, _ text: String) async -> Void = { _, _ in }
+        onOutput: @escaping @Sendable (_ stream: ProcessStream, _ text: String) async -> Void = { _, _ in }
     ) async throws -> ProcessOutput {
         let stdoutPipe = try Pipe()
         let stderrPipe = try Pipe()
@@ -80,11 +80,11 @@ public enum ProcessRunner {
         close(stderrPipe.write)
 
         let exited = Flag()
-        let (events, continuation) = AsyncStream<(String, String)>.makeStream(bufferingPolicy: .bufferingNewest(256))
+        let (events, continuation) = AsyncStream<(ProcessStream, String)>.makeStream(bufferingPolicy: .bufferingNewest(256))
         let stdoutCapture = Capture(limit: spec.captureLimit)
         let stderrCapture = Capture(limit: spec.captureLimit)
         let readers = DispatchGroup()
-        for (fd, capture, name) in [(stdoutPipe.read, stdoutCapture, "stdout"), (stderrPipe.read, stderrCapture, "stderr")] {
+        for (fd, capture, stream) in [(stdoutPipe.read, stdoutCapture, ProcessStream.stdout), (stderrPipe.read, stderrCapture, .stderr)] {
             readers.enter()
             Thread.detachNewThread {
                 defer { close(fd); readers.leave() }
@@ -95,7 +95,7 @@ public enum ProcessRunner {
                     guard count > 0 else { break }
                     let chunk = Array(buffer[0 ..< count])
                     capture.append(chunk)
-                    continuation.yield((name, String(decoding: chunk, as: UTF8.self)))
+                    continuation.yield((stream, String(decoding: chunk, as: UTF8.self)))
                 }
             }
         }
@@ -113,11 +113,11 @@ public enum ProcessRunner {
                 }
             }
         } onCancel: {
-            terminate(group: pid, exited: exited)
+            terminate(group: pid, unless: exited)
         }
 
         let lingering = killpg(pid, 0) == 0
-        if Task.isCancelled, lingering { terminateGroupNow(pid) }
+        if Task.isCancelled, lingering { terminate(group: pid) }
         // Wait for pipes to drain; descendants holding the pipes open are bounded by the grace period.
         _ = await withCheckedContinuation { (resume: CheckedContinuation<Bool, Never>) in
             DispatchQueue.global().async {
@@ -181,19 +181,14 @@ public enum ProcessRunner {
         return pid
     }
 
-    /// SIGTERM to the owned group, then SIGKILL after the grace period if the child is still running.
-    static func terminate(group pid: pid_t, exited: Flag) {
-        guard !exited.value else { return }
+    /// SIGTERM to the owned group, then SIGKILL after the grace period if the child has not exited or anything in
+    /// its group is still alive. Skipped when `exited` is already set (the child finished before the cancellation
+    /// arrived); without a flag, only a group that is still alive is killed.
+    static func terminate(group pid: pid_t, unless exited: Flag? = nil) {
+        guard exited?.value != true else { return }
         killpg(pid, SIGTERM)
         DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(Int(terminationGrace.components.seconds))) {
-            if !exited.value || killpg(pid, 0) == 0 { killpg(pid, SIGKILL) }
-        }
-    }
-
-    static func terminateGroupNow(_ pid: pid_t) {
-        killpg(pid, SIGTERM)
-        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(2)) {
-            if killpg(pid, 0) == 0 { killpg(pid, SIGKILL) }
+            if exited?.value == false || killpg(pid, 0) == 0 { killpg(pid, SIGKILL) }
         }
     }
 

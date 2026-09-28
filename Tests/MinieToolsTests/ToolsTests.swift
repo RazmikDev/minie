@@ -12,7 +12,7 @@ struct Workspace {
     init() throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "minie-ws-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        root = FileSystemPaths.canonical(url.path)
+        root = CanonicalPath.resolved(url.path)
     }
 
     @discardableResult
@@ -233,7 +233,7 @@ final class EditingPrompter: PermissionPrompter, Sendable {
         try FileManager.default.createDirectory(atPath: workspace.root + "/sub", withIntermediateDirectories: true)
         try workspace.write("sub/b.txt", String(repeating: "y", count: 2_048))
         let info = try FileInfoTool.info(workspace.root)
-        #expect(info.kind == "folder")
+        #expect(info.kind == .directory)
         #expect(info.itemCount == 2)
         #expect(info.sizeBytes == 3_048)
         #expect(!info.sizeIsLowerBound)

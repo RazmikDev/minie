@@ -137,7 +137,7 @@ struct TemporaryRepository {
         #expect(request.allowedLifetimes == [.once, .session], "arbitrary execution must never offer 'always'")
         #expect(result.effects.first?.outcome == .unknown)
         let streamed = await recorder.events.compactMap { event -> String? in
-            if case .toolOutput(_, "stdout", let text) = event.payload { return text }
+            if case .toolOutput(_, .stdout, let text) = event.payload { return text }
             return nil
         }
         #expect(streamed.joined() == "hello minie\n")

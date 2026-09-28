@@ -43,19 +43,20 @@ public struct RuntimeConstants: Codable, Sendable, Hashable {
         let directory = workingDirectory ?? FileManager.default.currentDirectoryPath
         return RuntimeConstants(
             startedAt: now,
-            workingDirectory: trimmingTrailingSlash(URL(filePath: directory).standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)),
-            homeDirectory: trimmingTrailingSlash(FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)),
+            workingDirectory: CanonicalPath.resolved(directory),
+            homeDirectory: CanonicalPath.trimmingTrailingSlash(FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)),
             timeZone: TimeZone.current.identifier,
             locale: Locale.current.identifier,
-            operatingSystem: "macOS \(os.majorVersion).\(os.minorVersion)\(os.patchVersion > 0 ? ".\(os.patchVersion)" : "")",
+            operatingSystem: operatingSystemName(os),
             version: version,
             interface: interface,
             processID: getpid()
         )
     }
 
-    static func trimmingTrailingSlash(_ path: String) -> String {
-        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    /// "macOS 27.0", or "macOS 27.0.1" when there is a patch version.
+    public static func operatingSystemName(_ version: OperatingSystemVersion) -> String {
+        "macOS \(version.majorVersion).\(version.minorVersion)\(version.patchVersion > 0 ? ".\(version.patchVersion)" : "")"
     }
 
     /// Start time in the captured time zone, e.g. "Mon 28 Sep 2026 11:40:12 CEST".

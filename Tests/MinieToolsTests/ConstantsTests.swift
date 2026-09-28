@@ -89,8 +89,8 @@ import Testing
             )
         }
         #expect(script.model.requests.map(\.templateID) == ["respond", "respond"])
-        #expect(Thinker.asksAboutSession("what is your working directory?"))
-        #expect(!Thinker.asksAboutSession("which folder contains the tests?"))
+        #expect(RoutingRules.asksAboutSession("what is your working directory?"))
+        #expect(!RoutingRules.asksAboutSession("which folder contains the tests?"))
     }
 
     @Test func summarizeKnowsTheSession() async throws {

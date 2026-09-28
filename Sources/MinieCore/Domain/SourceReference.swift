@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Identity, locator, retrieval time and immutable revision of a source (spec §13).
@@ -37,6 +36,14 @@ public struct SourceReference: Hashable, Sendable, Codable {
     }
 }
 
+extension [SourceReference] {
+    /// The same source cited by several steps counts once.
+    public func deduplicated() -> [SourceReference] {
+        var seen = Set<String>()
+        return filter { seen.insert("\($0.kind)|\($0.identity)|\($0.locator ?? "")").inserted }
+    }
+}
+
 /// Distinguishes observed facts, model inferences and unresolved assumptions (spec §13).
 public enum FactKind: String, Hashable, Sendable, Codable {
     case observed, inferred, assumption
@@ -51,15 +58,5 @@ public struct Fact: Hashable, Sendable, Codable {
         self.kind = kind
         self.statement = statement
         self.sources = sources
-    }
-}
-
-public enum ContentDigest {
-    public static func sha256(_ data: Data) -> String {
-        "sha256:" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
-
-    public static func sha256(_ string: String) -> String {
-        sha256(Data(string.utf8))
     }
 }

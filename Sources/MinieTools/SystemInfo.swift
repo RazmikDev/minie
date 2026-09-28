@@ -37,7 +37,7 @@ public struct ClockTool: MinieTool {
     public let descriptor = ToolDescriptor(
         name: "system.clock",
         purpose: "Current date, time, weekday and time zone.",
-        capability: "system",
+        capability: .system,
         maximumRisk: .readOnly,
         retrySafety: .readOnly,
         timeout: .seconds(1)
@@ -126,7 +126,7 @@ public struct LocaleInfoTool: MinieTool {
     public let descriptor = ToolDescriptor(
         name: "system.locale",
         purpose: "Language, region, calendar, currency, units and time zone settings.",
-        capability: "system",
+        capability: .system,
         maximumRisk: .readOnly,
         retrySafety: .readOnly,
         timeout: .seconds(1)
@@ -250,7 +250,7 @@ public struct ComputerInfoTool: MinieTool {
     public let descriptor = ToolDescriptor(
         name: "system.computer",
         purpose: "This Mac's model, chip, memory, macOS version, storage, power and uptime.",
-        capability: "system",
+        capability: .system,
         maximumRisk: .readOnly,
         retrySafety: .readOnly,
         timeout: .seconds(2)
@@ -268,7 +268,7 @@ public struct ComputerInfoTool: MinieTool {
         let info = ProcessInfo.processInfo
         let version = info.operatingSystemVersion
         let build = sysctlString("kern.osversion").map { " (\($0))" } ?? ""
-        let os = "macOS \(version.majorVersion).\(version.minorVersion)\(version.patchVersion > 0 ? ".\(version.patchVersion)" : "")\(build)"
+        let os = RuntimeConstants.operatingSystemName(version) + build
         let chip = sysctlString("machdep.cpu.brand_string")
         let model = sysctlString("hw.model")
         let performance = sysctlInt("hw.perflevel0.physicalcpu")
@@ -446,7 +446,7 @@ public struct DateResolverTool: MinieTool {
     public let descriptor = ToolDescriptor(
         name: "system.dates",
         purpose: "Resolve relative and absolute dates mentioned in text.",
-        capability: "system",
+        capability: .system,
         maximumRisk: .readOnly,
         retrySafety: .readOnly,
         timeout: .seconds(1)

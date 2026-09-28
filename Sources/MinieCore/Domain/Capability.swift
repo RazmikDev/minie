@@ -15,6 +15,8 @@ public struct Capability: Hashable, Sendable, Codable, CustomStringConvertible, 
     public static let search: Capability = "search"
     public static let http: Capability = "http"
     public static let browser: Capability = "browser"
+    /// Facts about this computer, the clock and the locale; read from process and system metadata only.
+    public static let system: Capability = "system"
 }
 
 /// Independent availability state of one capability.

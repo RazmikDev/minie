@@ -97,6 +97,21 @@ public struct BudgetUsage: Hashable, Sendable, Codable {
     public init() {}
 }
 
+/// Per-process concurrency ceilings (spec §17).
+public struct ConcurrencyLimits: Hashable, Sendable {
+    public var modelGenerations: Int
+    public var readOnlyTools: Int
+    public var mutatingTools: Int
+
+    public init(modelGenerations: Int = 1, readOnlyTools: Int = 4, mutatingTools: Int = 1) {
+        self.modelGenerations = modelGenerations
+        self.readOnlyTools = readOnlyTools
+        self.mutatingTools = mutatingTools
+    }
+
+    public static let `default` = ConcurrencyLimits()
+}
+
 /// What is left of the session's counters; agents use it to decide whether a subagent is affordable.
 public struct BudgetRemaining: Hashable, Sendable {
     public var generations: Int

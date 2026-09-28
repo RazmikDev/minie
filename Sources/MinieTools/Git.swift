@@ -48,11 +48,11 @@ public struct GitTool: MinieTool {
     }
 
     public func effects(for arguments: Arguments) throws -> ToolEffects {
-        ToolEffects(effects: .localRead, paths: [FileSystemPaths.canonical(arguments.directory)])
+        ToolEffects(effects: .localRead, paths: [CanonicalPath.resolved(arguments.directory)])
     }
 
     public func describe(_ arguments: Arguments) -> String {
-        "\(arguments.operation.rawValue) in \(FileSystemPaths.canonical(arguments.directory))"
+        "\(arguments.operation.rawValue) in \(CanonicalPath.resolved(arguments.directory))"
     }
 
     /// Flags that neutralize configuration-triggered execution for inspection commands.
@@ -78,7 +78,7 @@ public struct GitTool: MinieTool {
 
     public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
         guard let executable else { throw TaskFailure(.toolUnavailable, "git was not found on PATH") }
-        let directory = FileSystemPaths.canonical(arguments.directory)
+        let directory = CanonicalPath.resolved(arguments.directory)
         let root = try await git(executable, ["rev-parse", "--show-toplevel"], in: directory)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let head = try? await git(executable, ["rev-parse", "--verify", "HEAD"], in: root).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,8 +143,35 @@ public struct GitStatus: Codable, Sendable, Hashable {
     public var untracked: [String]
     public var conflicted: [String]
 
-    public var stagedCount: Int { entries.filter { $0.staged != "." }.count }
-    public var unstagedCount: Int { entries.filter { $0.unstaged != "." }.count }
+    public var staged: [Entry] { entries.filter { $0.staged != "." } }
+    public var unstaged: [Entry] { entries.filter { $0.unstaged != "." } }
+    public var isClean: Bool { staged.isEmpty && unstaged.isEmpty && untracked.isEmpty && conflicted.isEmpty }
+
+    /// Compact text for the user and the model: branch, tracking, then each group of paths. Untracked files are
+    /// named but never read.
+    public func summary(repository: String) -> String {
+        var lines = ["\((repository as NSString).lastPathComponent) on \(branch ?? "detached HEAD")"
+            + (upstream.map { " ↔ \($0) (+\(ahead)/-\(behind))" } ?? "")]
+        if isClean { lines.append("clean") }
+        if !staged.isEmpty {
+            lines.append("staged:")
+            lines += staged.map { "  \($0.staged) \($0.path)" }
+        }
+        if !unstaged.isEmpty {
+            lines.append("unstaged:")
+            lines += unstaged.map { "  \($0.unstaged) \($0.path)" }
+        }
+        if !conflicted.isEmpty {
+            lines.append("conflicted:")
+            lines += conflicted.map { "  \($0)" }
+        }
+        if !untracked.isEmpty {
+            lines.append("untracked (not read):")
+            lines += untracked.prefix(50).map { "  \($0)" }
+            if untracked.count > 50 { lines.append("  … \(untracked.count - 50) more") }
+        }
+        return lines.joined(separator: "\n")
+    }
 
     static func parse(porcelainV2 text: String) -> GitStatus {
         var status = GitStatus(branch: nil, upstream: nil, ahead: 0, behind: 0, entries: [], untracked: [], conflicted: [])

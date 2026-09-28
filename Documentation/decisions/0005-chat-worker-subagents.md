@@ -2,6 +2,8 @@
 
 **Status:** Accepted (Phase 2). Refines ADR-0004. Roles split further by ADR-0006 (thinker, pluggable chat, headless root).
 
+**Amended by ADR-0007:** the guided outputs decode into typed values (`WorkerStep`, `ThinkerVerdict`, `ExtractOutput`, `PlanOutput`) and the chat result is the typed `Reply`.
+
 ## Context
 The on-device model has an 8K-token window. Mixing conversation, tool output and reasoning in one context wastes
 it: raw file contents crowd out the conversation, and chat history distracts tool selection.

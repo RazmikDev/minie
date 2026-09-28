@@ -2,6 +2,8 @@
 
 **Status:** Accepted (Phase 2, 2026-09-28). Refines ADR-0005.
 
+**Amended by ADR-0007:** `Delegation` returns a `WorkOutcome`; the roots share `RootTurn`; the thinker's lexical rules live in `RoutingRules` (`Agent.isFileRequest` is gone).
+
 ## Context
 ADR-0005 made the chat agent the root of every session: `minie "request"` and `minie chat` both ran the `respond`
 task, which held the conversation, decided by keyword lists whether a message needed tools, built the worker's

@@ -56,10 +56,10 @@ public struct ToolExecutionContext: Sendable {
     public var policy: SessionPolicy
     /// Effective timeout for this invocation.
     public var timeout: Duration
-    /// Streams incremental output (stdout/stderr/progress) as events.
-    public var emitOutput: @Sendable (_ stream: String, _ text: String) async -> Void
+    /// Streams incremental child-process output as events.
+    public var emitOutput: @Sendable (_ stream: ProcessStream, _ text: String) async -> Void
 
-    public init(sessionID: SessionID, taskID: TaskID, invocationID: ToolInvocationID, policy: SessionPolicy, timeout: Duration, emitOutput: @escaping @Sendable (String, String) async -> Void) {
+    public init(sessionID: SessionID, taskID: TaskID, invocationID: ToolInvocationID, policy: SessionPolicy, timeout: Duration, emitOutput: @escaping @Sendable (ProcessStream, String) async -> Void) {
         self.sessionID = sessionID
         self.taskID = taskID
         self.invocationID = invocationID
