@@ -126,7 +126,7 @@ actor EventRenderer: EventSink {
             if !streamedAnswer, let output = result.output, !Self.isProcessSummary(output) {
                 standardOutput.write(Self.render(output))
                 standardOutput.write("\n")
-            } else if streamedAnswer, case .text = result.output {
+            } else if streamedAnswer, result.output?.text != nil || Self.chatReply(result.output) != nil {
                 standardOutput.write("\n")
             }
             Self.renderFooter(result)
@@ -139,7 +139,14 @@ actor EventRenderer: EventSink {
         return false
     }
 
+    /// The chat agent returns `{reply, memory?, report?}`; only the reply is for the user.
+    static func chatReply(_ value: ResultValue?) -> String? {
+        if case .structured(let json)? = value { return json["reply"]?.stringValue }
+        return nil
+    }
+
     static func render(_ value: ResultValue) -> String {
+        if let reply = chatReply(value) { return reply }
         switch value {
         case .text(let text):
             return text

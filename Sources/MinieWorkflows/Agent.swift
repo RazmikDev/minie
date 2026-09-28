@@ -7,8 +7,10 @@ import MinieTools
 /// (permission, budget, concurrency and cancellation gates); their bounded observations feed the next round.
 /// The final answer is a separate streamed generation grounded in all observations.
 ///
-/// Tools are read-only (files, Git, system facts), so untrusted file content can at most cause another
-/// permission-checked read. Before the first round, deterministic grounding (current-folder listing, search for
+/// Tools read files, Git and system facts; file changes (create, folder, move, copy, replace text) and
+/// `run_command` happen only after the user approves that exact change, and never in read-only mode (commands
+/// also never offline). Untrusted tool output can at most cause another
+/// permission-checked call. Before the first round, deterministic grounding (current-folder listing, search for
 /// names the request spells out, the definition site) gives the small model real names to work with.
 enum Agent {
     enum Action: String, CaseIterable, Sendable {
@@ -24,6 +26,20 @@ enum Agent {
         case resolveDates = "resolve_dates"
         case computerInfo = "computer_info"
         case localeInfo = "locale_info"
+        case runCommand = "run_command"
+        case createFile = "create_file"
+        case createFolder = "create_folder"
+        case moveItem = "move"
+        case copyItem = "copy"
+        case replaceText = "replace_text"
+
+        /// Changes something (or may, for commands). Rounds containing one run their calls one at a time, in order.
+        var isMutating: Bool {
+            switch self {
+            case .runCommand, .createFile, .createFolder, .moveItem, .copyItem, .replaceText: true
+            default: false
+            }
+        }
 
         /// Whether `path` is meaningful (and must be resolved and permission-checked).
         var takesPath: Bool {
@@ -38,8 +54,26 @@ enum Agent {
         var action: Action
         var path: String
         var query: String
+        /// Program and arguments, for `run_command` only.
+        var command: [String] = []
+        /// Target for move/copy.
+        var destination: String = ""
+        /// New file content (create_file) or replacement text (replace_text).
+        var content: String = ""
 
         var signature: String {
+            switch action {
+            case .runCommand:
+                return "run_command(\(path), \(command.map(\.debugDescription).joined(separator: " ")))"
+            case .moveItem, .copyItem:
+                return "\(action.rawValue)(\(path) → \(destination))"
+            case .createFile:
+                return "create_file(\(path), \(content.utf8.count) bytes)"
+            case .replaceText:
+                return "replace_text(\(path), \(query.debugDescription) → \(content.debugDescription))"
+            default:
+                break
+            }
             let target = action.takesPath ? path : ""
             let arguments = [target, query.isEmpty ? "" : query.debugDescription].filter { !$0.isEmpty }.joined(separator: ", ")
             return "\(action.rawValue)(\(arguments))"
@@ -51,11 +85,37 @@ enum Agent {
         var text: String
         /// The model's thought for the round that produced this observation, if any.
         var thought: String?
+        /// Facts an extraction subagent kept from a large output; `text` then holds their record lines.
+        var facts: [Finding]? = nil
+        /// Default source for facts from this observation (a path or tool name).
+        var source: String? = nil
+        var failed = false
+        /// Failed for lack of permission: the answer is then partial (spec §18.1). Other problems are reported only.
+        var blocked = false
+        /// Name shown instead of the step signature (subtask results).
+        var label: String? = nil
+        /// Changes and problems reported by a sub-worker.
+        var changes: [String] = []
+        var problems: [String] = []
+
+        var name: String { label ?? step.signature }
     }
+
+    /// What the worker hands back: the compact report plus provenance for the session result.
+    struct WorkOutcome {
+        var report: WorkReport
+        var sources: [SourceReference]
+        var warnings: [TaskWarning]
+    }
+
+    /// Outputs larger than this go to an extraction subagent (when the budget allows).
+    static let condenseThreshold = 1_200
 
     struct Decision {
         var thought: String
         var calls: [Step]
+        /// Self-contained subtasks the model wants handed to fresh workers (action `split`).
+        var subtasks: [String] = []
     }
 
     static let maxRounds = 5
@@ -63,13 +123,21 @@ enum Agent {
 
     static let decisionSchema = StructuredSchema.object(name: "AgentStep", description: "Reasoning and the next action.", properties: [
         .init("thought", .string(), description: "One short sentence: what is known so far and what to do next."),
-        .init("action", .string(choices: ["call_tools", "answer"]), description: "call_tools to gather more information, answer when enough is known."),
+        .init("action", .string(choices: ["call_tools", "split", "answer"]), description: "call_tools to gather more information, split to hand independent parts to fresh workers, answer when enough is known."),
         .init("calls", .array(of: .object(name: "ToolCall", properties: [
             .init("tool", .string(choices: Action.allCases.map(\.rawValue)), description: "Tool to run."),
             .init("path", .string(), description: "File or folder path (. is the current folder, ~ the home folder). Empty for tools without a path."),
             .init("query", .string(), description: "Search text, date phrase, or 'staged' for git_diff. Empty if not needed."),
+            .init("command", .array(of: .string(), maxItems: 12), description: "For run_command only: the program and its arguments as separate items, e.g. [\"swift\", \"--version\"]. Empty otherwise."),
+            .init("destination", .string(), description: "For move and copy only: the new path. Empty otherwise."),
+            .init("content", .string(), description: "For create_file: the full file text. For replace_text: the replacement text. Empty otherwise."),
         ]), description: "Independent tool calls to run now, in parallel. Empty when answering.", maxItems: maxParallelCalls)),
+        .init("subtasks", .array(of: .string(), maxItems: maxSubtasks), description: "For split only: up to 3 self-contained subtasks. Empty otherwise."),
     ])
+
+    static let maxSubtasks = 3
+    /// The harness plans subtasks once the scratchpad passes this share of its budget.
+    static let pressureRatio = 0.7
 
     /// Standard user folders a request may name ("my Downloads folder").
     static let knownFolders = ["Downloads", "Desktop", "Documents", "Pictures", "Music", "Movies", "Public", "Library"]
@@ -96,6 +164,10 @@ enum Agent {
         "implemented", "implementation", "declared", "declares", "module", "modules",
         // Repository questions.
         "git", "commit", "commits", "branch", "branches", "diff", "staged", "unstaged", "uncommitted",
+        // Command-line questions.
+        "command", "commands", "terminal", "shell", "cli", "installed",
+        // File changes.
+        "create", "rename", "move", "copy", "mkdir",
     ]
 
     /// Deterministic routing first (spec §12): only file- or repository-related requests pay for the agent loop.
@@ -111,52 +183,62 @@ enum Agent {
 
     // MARK: Loop
 
-    /// Runs the agent. With `requireMatches`, returns nil (so the caller answers without files) when the request
-    /// was routed only because it names identifiers and none of them occur in the current folder.
-    static func run(_ context: TaskContext, history: [ChatTurn], environment: [String], environmentSources: [SourceReference], requireMatches: Bool = false) async throws -> TaskResult? {
+    /// The worker loop. Its context is only `request` (never the conversation): deterministic grounding, then
+    /// reason–act rounds whose large outputs are condensed by extraction subagents in their own contexts.
+    static func work(_ context: TaskContext, request: WorkRequest) async throws -> WorkOutcome {
         let contextTokens = await context.model?.contextSize() ?? 4096
-        // Observations share roughly 40 % of the context window across all steps.
+        // The scratchpad (observations) shares roughly 40 % of the context window across all rounds.
         let observationBudget = TokenEstimate.bytes(forTokens: contextTokens * 2 / 5)
-        let workingDirectory = context.request.workingDirectory ?? FileManager.default.currentDirectoryPath
+        // An extraction subagent can read about half of its own fresh context window.
+        let extractCapacity = TokenEstimate.bytes(forTokens: contextTokens / 2)
+        let workingDirectory = context.workingDirectory
+        let goal = request.goal
 
         var observations: [Observation] = []
-        var sources = environmentSources
+        var sources: [SourceReference] = []
         var warnings: [TaskWarning] = []
-        var blocked = false
         var seen = Set<String>()
 
-        // Deterministic first observation: the small model invents paths far less when it sees real names.
-        let orientation = Step(action: .listDirectory, path: knownFolder(in: context.request.text) ?? ".", query: "")
-        do {
-            let (text, stepSources) = try await perform(orientation, context: context, limit: min(1_500, observationBudget / 4), workingDirectory: workingDirectory)
-            observations.append(Observation(step: orientation, text: text))
-            sources += stepSources
-        } catch let failure as TaskFailure {
-            if failure.code == .permissionRequired || failure.code == .permissionDenied { blocked = true }
-            observations.append(Observation(step: orientation, text: "Not available: \(failure.message)"))
-            warnings.append(TaskWarning(failure.code.rawValue, failure.message))
+        func record(_ step: Step, _ result: Result<(String, [SourceReference]), TaskFailure>, thought: String? = nil) {
+            switch result {
+            case .success(let (text, stepSources)):
+                observations.append(Observation(step: step, text: text, thought: thought, source: sourceLabel(step, stepSources, workingDirectory: workingDirectory)))
+                sources += stepSources
+            case .failure(let failure):
+                let blocked = failure.code == .permissionRequired || failure.code == .permissionDenied
+                observations.append(Observation(step: step, text: "Not available: \(failure.message)", thought: thought, failed: true, blocked: blocked))
+                warnings.append(TaskWarning(failure.code.rawValue, failure.message))
+            }
         }
+        func attempt(_ step: Step, limit: Int) async -> Result<(String, [SourceReference]), TaskFailure> {
+            do { return .success(try await perform(step, context: context, limit: limit, workingDirectory: workingDirectory)) }
+            catch let failure as TaskFailure { return .failure(failure) }
+            catch { return .failure(TaskFailure(.toolExecutionFailed, "\(step.signature) was cancelled or failed.")) }
+        }
+        /// Raw size to fetch: what subagents can condense (several windows when the budget allows recursive
+        /// extraction), otherwise what the scratchpad itself can hold.
+        func rawLimit(_ share: Int) async -> Int {
+            guard await canCondense(context, count: 1) else { return share }
+            return max(share, extractCapacity * (await recursionWindows(context)))
+        }
+
+        // Deterministic first observation: the small model invents paths far less when it sees real names.
+        let orientation = Step(action: .listDirectory, path: knownFolder(in: goal) ?? ".", query: "")
+        record(orientation, await attempt(orientation, limit: min(1_500, observationBudget / 4)))
         seen.insert(orientation.signature)
 
-        // Deterministic pre-search for names the request already spells out ("Dispatcher", "Package.swift").
+        // Deterministic pre-search for names the goal spells out ("Dispatcher", "Package.swift").
         var definition: Definition?
         var fileNameMatched = false
-        // Follow-ups ("what is its aging threshold?") name nothing; reuse the previous user message's terms.
-        var terms = SearchTerms.extract(context.request.text)
-        if terms.isEmpty, let previous = history.last(where: { $0.role == .user }) {
-            terms = SearchTerms.extract(previous.text)
-        }
-        for term in terms.prefix(3) {
+        for term in SearchTerms.extract(goal).prefix(3) {
             // A term naming an entry of the current folder ("Documentation") is covered by listing, not searching.
             var isFolder: ObjCBool = false
             if !term.isFileName, FileManager.default.fileExists(atPath: (workingDirectory as NSString).appendingPathComponent(term.text), isDirectory: &isFolder) {
                 let listing = Step(action: .listDirectory, path: "./" + term.text, query: "")
-                if isFolder.boolValue, seen.insert(listing.signature).inserted,
-                   let (text, stepSources) = try? await perform(listing, context: context, limit: 1_500, workingDirectory: workingDirectory)
-                {
+                if isFolder.boolValue, seen.insert(listing.signature).inserted {
                     await context.progress(progressMessage(listing))
-                    observations.append(Observation(step: listing, text: text))
-                    sources += stepSources
+                    let result = await attempt(listing, limit: 1_500)
+                    if case .success = result { record(listing, result) }
                 }
                 continue
             }
@@ -167,45 +249,66 @@ enum Agent {
             if let (text, stepSources, matched, found) = try? await preSearch(step, context: context, limit: min(2_500, (observationBudget - used) / 2), workingDirectory: workingDirectory) {
                 fileNameMatched = fileNameMatched || (matched && term.isFileName)
                 definition = definition ?? found
-                observations.append(Observation(step: step, text: text))
-                sources += stepSources
+                record(step, .success((text, stepSources)))
             }
         }
         // Routed only by an identifier: continue only if this folder defines it (or has the named file).
-        // Mere mentions ("What is SwiftUI?" with SwiftUI in the docs) are answered without file tools.
-        if requireMatches, definition == nil, !fileNameMatched { return nil }
+        // Mere mentions ("What is SwiftUI?" with SwiftUI in the docs) are answered by the chat agent alone.
+        if request.requireMatches, definition == nil, !fileNameMatched {
+            return WorkOutcome(report: WorkReport(status: .notApplicable), sources: [], warnings: [])
+        }
 
         // Read the definition site: questions like "what tables does SQLiteStore create" need its body.
         if let definition {
             let step = Step(action: .readFile, path: definition.path, query: "")
             let used = observations.reduce(0) { $0 + $1.text.utf8.count }
-            let remaining = observationBudget - used
-            if remaining > 800 {
+            let limit = await rawLimit((observationBudget - used) * 2 / 3)
+            if limit > 800 {
                 await context.progress("Reading \((definition.path as NSString).lastPathComponent) from line \(definition.line)")
-                if let outcome = try? await context.invoke(ReadFileTool(), .init(path: definition.path, startLine: max(1, definition.line - 3), maxBytes: remaining * 2 / 3)) {
-                    let file = outcome.value
-                    var text = "\(file.path)"
-                    if let lines = file.lines { text += " (lines \(lines.lowerBound)-\(lines.upperBound) of \(file.totalLines))" }
-                    text += ":\n" + file.text
-                    observations.append(Observation(step: step, text: clip(text, remaining * 2 / 3)))
-                    sources += outcome.sources
-                    seen.insert(Step(action: .readFile, path: definition.path, query: "").signature)
+                if let outcome = try? await context.invoke(ReadFileTool(), .init(path: definition.path, startLine: max(1, definition.line - 3), maxBytes: limit)) {
+                    record(step, .success((clip(renderRead(outcome.value), limit), outcome.sources)))
+                    seen.insert(step.signature)
                 }
             }
         }
+        await condense(&observations, goal: goal, context: context, extractCapacity: extractCapacity)
 
-        // Reason–act rounds. Leave one generation for the final answer.
-        let rounds = min(maxRounds, max(0, context.policy.budget.maxGenerations - 1))
-        for _ in 0 ..< rounds {
-            compact(&observations, budget: observationBudget)
+        // Reason–act rounds. One generation stays reserved for the chat agent's reply.
+        var planned = false
+        for _ in 0 ..< maxRounds {
+            guard await context.remainingBudget().generations >= 2 else { break }
             let used = observations.reduce(0) { $0 + $1.text.utf8.count }
-            let remaining = observationBudget - used
+
+            // Context monitor: when working memory runs short, plan the unresolved rest as subtasks for fresh
+            // workers instead of squeezing more into this context (once per worker).
+            if !planned, Double(used) > Double(observationBudget) * pressureRatio, await canSplit(context, count: 1) {
+                planned = true
+                await context.progress("Working memory \(used * 100 / max(1, observationBudget))% full; planning subtasks")
+                let known = makeReport(observations).rendered(limit: 1_200).split(separator: "\n").map(String.init)
+                if let raw = try? await context.generateStructured(Prompts.plan(request, known: known), schema: planSchema) {
+                    let subtasks = (raw["subtasks"]?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
+                    if !subtasks.isEmpty {
+                        // The detailed observations are now represented by their compact facts.
+                        observations = observations.map { observation in
+                            var compacted = observation
+                            if compacted.label == nil, !compacted.failed { compacted.text = clip(compacted.text, 300) }
+                            return compacted
+                        }
+                        observations += await runSubtasks(Array(subtasks.prefix(maxSubtasks)), parent: request, context: context)
+                        continue
+                    }
+                }
+            }
+
+            compact(&observations, budget: observationBudget)
+            let remaining = observationBudget - observations.reduce(0) { $0 + $1.text.utf8.count }
             guard remaining > 400 else { break }
 
+            let splittable = await canSplit(context, count: 1)
             let raw: JSONValue
             do {
                 raw = try await context.generateStructured(
-                    Prompts.agentStep(context.request.text, history: history, workingDirectory: workingDirectory, scratchpad: scratchpad(observations)),
+                    Prompts.agentStep(request, workingDirectory: workingDirectory, scratchpad: scratchpad(observations), canSplit: splittable, constants: context.constants),
                     schema: decisionSchema
                 )
             } catch let failure as TaskFailure where failure.code == .invalidStructuredOutput || failure.code == .budgetExceeded {
@@ -213,55 +316,205 @@ enum Agent {
                 break
             }
             guard let decision = parseDecision(raw) else { break }
-            let calls = decision.calls.filter { seen.insert($0.signature).inserted }.prefix(maxParallelCalls)
+            if !decision.subtasks.isEmpty {
+                guard splittable, await canSplit(context, count: decision.subtasks.count) else { break }
+                if !decision.thought.isEmpty { await context.progress(decision.thought) }
+                observations += await runSubtasks(decision.subtasks, parent: request, context: context)
+                continue
+            }
+            let calls = Array(decision.calls.filter { seen.insert($0.signature).inserted }.prefix(maxParallelCalls))
             guard !calls.isEmpty else { break }
 
             if !decision.thought.isEmpty { await context.progress(decision.thought) }
-            await context.progress(calls.count == 1 ? progressMessage(calls[calls.startIndex]) : "Running \(calls.count) tools in parallel: " + calls.map(\.signature).joined(separator: ", "))
-
-            // Independent calls run concurrently; the dispatcher serializes approvals and enforces slot limits.
-            let share = max(400, remaining / calls.count)
-            let outcomes = await withTaskGroup(of: (Int, Result<(String, [SourceReference]), TaskFailure>).self) { group in
-                for (index, call) in calls.enumerated() {
-                    group.addTask {
-                        do {
-                            return (index, .success(try await perform(call, context: context, limit: share, workingDirectory: workingDirectory)))
-                        } catch let failure as TaskFailure {
-                            return (index, .failure(failure))
-                        } catch {
-                            return (index, .failure(TaskFailure(.toolExecutionFailed, "\(call.signature) was cancelled or failed.")))
-                        }
-                    }
+            let share = await rawLimit(max(400, remaining / calls.count))
+            let outcomes: [Result<(String, [SourceReference]), TaskFailure>]
+            if calls.contains(where: { $0.action.isMutating }) {
+                // Changes run one at a time in the order given ("create folder, then write into it").
+                var ordered: [Result<(String, [SourceReference]), TaskFailure>] = []
+                for call in calls {
+                    await context.progress(progressMessage(call))
+                    ordered.append(await attempt(call, limit: share))
                 }
-                var collected: [(Int, Result<(String, [SourceReference]), TaskFailure>)] = []
-                for await outcome in group { collected.append(outcome) }
-                return collected.sorted { $0.0 < $1.0 }.map(\.1)
+                outcomes = ordered
+            } else {
+                await context.progress(calls.count == 1 ? progressMessage(calls[0]) : "Running \(calls.count) tools in parallel: " + calls.map(\.signature).joined(separator: ", "))
+                // Independent calls run concurrently; the dispatcher serializes approvals and enforces slot limits.
+                outcomes = await withTaskGroup(of: (Int, Result<(String, [SourceReference]), TaskFailure>).self) { group in
+                    for (index, call) in calls.enumerated() {
+                        group.addTask { (index, await attempt(call, limit: share)) }
+                    }
+                    var collected: [(Int, Result<(String, [SourceReference]), TaskFailure>)] = []
+                    for await outcome in group { collected.append(outcome) }
+                    return collected.sorted { $0.0 < $1.0 }.map(\.1)
+                }
             }
             try Task.checkCancellation()
             for (index, (call, outcome)) in zip(calls, outcomes).enumerated() {
-                let thought = index == 0 ? decision.thought : nil
-                switch outcome {
-                case .success(let (text, stepSources)):
-                    observations.append(Observation(step: call, text: text, thought: thought))
-                    sources += stepSources
-                case .failure(let failure):
-                    if failure.code == .permissionRequired || failure.code == .permissionDenied { blocked = true }
-                    observations.append(Observation(step: call, text: "Not available: \(failure.message)", thought: thought))
-                    warnings.append(TaskWarning(failure.code.rawValue, failure.message))
-                }
+                record(call, outcome, thought: index == 0 ? decision.thought : nil)
             }
+            await condense(&observations, goal: goal, context: context, extractCapacity: extractCapacity)
         }
 
-        let request = Prompts.agentAnswer(
-            context.request.text,
-            history: history,
-            workingDirectory: workingDirectory,
-            observations: observations.map { ($0.step.signature, $0.text) },
-            environment: environment
-        )
-        let answer = try await context.generateText(request, streamToUser: true)
-        // An answer given without access the request needed is useful but partial (spec §18.1).
-        return TaskResult(status: blocked ? .partial : .completed, value: .text(answer), warnings: warnings, sources: dedupe(sources))
+        let report = makeReport(observations)
+        return WorkOutcome(report: report, sources: dedupe(sources), warnings: warnings)
+    }
+
+    // MARK: Subagents
+
+    static let planSchema = StructuredSchema.object(name: "Plan", properties: [
+        .init("subtasks", .array(of: .string(), maxItems: maxSubtasks), description: "Self-contained subtasks still to do; empty if none."),
+    ])
+
+    /// Sub-workers need a level for themselves and one for their extractors, and about two generations each.
+    static func canSplit(_ context: TaskContext, count: Int) async -> Bool {
+        guard context.task.depth + 2 <= context.policy.budget.maxDepth else { return false }
+        let left = await context.remainingBudget()
+        return left.generations - count * 2 >= 2 && left.tasks >= count * 2
+    }
+
+    /// Queues subtasks as child workers (fresh contexts, run concurrently by the dispatcher) and turns each
+    /// `WorkReport` into one compact observation.
+    static func runSubtasks(_ subtasks: [String], parent: WorkRequest, context: TaskContext) async -> [Observation] {
+        let requests = subtasks.map { WorkRequest(goal: $0, context: ["part of: \(parent.goal.singleLine)"], mayChange: parent.mayChange) }
+        await context.progress("Queued \(requests.count) subtask\(requests.count == 1 ? "" : "s") for fresh workers")
+        let specs = requests.enumerated().map { index, request in
+            TaskSpec(key: "sub\(index)", kind: WorkflowKind.worker, title: "Subtask: \(request.goal.singleLine)", input: (try? JSONValue.encode(request)) ?? .null)
+        }
+        let results = (try? await context.runChildren(specs)) ?? [:]
+        return requests.enumerated().map { index, request in
+            let label = "subtask(\(request.goal.singleLine))"
+            guard case .structured(let value)? = results["sub\(index)"]?.value, let report = try? value.decode(WorkReport.self) else {
+                return Observation(step: Step(action: .listDirectory, path: ".", query: ""), text: "Not available: the subtask did not finish.", failed: true, label: label)
+            }
+            return Observation(
+                step: Step(action: .listDirectory, path: ".", query: ""),
+                text: report.rendered(limit: 1_000),
+                facts: report.findings,
+                blocked: report.status == .partial,
+                label: label,
+                changes: report.changes,
+                problems: report.problems
+            )
+        }
+    }
+
+    /// How many extractor windows one large output may span: several when the budget can pay for an extractor
+    /// splitting it across child extractors, else one.
+    static func recursionWindows(_ context: TaskContext) async -> Int {
+        let left = await context.remainingBudget()
+        let depthLeft = context.task.depth + 2 <= context.policy.budget.maxDepth
+        return depthLeft && left.generations >= ExtractHandler.maxChunks + 4 && left.tasks >= ExtractHandler.maxChunks + 2 ? ExtractHandler.maxChunks : 1
+    }
+
+    /// Whether `count` extraction subagents fit the session budget while keeping a decision and the reply.
+    static func canCondense(_ context: TaskContext, count: Int) async -> Bool {
+        let left = await context.remainingBudget()
+        return left.generations - count >= 2 && left.tasks >= count
+    }
+
+    /// Hands each large, not yet condensed output to its own extraction subagent (child tasks, run concurrently,
+    /// each with a fresh context) and replaces it in the scratchpad with the facts that came back.
+    static func condense(_ observations: inout [Observation], goal: String, context: TaskContext, extractCapacity: Int) async {
+        let pending = observations.indices.filter { observations[$0].facts == nil && observations[$0].label == nil && !observations[$0].failed && observations[$0].text.utf8.count > condenseThreshold }
+        guard !pending.isEmpty else { return }
+        var affordable: [Int] = []
+        for index in pending where await canCondense(context, count: affordable.count + 1) {
+            affordable.append(index)
+        }
+        guard !affordable.isEmpty else { return }
+        let windows = await recursionWindows(context)
+        let specs = affordable.map { index -> TaskSpec in
+            let observation = observations[index]
+            let message = ExtractRequest(
+                goal: goal,
+                label: observation.name,
+                source: observation.source ?? observation.name,
+                text: clip(observation.text, extractCapacity * windows)
+            )
+            return TaskSpec(key: "extract\(index)", kind: WorkflowKind.extract, title: "Condense \(observation.name)", input: (try? JSONValue.encode(message)) ?? .null)
+        }
+        await context.progress(affordable.count == 1
+            ? "Subagent condensing \(observations[affordable[0]].name) (\(observations[affordable[0]].text.utf8.count / 1024 + 1) KB)"
+            : "\(affordable.count) subagents condensing large results in parallel")
+        guard let results = try? await context.runChildren(specs) else { return }
+        for index in affordable {
+            guard let result = results["extract\(index)"], result.status == .completed,
+                  case .structured(let value)? = result.value, let extract = try? value.decode(Extract.self) else { continue }
+            let original = observations[index].text.utf8.count
+            observations[index].facts = extract.facts
+            observations[index].text = extract.facts.isEmpty
+                ? "[subagent: nothing relevant in \(original) bytes]"
+                : "[condensed by a subagent from \(original) bytes]\n" + extract.facts.map(\.rendered).joined(separator: "\n")
+        }
+    }
+
+    /// Builds the worker's report deterministically from the scratchpad: condensed facts as they are, small raw
+    /// outputs as one clipped finding, changes and problems as their own records.
+    static func makeReport(_ observations: [Observation]) -> WorkReport {
+        // Distilled facts (subagents, sub-workers) rank before raw clipped outputs, so a bounded rendering or
+        // the chat agent's memory keeps what was actually found rather than the orientation listing.
+        var distilled: [Finding] = []
+        var findings: [Finding] = []
+        var changes: [String] = []
+        var problems: [String] = []
+        for observation in observations {
+            changes += observation.changes
+            problems += observation.problems
+            if observation.failed {
+                problems.append("\(observation.name): \(observation.text.replacingOccurrences(of: "Not available: ", with: ""))")
+                continue
+            }
+            if observation.label != nil {
+                distilled += observation.facts ?? []
+                continue
+            }
+            if observation.step.action.isMutating, observation.step.action != .runCommand {
+                changes.append(observation.text.singleLine)
+                continue
+            }
+            if observation.step.action == .runCommand {
+                changes.append("ran `\(observation.step.command.joined(separator: " "))`")
+            }
+            if let facts = observation.facts {
+                // Facts from reading content outrank facts condensed from search hits and listings.
+                switch observation.step.action {
+                case .readFile, .runCommand, .gitDiff, .gitLog: distilled = facts + distilled
+                default: distilled += facts
+                }
+            } else {
+                findings.append(Finding("\(observation.name) → \(clip(observation.text, 600))", source: observation.source))
+            }
+        }
+        findings = distilled + findings
+        let blocked = observations.contains { $0.blocked }
+        let status: WorkReport.Status = blocked ? .partial : (findings.isEmpty && changes.isEmpty && !problems.isEmpty ? .failed : .done)
+        return WorkReport(status: status, findings: findings, changes: changes, problems: problems)
+    }
+
+    /// Source a fact defaults to: the file or folder the call touched (relative to the current folder, to save
+    /// tokens), else the tool name. Line numbers come from the extractor, not the read range.
+    static func sourceLabel(_ step: Step, _ sources: [SourceReference], workingDirectory: String) -> String {
+        if let file = sources.first(where: { $0.kind == .file || $0.kind == .git }) {
+            return relative(file.identity, to: workingDirectory)
+        }
+        return step.action.rawValue
+    }
+
+    static func relative(_ path: String, to base: String) -> String {
+        let root = FileSystemPaths.canonical(base)
+        if path == root { return "." }
+        return path.hasPrefix(root + "/") ? "./" + path.dropFirst(root.count + 1) : path
+    }
+
+    /// Read output with real line numbers, so subagents and answers can cite `file:Lnn`.
+    static func renderRead(_ file: ReadFileTool.Output) -> String {
+        var text = file.path
+        if let lines = file.lines { text += " (lines \(lines.lowerBound)-\(lines.upperBound) of \(file.totalLines))" }
+        let first = file.lines?.lowerBound ?? 1
+        let numbered = file.text.split(separator: "\n", omittingEmptySubsequences: false).enumerated().map { "\(first + $0.offset)| \($0.element)" }
+        text += ":\n" + numbered.joined(separator: "\n")
+        if file.truncated { text += "\n[truncated]" }
+        return text
     }
 
     /// Pre-search collects many matches, ranks definitions first, then clips, so the relevant place survives.
@@ -300,11 +553,24 @@ enum Agent {
     static func parseDecision(_ value: JSONValue) -> Decision? {
         let thought = value["thought"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard value["action"]?.stringValue != "answer" else { return Decision(thought: thought, calls: []) }
+        if value["action"]?.stringValue == "split" {
+            let subtasks = (value["subtasks"]?.arrayValue ?? []).compactMap { $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            return Decision(thought: thought, calls: [], subtasks: Array(subtasks.prefix(maxSubtasks)))
+        }
         let calls = (value["calls"]?.arrayValue ?? []).compactMap { call -> Step? in
             guard let raw = call["tool"]?.stringValue, let action = Action(rawValue: raw) else { return nil }
             let path = call["path"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let query = call["query"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return Step(action: action, path: path.isEmpty ? "." : path, query: query)
+            let command = (call["command"]?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
+            let destination = call["destination"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let content = call["content"]?.stringValue ?? ""
+            switch action {
+            case .runCommand where command.isEmpty: return nil
+            case .moveItem where destination.isEmpty, .copyItem where destination.isEmpty: return nil
+            case .createFile where path.isEmpty, .createFolder where path.isEmpty, .replaceText where query.isEmpty: return nil
+            default: break
+            }
+            return Step(action: action, path: path.isEmpty ? "." : path, query: query, command: command, destination: destination, content: content)
         }
         return Decision(thought: thought, calls: calls)
     }
@@ -312,7 +578,7 @@ enum Agent {
     /// Scratchpad for the next decision: each call with its observation, and the round's thought.
     static func scratchpad(_ observations: [Observation]) -> [(String, String)] {
         observations.map { observation in
-            let label = observation.thought.map { "Thought: \($0)\nAction: \(observation.step.signature)" } ?? observation.step.signature
+            let label = observation.thought.map { "Thought: \($0)\nAction: \(observation.name)" } ?? observation.name
             return (label, observation.text)
         }
     }
@@ -343,6 +609,12 @@ enum Agent {
         case .resolveDates: "Resolving dates"
         case .computerInfo: "Checking this Mac"
         case .localeInfo: "Checking language and region"
+        case .runCommand: "Running `\(step.command.joined(separator: " "))`"
+        case .createFile: "Creating \(step.path)"
+        case .createFolder: "Creating folder \(step.path)"
+        case .moveItem: "Moving \(step.path) to \(step.destination)"
+        case .copyItem: "Copying \(step.path) to \(step.destination)"
+        case .replaceText: "Editing \(step.path)"
         }
     }
 
@@ -351,7 +623,14 @@ enum Agent {
         guard step.action.takesPath else {
             return try await perform(step.action, path: workingDirectory, query: step.query, context: context, limit: limit)
         }
+        if let result = try await performChange(step, context: context, workingDirectory: workingDirectory) {
+            return result
+        }
         let (path, note) = try resolve(step.path, workingDirectory: workingDirectory)
+        if step.action == .runCommand {
+            let (text, sources) = try await runCommand(step.command, in: path, context: context, limit: limit)
+            return (note.map { "(\($0))\n" + text } ?? text, sources)
+        }
         let (text, sources) = try await perform(step.action, path: path, query: step.query, context: context, limit: limit)
         return (note.map { "(\($0))\n" + text } ?? text, sources)
     }
@@ -393,12 +672,7 @@ enum Agent {
             return (clip(text, limit), outcome.sources)
         case .readFile:
             let outcome = try await context.invoke(ReadFileTool(), .init(path: path, maxBytes: limit))
-            let file = outcome.value
-            var text = "\(file.path)"
-            if let lines = file.lines { text += " (lines \(lines.lowerBound)-\(lines.upperBound) of \(file.totalLines))" }
-            text += ":\n" + file.text
-            if file.truncated { text += "\n[truncated]" }
-            return (clip(text, limit), outcome.sources)
+            return (clip(renderRead(outcome.value), limit), outcome.sources)
         case .searchNames, .searchContents:
             guard !step.query.isEmpty else { throw TaskFailure(.invalidInput, "A search needs search text.") }
             let mode: SearchFilesTool.Mode = step.action == .searchNames ? .names : .contents
@@ -436,7 +710,52 @@ enum Agent {
         case .localeInfo:
             let outcome = try await context.invoke(LocaleInfoTool(), .init())
             return (outcome.value.summary, outcome.sources)
+        case .runCommand, .createFile, .createFolder, .moveItem, .copyItem, .replaceText:
+            throw TaskFailure(.invalidInput, "\(action.rawValue) is handled separately.")
         }
+    }
+
+    /// File changes. Each goes through the mutation protocol of its tool: prepare, ask the user, recheck, apply,
+    /// verify. Paths that do not exist yet are resolved against the current folder, never "repaired".
+    static func performChange(_ step: Step, context: TaskContext, workingDirectory: String) async throws -> (String, [SourceReference])? {
+        func newPath(_ path: String) throws -> String { try NewPath.canonical(path, relativeTo: workingDirectory) }
+        switch step.action {
+        case .createFile:
+            let outcome = try await context.invoke(CreateFileTool(), .init(path: try newPath(step.path), content: step.content))
+            return ("Created \(outcome.value.path) (\(outcome.value.bytes) bytes).", outcome.sources)
+        case .createFolder:
+            let outcome = try await context.invoke(CreateFolderTool(), .init(path: try newPath(step.path)))
+            return (outcome.value.created ? "Created folder \(outcome.value.path)." : "\(outcome.value.path) already exists.", outcome.sources)
+        case .moveItem, .copyItem:
+            let (source, note) = try resolve(step.path, workingDirectory: workingDirectory)
+            let mode: TransferItemTool.Mode = step.action == .moveItem ? .move : .copy
+            let outcome = try await context.invoke(TransferItemTool(), .init(mode, source: source, destination: try newPath(step.destination)))
+            let verb = mode == .move ? "Moved" : "Copied"
+            return ((note.map { "(\($0))\n" } ?? "") + "\(verb) \(outcome.value.source) → \(outcome.value.destination).", outcome.sources)
+        case .replaceText:
+            let (path, note) = try resolve(step.path, workingDirectory: workingDirectory)
+            // Snapshot first; the replacement applies only if the file is unchanged when the user approves.
+            let snapshot = try await context.invoke(ReadFileTool(), .init(path: path, maxBytes: .max))
+            let outcome = try await context.invoke(ReplaceTextTool(), .init(path: path, find: step.query, replacement: step.content, expectedDigest: snapshot.value.digest))
+            return ((note.map { "(\($0))\n" } ?? "") + "Replaced \(outcome.value.replacements) occurrence(s) in \(outcome.value.path).", outcome.sources)
+        default:
+            return nil
+        }
+    }
+
+    /// Runs a model-proposed program through `ExecTool`: argument array only (never a shell string), explicit
+    /// approval of the exact command, blocked in offline/read-only mode, output captured rather than streamed.
+    static func runCommand(_ command: [String], in directory: String, context: TaskContext, limit: Int) async throws -> (String, [SourceReference]) {
+        guard let program = command.first else { throw TaskFailure(.invalidInput, "run_command needs a command.") }
+        let arguments = ExecTool.Arguments(program: program, arguments: Array(command.dropFirst()), workingDirectory: directory, streamOutput: false)
+        let outcome = try await context.invoke(ExecTool(), arguments)
+        let output = outcome.value
+        let status = output.exitStatus.map { "exit status \($0)" } ?? "terminated by signal \(output.terminatingSignal ?? 0)"
+        var text = "$ \(command.map(ExecTool.quote).joined(separator: " "))   (in \(directory), \(status))\n"
+        text += output.stdout.isEmpty ? "[no output]\n" : output.stdout
+        if !output.stderr.isEmpty { text += "\n[stderr]\n" + output.stderr }
+        if output.stdoutTruncated || output.stderrTruncated { text += "\n[output truncated]" }
+        return (clip(text, limit), outcome.sources)
     }
 
     static let definitionPattern = #"\b(actor|class|struct|enum|protocol|extension|func|typealias|def|interface|type|fn)\s+"#

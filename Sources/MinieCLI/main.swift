@@ -14,13 +14,16 @@ do {
     exit(ExitCode.invalidInput)
 }
 let (options, command) = parsed
+// Fixed facts of this run, captured once at launch and handed to every agent.
+let minieVersion = "0.1.0-dev"
+let constants = RuntimeConstants.capture(interface: { if case .chat = command { return .chat }; return .cli }(), version: minieVersion)
 
 switch command {
 case .help:
     standardOutput.write(ArgumentParser.help + "\n")
     exit(ExitCode.completed)
 case .version:
-    standardOutput.write("minie 0.1.0-dev\n")
+    standardOutput.write("minie \(minieVersion)\n")
     exit(ExitCode.completed)
 default:
     break
@@ -50,10 +53,11 @@ let dispatcher = Dispatcher(environment: RuntimeEnvironment(
     prompter: interactive ? TerminalPrompter() : nil,
     sessionStore: store,
     grantStore: store,
-    ownerID: ownerID
+    ownerID: ownerID,
+    constants: constants
 ))
 
-let workingDirectory = FileSystemPaths.canonical(".")
+let workingDirectory = constants.workingDirectory
 let policy = SessionPolicy(
     profile: options.profile,
     network: options.offline ? .offline : .askBeforeAccess,
@@ -140,7 +144,9 @@ case .chat:
         exit(ExitCode.invalidInput)
     }
     standardError.write(Style.dim("Minie chat — on-device. /reset clears context, /exit quits, Ctrl-C cancels an answer.") + "\n")
+    // The chat agent's own context: recent turns plus compact memory of work done, never raw tool output.
     var history: [ChatTurn] = []
+    var memory: [String] = []
     while true {
         standardError.write(Style.bold("› "))
         guard let line = await readInputLine() else { break }
@@ -149,15 +155,22 @@ case .chat:
         if text == "/exit" || text == "/quit" { break }
         if text == "/reset" {
             history.removeAll()
+            memory.removeAll()
             standardError.write(Style.dim("context cleared") + "\n")
             continue
         }
-        let input = try JSONValue.encode(RespondHandler.Input(history: history, forceAgent: options.agent))
+        let input = try JSONValue.encode(RespondHandler.Input(history: history, memory: memory, forceAgent: options.agent))
         let result = await runSession(text, kind: WorkflowKind.respond, input: input)
-        if result.status == .completed, let answer = result.output?.text {
+        if result.status == .completed || result.status == .partial, case .structured(let value)? = result.output,
+           let answer = value["reply"]?.stringValue
+        {
             history.append(ChatTurn(role: .user, text: text))
             history.append(ChatTurn(role: .assistant, text: answer))
             if history.count > 20 { history.removeFirst(history.count - 20) }
+            if let remembered = value["memory"]?.stringValue {
+                memory.append(remembered)
+                if memory.count > 12 { memory.removeFirst(memory.count - 12) }
+            }
         }
     }
     exit(ExitCode.completed)

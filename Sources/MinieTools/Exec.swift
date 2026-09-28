@@ -9,13 +9,37 @@ public struct ExecTool: MinieTool {
         public var arguments: [String]
         public var workingDirectory: String
         public var environment: [String: String]
+        /// Stream stdout/stderr as events (the `minie exec` command); agent calls capture output silently.
+        public var streamOutput: Bool
 
-        public init(program: String, arguments: [String], workingDirectory: String, environment: [String: String] = [:]) {
+        public init(program: String, arguments: [String], workingDirectory: String, environment: [String: String] = [:], streamOutput: Bool = true) {
             self.program = program
             self.arguments = arguments
             self.workingDirectory = workingDirectory
             self.environment = environment
+            self.streamOutput = streamOutput
         }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            program = try container.decode(String.self, forKey: .program)
+            arguments = try container.decodeIfPresent([String].self, forKey: .arguments) ?? []
+            workingDirectory = try container.decode(String.self, forKey: .workingDirectory)
+            environment = try container.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
+            streamOutput = try container.decodeIfPresent(Bool.self, forKey: .streamOutput) ?? true
+        }
+    }
+
+    /// Programs that run scripts or other commands given as arguments. What they do cannot be read off the
+    /// argument list, so their effects are unknown and they are approved once at a time (spec §15.3).
+    public static let interpreters: Set<String> = [
+        "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "python", "python3", "perl", "ruby", "node",
+        "deno", "bun", "php", "lua", "osascript", "swift", "env", "xargs", "sudo", "su", "nohup", "time", "nice",
+        "caffeinate", "script", "expect", "open",
+    ]
+
+    public static func isInterpreter(_ program: String) -> Bool {
+        interpreters.contains((program as NSString).lastPathComponent)
     }
 
     public let descriptor = ToolDescriptor(
@@ -33,7 +57,11 @@ public struct ExecTool: MinieTool {
         guard ProcessEnvironment.resolve(arguments.program) != nil else {
             throw TaskFailure(.invalidInput, "Program '\(arguments.program)' was not found or is not executable.")
         }
-        return ToolEffects(effects: .privilegedExecution, paths: [FileSystemPaths.canonical(arguments.workingDirectory)])
+        let directory = FileSystemPaths.canonical(arguments.workingDirectory)
+        if Self.isInterpreter(arguments.program) {
+            return .unknown(paths: [directory])
+        }
+        return ToolEffects(effects: .privilegedExecution, paths: [directory])
     }
 
     /// Everything shown before approval: resolved executable, arguments, directory, environment overrides.
@@ -58,7 +86,8 @@ public struct ExecTool: MinieTool {
             environment: ProcessEnvironment.minimal(adding: arguments.environment),
             captureLimit: descriptor.outputLimit
         )
-        let output = try await ProcessRunner.run(spec, onOutput: context.emitOutput)
+        let silent: @Sendable (String, String) async -> Void = { _, _ in }
+        let output = try await ProcessRunner.run(spec, onOutput: arguments.streamOutput ? context.emitOutput : silent)
         var warnings: [TaskWarning] = []
         if output.stdoutTruncated || output.stderrTruncated {
             warnings.append(.truncated("Output beyond \(descriptor.outputLimit) bytes per stream was discarded and cannot be recovered."))
@@ -82,7 +111,7 @@ public struct ExecTool: MinieTool {
         )
     }
 
-    static func quote(_ argument: String) -> String {
+    public static func quote(_ argument: String) -> String {
         argument.isEmpty || argument.contains(where: { " \t\"'$\\".contains($0) }) ? "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'" : argument
     }
 }

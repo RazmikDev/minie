@@ -32,6 +32,17 @@ public struct TaskContext: Sendable {
         await dispatcher.emit(.warning(warning: warning), taskID: task.id, sessionID: sessionID)
     }
 
+    /// Facts fixed at process start: start time, working folder, home, time zone, locale, OS, version.
+    public var constants: RuntimeConstants { dispatcher.environment.constants }
+
+    /// The folder `.` refers to for this request: the request's own, else the one Minie started in.
+    public var workingDirectory: String { request.workingDirectory ?? constants.workingDirectory }
+
+    /// Session counters left (shared by every task of the session).
+    public func remainingBudget() async -> BudgetRemaining {
+        await dispatcher.remainingBudget(sessionID: sessionID)
+    }
+
     public func remainingTime() async -> Duration {
         await dispatcher.remainingTime(sessionID: sessionID)
     }

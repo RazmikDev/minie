@@ -1,0 +1,6 @@
+{
+    // Keep build output out of search and the file watcher.
+    "files.exclude": { "**/.build": true, "**/.swiftpm": true },
+    "search.exclude": { "**/.build": true },
+    "files.watcherExclude": { "**/.build/**": true }
+}

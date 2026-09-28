@@ -1,0 +1,67 @@
+{
+    // Debug configurations for the minie CLI (Swift extension, LLDB via lldb-dap).
+    // "runInTerminal" runs minie in the integrated terminal: a real TTY, so chat, Ctrl-C and
+    // approval prompts work under the debugger. "cwd" is the repo, so file questions look at the project.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "minie: ask a question",
+            "type": "swift",
+            "request": "launch",
+            "program": "${workspaceFolder}/.build/debug/minie",
+            "args": ["${input:question}"],
+            "cwd": "${workspaceFolder}",
+            "runInTerminal": true,
+            "preLaunchTask": "minie: build"
+        },
+        {
+            "name": "minie: ask with the agent (--agent)",
+            "type": "swift",
+            "request": "launch",
+            "program": "${workspaceFolder}/.build/debug/minie",
+            "args": ["--agent", "${input:question}"],
+            "cwd": "${workspaceFolder}",
+            "runInTerminal": true,
+            "preLaunchTask": "minie: build"
+        },
+        {
+            "name": "minie: chat",
+            "type": "swift",
+            "request": "launch",
+            "program": "${workspaceFolder}/.build/debug/minie",
+            "args": ["chat"],
+            "cwd": "${workspaceFolder}",
+            "runInTerminal": true,
+            "preLaunchTask": "minie: build"
+        },
+        {
+            "name": "minie: doctor",
+            "type": "swift",
+            "request": "launch",
+            "program": "${workspaceFolder}/.build/debug/minie",
+            "args": ["doctor"],
+            "cwd": "${workspaceFolder}",
+            "runInTerminal": true,
+            "preLaunchTask": "minie: build"
+        },
+        {
+            "name": "minie: custom arguments (edit args)",
+            "type": "swift",
+            "request": "launch",
+            "program": "${workspaceFolder}/.build/debug/minie",
+            // One array element per argument, e.g. ["--format", "jsonl", "summarize", "minie-spec.md"].
+            "args": ["files", "search", "Dispatcher", "Sources"],
+            "cwd": "${workspaceFolder}",
+            "runInTerminal": true,
+            "preLaunchTask": "minie: build"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "question",
+            "type": "promptString",
+            "description": "Question for minie",
+            "default": "Which file defines the Dispatcher actor?"
+        }
+    ]
+}

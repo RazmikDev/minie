@@ -1,0 +1,27 @@
+{
+    // Build and test tasks; the launch configurations below build first via "minie: build".
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "minie: build",
+            "type": "shell",
+            "command": "swift build --product minie",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": ["$swiftc"]
+        },
+        {
+            "label": "minie: test",
+            "type": "shell",
+            "command": "swift test",
+            "group": { "kind": "test", "isDefault": true },
+            "problemMatcher": ["$swiftc"]
+        },
+        {
+            "label": "minie: test (thread sanitizer)",
+            "type": "shell",
+            "command": "swift test --sanitize=thread",
+            "group": "test",
+            "problemMatcher": ["$swiftc"]
+        }
+    ]
+}

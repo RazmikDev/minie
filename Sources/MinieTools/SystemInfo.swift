@@ -78,7 +78,7 @@ public struct ClockTool: MinieTool {
 
         let seconds = timeZone.secondsFromGMT(for: date)
         let offset = String(format: "UTC%@%02d:%02d", seconds >= 0 ? "+" : "-", abs(seconds) / 3600, abs(seconds) % 3600 / 60)
-        let abbreviation = timeZone.abbreviation(for: date) ?? offset
+        let abbreviation = RuntimeConstants.zoneAbbreviation(timeZone, at: date, locale: locale)
         let dst = timeZone.isDaylightSavingTime(for: date)
 
         return Output(

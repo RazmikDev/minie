@@ -1,0 +1,169 @@
+import Foundation
+import MinieTesting
+import Testing
+@testable import MinieCore
+@testable import MinieTools
+@testable import MinieWorkflows
+
+@Suite struct AgentChangeTests {
+    func ask(_ text: String, in workspace: Workspace, model: StepModel, prompter: (any PermissionPrompter)?, readOnly: Bool = false, offline: Bool = false, sink: any EventSink = NullEventSink()) async -> SessionResult {
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model, prompter: prompter))
+        let request = SessionRequest(text: text, rootKind: WorkflowKind.respond, interface: .test, workingDirectory: workspace.root)
+        var policy = SessionPolicy(offline: offline, readOnly: readOnly, workspaceRoots: [workspace.root])
+        policy.interactive = prompter != nil
+        return await dispatcher.run(request, policy: policy, sink: sink)
+    }
+
+    static func call(_ tool: String, _ path: String = "", query: String = "", destination: String = "", content: String = "", command: [String] = []) -> JSONValue {
+        ["tool": .string(tool), "path": .string(path), "query": .string(query), "destination": .string(destination),
+         "content": .string(content), "command": .array(command.map { .string($0) })]
+    }
+
+    func exists(_ workspace: Workspace, _ relative: String) -> Bool {
+        FileManager.default.fileExists(atPath: workspace.root + "/" + relative)
+    }
+
+    // MARK: Files
+
+    @Test func createFolderThenFileRunInOrderAfterApproval() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once), .allow(.once)])
+        let model = StepModel([StepModel.round(
+            Self.call("create_folder", "notes"),
+            Self.call("create_file", "notes/todo.md", content: "- ship it\n")
+        )])
+        let result = await ask("Create a notes folder with a todo.md file", in: workspace, model: model, prompter: prompter)
+        #expect(result.status == .completed)
+        #expect(try workspace.read("notes/todo.md") == "- ship it\n")
+        #expect(prompter.requests.map(\.toolName) == ["files.mkdir", "files.create"])
+        #expect(result.effects.filter { $0.outcome == .applied }.count == 2)
+    }
+
+    @Test func changesNeedApprovalAndNonInteractiveChangesNothing() async throws {
+        let workspace = try Workspace()
+        let model = StepModel([StepModel.round(Self.call("create_file", "a.txt", content: "x"))])
+        let result = await ask("Create the file a.txt", in: workspace, model: model, prompter: nil)
+        #expect(result.status == .partial)
+        #expect(!exists(workspace, "a.txt"))
+        #expect(result.warnings.contains { $0.code == "permissionRequired" })
+    }
+
+    @Test func readOnlyBlocksChangesWithoutAsking() async throws {
+        let workspace = try Workspace()
+        try workspace.write("a.txt", "x")
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let model = StepModel([StepModel.round(Self.call("move", "a.txt", destination: "b.txt"))])
+        let result = await ask("Rename the file a.txt to b.txt", in: workspace, model: model, prompter: prompter, readOnly: true)
+        #expect(prompter.requests.isEmpty)
+        #expect(exists(workspace, "a.txt") && !exists(workspace, "b.txt"))
+        #expect(result.status == .partial)
+    }
+
+    @Test func createNeverOverwrites() async throws {
+        let workspace = try Workspace()
+        try workspace.write("a.txt", "original")
+        let model = StepModel([StepModel.round(Self.call("create_file", "a.txt", content: "replaced"))])
+        _ = await ask("Create the file a.txt", in: workspace, model: model, prompter: ScriptedPrompter([.allow(.once)]))
+        #expect(try workspace.read("a.txt") == "original")
+        #expect(StepModelInspection.answerPrompt(model)?.contains("already exists") == true)
+    }
+
+    @Test func moveIntoFolderAndCopyWithoutOverwrite() async throws {
+        let workspace = try Workspace()
+        try workspace.write("a.txt", "A")
+        try workspace.write("b.txt", "B")
+        try FileManager.default.createDirectory(atPath: workspace.root + "/archive", withIntermediateDirectories: true)
+        let prompter = ScriptedPrompter([.allow(.once), .allow(.once), .allow(.once)])
+        let model = StepModel([StepModel.round(
+            Self.call("move", "a.txt", destination: "archive"),
+            Self.call("copy", "b.txt", destination: "archive/b-copy.txt"),
+            Self.call("copy", "b.txt", destination: "archive/b-copy.txt")
+        )])
+        let result = await ask("Move a.txt into the archive folder and copy b.txt there", in: workspace, model: model, prompter: prompter)
+        #expect(!exists(workspace, "a.txt"))
+        #expect(try workspace.read("archive/a.txt") == "A")
+        #expect(try workspace.read("archive/b-copy.txt") == "B")
+        #expect(try workspace.read("b.txt") == "B")
+        // The duplicate call was dropped before it could run (and it would have been a conflict anyway).
+        #expect(result.effects.filter { $0.outcome == .applied }.count == 2)
+    }
+
+    @Test func replaceTextConflictsIfTheFileChangesDuringApproval() async throws {
+        let workspace = try Workspace()
+        let path = try workspace.write("config.txt", "mode = slow\n")
+        let prompter = EditingPrompter { try? Data("mode = slow\n# edited meanwhile\n".utf8).write(to: URL(filePath: path)) }
+        let model = StepModel([StepModel.round(Self.call("replace_text", "config.txt", query: "slow", content: "fast"))])
+        let result = await ask("In the file config.txt change slow to fast", in: workspace, model: model, prompter: prompter)
+        #expect(try workspace.read("config.txt") == "mode = slow\n# edited meanwhile\n")
+        #expect(result.warnings.contains { $0.code == "conflict" })
+    }
+
+    @Test func replaceTextAppliesAfterApproval() async throws {
+        let workspace = try Workspace()
+        try workspace.write("config.txt", "mode = slow\n")
+        let model = StepModel([StepModel.round(Self.call("replace_text", "config.txt", query: "slow", content: "fast"))])
+        let result = await ask("In the file config.txt change slow to fast", in: workspace, model: model, prompter: ScriptedPrompter([.allow(.once)]))
+        #expect(result.status == .completed)
+        #expect(try workspace.read("config.txt") == "mode = fast\n")
+    }
+
+    @Test func newPathsResolveThroughTheRealParent() throws {
+        let workspace = try Workspace()
+        let outside = try Workspace()
+        try FileManager.default.createSymbolicLink(atPath: workspace.root + "/link", withDestinationPath: outside.root)
+        // Writing "link/x.txt" is a write inside `outside`, and is checked as such.
+        #expect(try NewPath.canonical("link/x.txt", relativeTo: workspace.root) == outside.root + "/x.txt")
+        // The root has no name to create.
+        #expect(throws: TaskFailure.self) { try NewPath.canonical("/", relativeTo: workspace.root) }
+    }
+
+    // MARK: Commands
+
+    @Test func approvedCommandOutputGoesToTheModelNotTheScreen() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let recorder = EventRecorder()
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["echo", "hello", "from", "echo"]))])
+        let result = await ask("What does the command echo print?", in: workspace, model: model, prompter: prompter, sink: recorder)
+        #expect(result.status == .completed)
+        #expect(prompter.requests.first?.normalizedArguments.hasPrefix("/bin/echo hello from echo in ") == true)
+        #expect(prompter.requests.first?.allowedLifetimes == [.once, .session])
+        #expect(StepModelInspection.answerPrompt(model)?.contains("hello from echo") == true)
+        let streamed = await recorder.events.contains { if case .toolOutput = $0.payload { return true }; return false }
+        #expect(!streamed, "agent command output is captured, not printed into the answer")
+        #expect(result.effects.contains { $0.outcome == .unknown && $0.toolName == "exec" })
+    }
+
+    @Test func scriptRunnersAreOnceOnly() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["sh", "-c", "echo hi"]))])
+        _ = await ask("Run this shell command", in: workspace, model: model, prompter: prompter)
+        #expect(prompter.requests.first?.allowedLifetimes == [.once])
+        #expect(prompter.requests.first?.effects.isUnknown == true)
+    }
+
+    @Test func commandsAreRefusedOfflineWithoutAsking() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["echo", "x"]))])
+        let result = await ask("Run the command echo x", in: workspace, model: model, prompter: prompter, offline: true)
+        #expect(prompter.requests.isEmpty)
+        #expect(result.status == .partial)
+    }
+
+    @Test func unknownProgramsNeverPrompt() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["no-such-program-xyz"]))])
+        _ = await ask("Run the command no-such-program-xyz", in: workspace, model: model, prompter: prompter)
+        #expect(prompter.requests.isEmpty)
+        #expect(StepModelInspection.answerPrompt(model)?.contains("not found") == true)
+    }
+}
+
+enum StepModelInspection {
+    static func answerPrompt(_ model: StepModel) -> String? {
+        model.model.requests.last { $0.templateID == "chat.reply" }?.prompt
+    }
+}

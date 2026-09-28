@@ -17,7 +17,7 @@ public enum Workflows {
     public static func handlers() -> [any TaskHandler] {
         [
             RespondHandler(), SummarizeHandler(), SummarizeChunkHandler(), ListFilesHandler(), ReplaceTextHandler(),
-            SearchFilesHandler(), FileInfoHandler(),
+            SearchFilesHandler(), FileInfoHandler(), WorkerHandler(), ExtractHandler(),
             GitStatusHandler(), ReviewHandler(), ReviewDiffHandler(), ExecHandler(),
         ]
     }
@@ -25,21 +25,27 @@ public enum Workflows {
 
 // MARK: - Respond (single model call)
 
-/// Smallest model path: one generation with bounded recent history (spec §7.3).
+/// The chat agent: the human-facing loop with its own compact context (recent turns + memory of earlier work).
+/// It answers directly, or hands a self-contained `WorkRequest` to the worker (a child task with a separate
+/// context) and answers from the compact `WorkReport`. Raw tool output never enters this context.
 public struct RespondHandler: TaskHandler {
     public struct Input: Codable, Sendable {
         public var history: [ChatTurn]
-        /// Use the reason–act agent even when routing would pick the single-call path.
+        /// Compact results of earlier work (`WorkReport` records), oldest first. Never raw tool output.
+        public var memory: [String]
+        /// Delegate to the worker even when routing would answer directly.
         public var forceAgent: Bool
 
-        public init(history: [ChatTurn] = [], forceAgent: Bool = false) {
+        public init(history: [ChatTurn] = [], memory: [String] = [], forceAgent: Bool = false) {
             self.history = history
+            self.memory = memory
             self.forceAgent = forceAgent
         }
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             history = try container.decodeIfPresent([ChatTurn].self, forKey: .history) ?? []
+            memory = try container.decodeIfPresent([String].self, forKey: .memory) ?? []
             forceAgent = try container.decodeIfPresent(Bool.self, forKey: .forceAgent) ?? false
         }
     }
@@ -67,20 +73,101 @@ public struct RespondHandler: TaskHandler {
             history.insert(turn, at: 0)
             spent += cost
         }
-        let environment = await EnvironmentContext.gather(context, includeComputer: EnvironmentContext.asksAboutComputer(context.request.text, history: history))
+        var environment = await EnvironmentContext.gather(context, includeComputer: EnvironmentContext.asksAboutComputer(context.request.text, history: history))
+        environment.lines.insert("Session: " + context.constants.summary(), at: 0)
         // File-related wording routes to the file tools; bare identifiers ("SQLiteStore") only if they occur here.
-        let fileRequest = input.forceAgent || Agent.isFileRequest(context.request.text, history: history)
+        // Questions about Minie's own session are answered from the constants, without the worker.
+        let aboutSession = !input.forceAgent && Self.asksAboutSession(context.request.text)
+        let fileRequest = !aboutSession && (input.forceAgent || Agent.isFileRequest(context.request.text, history: history))
         let namesIdentifiers = SearchTerms.extract(context.request.text).contains { $0.isFileName || $0.text.contains(where: \.isUppercase) }
-        if fileRequest || namesIdentifiers,
-           var result = try await Agent.run(context, history: history, environment: environment.lines, environmentSources: environment.sources, requireMatches: !fileRequest)
+        let trimmed = dropped > 0 ? [TaskWarning("contextTrimmed", "\(dropped) older turn(s) were left out of the model context.")] : []
+        let memory = Self.boundedMemory(input.memory, bytes: TokenEstimate.bytes(forTokens: contextTokens / 5))
+        if !aboutSession, fileRequest || namesIdentifiers,
+           let result = try await delegate(context, history: history, memory: memory, environment: environment, requireMatches: !fileRequest)
         {
-            if dropped > 0 { result.warnings.append(TaskWarning("contextTrimmed", "\(dropped) older turn(s) were left out of the model context.")) }
-            return result
+            return TaskResult(status: result.status, value: result.value, warnings: trimmed + result.warnings, failures: result.failures, sources: result.sources)
         }
         let request = Prompts.respond(context.request.text, history: history, environment: environment.lines)
         let text = try await context.generateText(request, streamToUser: true)
-        let warnings = dropped > 0 ? [TaskWarning("contextTrimmed", "\(dropped) older turn(s) were left out of the model context.")] : []
-        return .completed(.text(text), sources: environment.sources, warnings: warnings)
+        return .completed(.structured(["reply": .string(text)]), sources: environment.sources, warnings: trimmed)
+    }
+
+    /// Hands the request to the worker and answers from its report. Nil when the worker reports the request
+    /// does not concern this folder (the chat agent then answers directly).
+    func delegate(_ context: TaskContext, history: [ChatTurn], memory: [String], environment: (lines: [String], sources: [SourceReference]), requireMatches: Bool) async throws -> TaskResult? {
+        let message = context.request.text
+        // A first message is already self-contained; follow-ups are rewritten so the worker needs no chat context.
+        var goal = message
+        if !history.isEmpty, let brief = try? await context.generateText(Prompts.withConstants(Prompts.brief(message, history: history, memory: memory), context.constants)) {
+            let cleaned = brief.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleaned.isEmpty { goal = cleaned }
+        }
+        let work = WorkRequest(goal: goal, mayChange: Self.asksForChange(message), requireMatches: requireMatches)
+        await context.progress("Worker: \(goal.singleLine)")
+        let results = try await context.runChildren([
+            TaskSpec(key: "work", kind: WorkflowKind.worker, title: "Worker: \(goal.singleLine)", input: try JSONValue.encode(work)),
+        ])
+        let worker = results["work"]
+        let report: WorkReport
+        if case .structured(let value)? = worker?.value, let decoded = try? value.decode(WorkReport.self) {
+            report = decoded
+        } else {
+            report = WorkReport(status: .failed, problems: worker?.failures.map(\.message) ?? ["The worker did not return a report."])
+        }
+        if report.status == .notApplicable { return nil }
+
+        let contextTokens = await context.model?.contextSize() ?? 4096
+        let rendered = report.forReply(limit: TokenEstimate.bytes(forTokens: contextTokens * 7 / 20))
+        let reply = try await context.generateText(
+            Prompts.chatReply(message, history: history, memory: memory, work: work, report: rendered, environment: environment.lines),
+            streamToUser: true
+        )
+        // What the chat agent keeps for later turns: the task and its compact report, never raw output.
+        let remembered = "Asked worker: \(goal.singleLine)\n" + report.rendered(limit: 600)
+        let status: CompletionStatus = report.status == .done ? .completed : .partial
+        return TaskResult(
+            status: status,
+            value: .structured(["reply": .string(reply), "memory": .string(remembered), "report": try JSONValue.encode(report)]),
+            warnings: worker?.warnings ?? [],
+            sources: Agent.dedupe(environment.sources + (worker?.sources ?? []))
+        )
+    }
+
+    /// Most recent memory entries that fit `bytes`, oldest first.
+    static func boundedMemory(_ memory: [String], bytes: Int) -> [String] {
+        var kept: [String] = []
+        var used = 0
+        for entry in memory.reversed() {
+            if used + entry.utf8.count > bytes { break }
+            kept.insert(entry, at: 0)
+            used += entry.utf8.count
+        }
+        return kept
+    }
+
+    static let sessionPatterns = [
+        #"\bwhen did (you|minie|this (session|chat)) (start|begin|launch)"#,
+        #"\bhow long (have|has) (you|minie|this (session|chat)) been (running|open|up|going)"#,
+        #"\b(which|what) (folder|directory) (are you|is minie) (in|working in|running in|using)"#,
+        #"\bwhere (are you|is minie) (working|running)"#,
+        #"\b(your|minie's) (working (folder|directory)|start(ing)? time|uptime)"#,
+        #"\bwhat version (are you|of minie)"#,
+    ]
+
+    /// Questions about this Minie session itself (start time, running time, working folder, version).
+    static func asksAboutSession(_ message: String) -> Bool {
+        let text = message.lowercased()
+        return sessionPatterns.contains { text.range(of: $0, options: .regularExpression) != nil }
+    }
+
+    static let changeVerbs: Set<String> = [
+        "create", "make", "write", "save", "move", "rename", "copy", "replace", "change", "edit", "update",
+        "add", "run", "execute", "build", "install", "mkdir", "put", "archive", "organize", "organise",
+    ]
+
+    /// Whether the user asked for changes; the worker is told not to change anything otherwise.
+    static func asksForChange(_ message: String) -> Bool {
+        message.lowercased().split(whereSeparator: { !$0.isLetter }).contains { changeVerbs.contains(String($0)) }
     }
 }
 
@@ -156,7 +243,7 @@ public struct SummarizeHandler: TaskHandler {
 
         if file.text.utf8.count <= chunkBytes {
             await context.progress("Summarizing \(name)")
-            let summary = try await context.generateText(Prompts.summarize(file.text, source: name, focus: input.focus), streamToUser: true)
+            let summary = try await context.generateText(Prompts.withConstants(Prompts.summarize(file.text, source: name, focus: input.focus), context.constants), streamToUser: true)
             return TaskResult(status: file.truncated ? .partial : .completed, value: .text(summary), warnings: warnings, sources: read.sources)
         }
 
@@ -198,7 +285,7 @@ public struct SummarizeHandler: TaskHandler {
             throw TaskFailure(.dependencyFailed, "No part of \(name) could be summarized.")
         }
         await context.progress("Combining \(parts.count) partial summaries")
-        let combined = try await context.generateText(Prompts.combineSummaries(parts, source: name), streamToUser: true)
+        let combined = try await context.generateText(Prompts.withConstants(Prompts.combineSummaries(parts, source: name), context.constants), streamToUser: true)
         let complete = parts.count == chunks.count && !file.truncated
         return TaskResult(status: complete ? .completed : .partial, value: .text(combined), warnings: warnings, sources: sources)
     }
@@ -357,7 +444,7 @@ public struct GitStatusHandler: TaskHandler {
     public init() {}
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
-        let directory = context.task.input["directory"]?.stringValue ?? context.request.workingDirectory ?? "."
+        let directory = context.task.input["directory"]?.stringValue ?? context.workingDirectory
         let outcome = try await context.invoke(GitTool(), .init(.status, directory: directory))
         guard let status = outcome.value.status else { throw TaskFailure(.toolExecutionFailed, "Could not parse git status.") }
         return TaskResult(status: .completed, value: .text(Self.render(status, repository: outcome.value.repository)), sources: outcome.sources)
@@ -400,7 +487,7 @@ public struct ReviewHandler: TaskHandler {
     public init() {}
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
-        let directory = context.request.workingDirectory ?? "."
+        let directory = context.workingDirectory
         await context.progress("Inspecting repository")
         let status = try await context.invoke(GitTool(), .init(.status, directory: directory))
         let staged = try await context.invoke(GitTool(), .init(.diffStaged, directory: directory))
@@ -460,7 +547,7 @@ public struct ReviewDiffHandler: TaskHandler {
             diff = String(decoding: Array(diff.utf8.prefix(maxBytes)), as: UTF8.self)
             warnings.append(.truncated("The \(label) diff was too large; only its first \(maxBytes / 1024) KB were reviewed."))
         }
-        let text = try await context.generateText(Prompts.review(diff, label: label))
+        let text = try await context.generateText(Prompts.withConstants(Prompts.review(diff, label: label), context.constants))
         return TaskResult(status: warnings.isEmpty ? .completed : .partial, value: .text(text), warnings: warnings)
     }
 }

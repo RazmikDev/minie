@@ -127,10 +127,17 @@ final class StepModel: Sendable {
 
     let model: FakeModel
 
-    init(_ rounds: [JSONValue]) {
+    /// `brief` is what the chat agent's rewrite step returns for follow-ups.
+    init(_ rounds: [JSONValue], brief: String = "answer") {
         let queue = Queue(rounds)
         model = FakeModel { request in
-            request.templateID == "agent.step" ? .structured(queue.next()) : .text(["answer"])
+            switch request.templateID {
+            case "agent.step": .structured(queue.next())
+            case "worker.extract": .structured(["relevant": true, "facts": [["fact": "condensed fact", "line": 1]]])
+            case "worker.plan": .structured(["subtasks": []])
+            case "chat.brief": .text([brief])
+            default: .text(["answer"])
+            }
         }
     }
 
@@ -159,7 +166,7 @@ final class StepModel: Sendable {
     }
 
     func answerPrompt(_ model: StepModel) -> String? {
-        model.model.requests.last { $0.templateID == "agent.answer" }?.prompt
+        model.model.requests.last { $0.templateID == "chat.reply" }?.prompt
     }
 
     @Test func modelChosenReadIsGroundedAndCited() async throws {
@@ -169,7 +176,7 @@ final class StepModel: Sendable {
         let result = await ask("What does the notes file say about launch?", in: workspace, model: model)
         #expect(result.status == .completed)
         let prompt = try #require(answerPrompt(model))
-        #expect(prompt.contains("<data>\n\(notes)"))
+        #expect(prompt.contains("- read_file(notes.md) → "))
         #expect(prompt.contains("Launch is on Friday."))
         #expect(result.sources.contains { $0.identity == notes && $0.kind == .file })
         #expect(result.effects.isEmpty, "the file assistant is read-only")
@@ -247,10 +254,11 @@ final class StepModel: Sendable {
         #expect(prompt.contains("\"alpha\", \"beta\""))
     }
 
-    @Test func followUpReusesThePreviousTurnsTerms() async throws {
+    /// The chat agent rewrites a follow-up into a self-contained brief; the worker never sees the chat.
+    @Test func followUpIsBriefedSelfContained() async throws {
         let workspace = try Workspace()
         try workspace.write("Pool.swift", "final class SlotPool {\n    static let agingThreshold = 4\n}\n")
-        let model = StepModel([])
+        let model = StepModel([], brief: "What is the agingThreshold of the SlotPool class?")
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
         let history = [ChatTurn(role: .user, text: "Which file defines the SlotPool?"), ChatTurn(role: .assistant, text: "Pool.swift")]
         let request = SessionRequest(
@@ -303,7 +311,7 @@ final class StepModel: Sendable {
         #expect(result.status == .completed)
         let prompt = try #require(answerPrompt(model))
         #expect(prompt.contains("alpha") && prompt.contains("beta"))
-        #expect(prompt.contains("current_time():"))
+        #expect(prompt.contains("- current_time() → It is "))
         #expect(model.model.requests.filter { $0.templateID == "agent.step" }.count == 2)
     }
 
@@ -367,7 +375,7 @@ final class StepModel: Sendable {
         let result = await ask("What changes are staged in this repo?", in: repository.workspace, model: model)
         #expect(result.status == .completed)
         let prompt = try #require(answerPrompt(model))
-        #expect(prompt.contains("staged:\n  M a.swift"))
+        #expect(prompt.contains("staged: ⏎ M a.swift"))
         #expect(prompt.contains("+let a = 2"))
         #expect(prompt.contains("This Mac"))
         #expect(result.effects.isEmpty)

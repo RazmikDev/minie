@@ -20,6 +20,8 @@ public struct RuntimeEnvironment: Sendable {
     public var limits: ConcurrencyLimits
     /// Identifies this process for ownership records.
     public var ownerID: String
+    /// Facts fixed at process start (start time, working folder, …), available to every task.
+    public var constants: RuntimeConstants
 
     public init(
         handlers: [any TaskHandler],
@@ -29,7 +31,8 @@ public struct RuntimeEnvironment: Sendable {
         sessionStore: (any SessionStore)? = nil,
         grantStore: (any GrantStore)? = nil,
         limits: ConcurrencyLimits = .default,
-        ownerID: String = "pid-\(ProcessInfo.processInfo.processIdentifier)"
+        ownerID: String = "pid-\(ProcessInfo.processInfo.processIdentifier)",
+        constants: RuntimeConstants = .capture(interface: .test, version: "dev")
     ) {
         self.handlers = Dictionary(handlers.map { ($0.kind, $0) }, uniquingKeysWith: { _, last in last })
         self.model = model
@@ -39,6 +42,7 @@ public struct RuntimeEnvironment: Sendable {
         self.grantStore = grantStore
         self.limits = limits
         self.ownerID = ownerID
+        self.constants = constants
     }
 }
 
@@ -391,6 +395,10 @@ public actor Dispatcher {
     func isCancelled(sessionID: SessionID) -> Bool {
         guard let session = sessions[sessionID] else { return true }
         return session.cancelReason != nil
+    }
+
+    func remainingBudget(sessionID: SessionID) -> BudgetRemaining {
+        sessions[sessionID]?.ledger.remaining ?? BudgetRemaining(generations: 0, toolCalls: 0, tasks: 0)
     }
 
     func remainingTime(sessionID: SessionID) -> Duration {

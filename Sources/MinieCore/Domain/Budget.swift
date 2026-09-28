@@ -96,3 +96,16 @@ public struct BudgetUsage: Hashable, Sendable, Codable {
 
     public init() {}
 }
+
+/// What is left of the session's counters; agents use it to decide whether a subagent is affordable.
+public struct BudgetRemaining: Hashable, Sendable {
+    public var generations: Int
+    public var toolCalls: Int
+    public var tasks: Int
+
+    public init(generations: Int, toolCalls: Int, tasks: Int) {
+        self.generations = generations
+        self.toolCalls = toolCalls
+        self.tasks = tasks
+    }
+}

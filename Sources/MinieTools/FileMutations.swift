@@ -1,0 +1,250 @@
+import Darwin
+import Foundation
+import MinieCore
+
+/// Resolves a path that may not exist yet: the existing parent folder is canonicalized (symlinks resolved), so a
+/// link cannot redirect a write outside the approved location; the final component is kept as given.
+public enum NewPath {
+    public static func canonical(_ path: String, relativeTo base: String = FileManager.default.currentDirectoryPath) throws -> String {
+        let expanded = (path as NSString).expandingTildeInPath
+        let absolute = expanded.hasPrefix("/") ? expanded : (base as NSString).appendingPathComponent(expanded)
+        let standardized = (absolute as NSString).standardizingPath.trimmingTrailingSlash()
+        let name = (standardized as NSString).lastPathComponent
+        guard !name.isEmpty, name != "/", name != ".", name != ".." else {
+            throw TaskFailure(.invalidInput, "\(path) is not a valid file or folder name.")
+        }
+        let parent = FileSystemPaths.canonical((standardized as NSString).deletingLastPathComponent)
+        return (parent as NSString).appendingPathComponent(name)
+    }
+
+    static func requireParentFolder(_ path: String) throws {
+        var isDirectory: ObjCBool = false
+        let parent = (path as NSString).deletingLastPathComponent
+        guard FileManager.default.fileExists(atPath: parent, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw TaskFailure(.invalidInput, "The folder \(parent) does not exist; create it first.")
+        }
+    }
+
+    static func exists(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0
+    }
+}
+
+// MARK: - Create file
+
+/// Creates a new text file. Never overwrites: an existing path is a conflict (edit existing files with text.replace).
+public struct CreateFileTool: MinieTool {
+    public struct Arguments: Codable, Sendable {
+        public var path: String
+        public var content: String
+        public init(path: String, content: String) {
+            self.path = path
+            self.content = content
+        }
+    }
+
+    public struct Output: Codable, Sendable {
+        public var path: String
+        public var bytes: Int
+        public var digest: String
+    }
+
+    public static let maxBytes = 1 << 20
+
+    public let descriptor = ToolDescriptor(
+        name: "files.create",
+        purpose: "Create a new text file.",
+        capability: .files,
+        maximumRisk: .localMutation,
+        retrySafety: .requiresReconciliation,
+        reversible: true,
+        timeout: .seconds(10)
+    )
+
+    public init() {}
+
+    public func effects(for arguments: Arguments) throws -> ToolEffects {
+        guard arguments.content.utf8.count <= Self.maxBytes else { throw TaskFailure(.invalidInput, "The file content is larger than 1 MiB.") }
+        return ToolEffects(effects: .localMutation, paths: [try NewPath.canonical(arguments.path)])
+    }
+
+    public func describe(_ arguments: Arguments) -> String {
+        let path = (try? NewPath.canonical(arguments.path)) ?? arguments.path
+        let lines = arguments.content.split(separator: "\n", omittingEmptySubsequences: false).count
+        let preview = arguments.content.prefix(120).replacingOccurrences(of: "\n", with: "⏎")
+        return "\(path) (\(arguments.content.utf8.count) bytes, \(lines) line\(lines == 1 ? "" : "s")): \(preview.debugDescription)\(arguments.content.count > 120 ? "…" : "")"
+    }
+
+    public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
+        let path = try NewPath.canonical(arguments.path)
+        try NewPath.requireParentFolder(path)
+        let data = Data(arguments.content.utf8)
+        // O_EXCL makes "create, never overwrite" atomic with respect to other writers.
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o644)
+        guard fd >= 0 else {
+            if errno == EEXIST { throw TaskFailure(.conflict, "\(path) already exists; nothing was written.", details: ["path": path]) }
+            throw TaskFailure(.toolExecutionFailed, "Cannot create \(path): \(String(cString: strerror(errno)))")
+        }
+        let written = data.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+        fsync(fd)
+        close(fd)
+        guard written == data.count, (try? Data(contentsOf: URL(filePath: path))) == data else {
+            throw TaskFailure(.effectUnknown, "\(path) was created but its content could not be verified.", details: ["path": path])
+        }
+        let digest = ContentDigest.sha256(data)
+        return ToolOutcome(
+            Output(path: path, bytes: data.count, digest: digest),
+            sources: [SourceReference(kind: .file, identity: path, retrievedAt: Date(), revision: digest)],
+            effects: [EffectRecord(summary: "Created \(path)", effects: .localMutation, outcome: .applied, taskID: context.taskID, toolName: descriptor.name, paths: [path])]
+        )
+    }
+}
+
+// MARK: - Create folder
+
+public struct CreateFolderTool: MinieTool {
+    public struct Arguments: Codable, Sendable {
+        public var path: String
+        public init(path: String) { self.path = path }
+    }
+
+    public struct Output: Codable, Sendable {
+        public var path: String
+        public var created: Bool
+    }
+
+    public let descriptor = ToolDescriptor(
+        name: "files.mkdir",
+        purpose: "Create a folder, including missing parent folders.",
+        capability: .files,
+        maximumRisk: .localMutation,
+        retrySafety: .idempotent,
+        reversible: true,
+        timeout: .seconds(10)
+    )
+
+    public init() {}
+
+    public func effects(for arguments: Arguments) throws -> ToolEffects {
+        ToolEffects(effects: .localMutation, paths: [FileSystemPaths.canonical(arguments.path)])
+    }
+
+    public func describe(_ arguments: Arguments) -> String {
+        FileSystemPaths.canonical(arguments.path)
+    }
+
+    public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
+        let path = FileSystemPaths.canonical(arguments.path)
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) {
+            guard isDirectory.boolValue else { throw TaskFailure(.conflict, "\(path) exists and is not a folder.") }
+            return ToolOutcome(Output(path: path, created: false))
+        }
+        do {
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        } catch {
+            throw TaskFailure(.toolExecutionFailed, "Cannot create \(path): \(error.localizedDescription)")
+        }
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw TaskFailure(.effectUnknown, "\(path) could not be verified after creation.")
+        }
+        return ToolOutcome(
+            Output(path: path, created: true),
+            sources: [SourceReference(kind: .file, identity: path, retrievedAt: Date())],
+            effects: [EffectRecord(summary: "Created folder \(path)", effects: .localMutation, outcome: .applied, taskID: context.taskID, toolName: descriptor.name, paths: [path])]
+        )
+    }
+}
+
+// MARK: - Move and copy
+
+/// Moves/renames or copies a file or folder. Never overwrites: an existing destination is a conflict.
+public struct TransferItemTool: MinieTool {
+    public enum Mode: String, Codable, Sendable { case move, copy }
+
+    public struct Arguments: Codable, Sendable {
+        public var mode: Mode
+        public var source: String
+        public var destination: String
+        public init(_ mode: Mode, source: String, destination: String) {
+            self.mode = mode
+            self.source = source
+            self.destination = destination
+        }
+    }
+
+    public struct Output: Codable, Sendable {
+        public var mode: Mode
+        public var source: String
+        public var destination: String
+    }
+
+    public let descriptor = ToolDescriptor(
+        name: "files.transfer",
+        purpose: "Move, rename or copy a file or folder without overwriting.",
+        capability: .files,
+        maximumRisk: .localMutation,
+        retrySafety: .requiresReconciliation,
+        reversible: true,
+        timeout: .seconds(60)
+    )
+
+    public init() {}
+
+    /// A destination naming an existing folder means "into that folder", like `mv`/`cp`.
+    static func resolvedDestination(_ arguments: Arguments, source: String) throws -> String {
+        var isDirectory: ObjCBool = false
+        let direct = try NewPath.canonical(arguments.destination)
+        if FileManager.default.fileExists(atPath: direct, isDirectory: &isDirectory), isDirectory.boolValue, direct != source {
+            return (direct as NSString).appendingPathComponent((source as NSString).lastPathComponent)
+        }
+        return direct
+    }
+
+    public func effects(for arguments: Arguments) throws -> ToolEffects {
+        // The source itself is not followed if it is a symlink: the link is moved/copied, not its target.
+        let source = try NewPath.canonical(arguments.source)
+        guard NewPath.exists(source) else { throw TaskFailure(.invalidInput, "\(arguments.source) does not exist.") }
+        let destination = try Self.resolvedDestination(arguments, source: source)
+        let effects: EffectSet = arguments.mode == .move ? .localMutation : [.localRead, .localMutation]
+        return ToolEffects(effects: effects, paths: [source, destination])
+    }
+
+    public func describe(_ arguments: Arguments) -> String {
+        let source = (try? NewPath.canonical(arguments.source)) ?? arguments.source
+        let destination = (try? Self.resolvedDestination(arguments, source: source)) ?? arguments.destination
+        return "\(arguments.mode.rawValue) \(source) → \(destination)"
+    }
+
+    public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
+        let source = try NewPath.canonical(arguments.source)
+        let destination = try Self.resolvedDestination(arguments, source: source)
+        guard NewPath.exists(source) else { throw TaskFailure(.conflict, "\(source) no longer exists; nothing was changed.") }
+        guard !NewPath.exists(destination) else {
+            throw TaskFailure(.conflict, "\(destination) already exists; nothing was changed.", details: ["path": destination])
+        }
+        guard !(destination + "/").hasPrefix(source + "/") else {
+            throw TaskFailure(.invalidInput, "Cannot \(arguments.mode.rawValue) a folder into itself.")
+        }
+        try NewPath.requireParentFolder(destination)
+        do {
+            switch arguments.mode {
+            case .move: try FileManager.default.moveItem(atPath: source, toPath: destination)
+            case .copy: try FileManager.default.copyItem(atPath: source, toPath: destination)
+            }
+        } catch {
+            throw TaskFailure(.toolExecutionFailed, "\(arguments.mode.rawValue.capitalized) failed: \(error.localizedDescription)")
+        }
+        let verified = NewPath.exists(destination) && (arguments.mode == .copy || !NewPath.exists(source))
+        guard verified else {
+            throw TaskFailure(.effectUnknown, "The \(arguments.mode.rawValue) of \(source) could not be verified.")
+        }
+        let verb = arguments.mode == .move ? "Moved" : "Copied"
+        return ToolOutcome(
+            Output(mode: arguments.mode, source: source, destination: destination),
+            sources: [SourceReference(kind: .file, identity: destination, retrievedAt: Date())],
+            effects: [EffectRecord(summary: "\(verb) \(source) → \(destination)", effects: .localMutation, outcome: .applied, taskID: context.taskID, toolName: descriptor.name, paths: [source, destination])]
+        )
+    }
+}

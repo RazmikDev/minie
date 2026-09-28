@@ -57,6 +57,14 @@ struct BudgetLedger: Sendable {
         usage.retries += 1
     }
 
+    var remaining: BudgetRemaining {
+        BudgetRemaining(
+            generations: max(0, limits.maxGenerations - usage.generations),
+            toolCalls: max(0, limits.maxToolCalls - usage.toolCalls),
+            tasks: max(0, limits.maxTasks - usage.tasks)
+        )
+    }
+
     mutating func recordTokens(input: Int, output: Int) {
         usage.inputTokens += input
         usage.outputTokens += output

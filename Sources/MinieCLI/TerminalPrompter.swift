@@ -17,11 +17,14 @@ struct TerminalPrompter: PermissionPrompter {
         var text = "\n" + Style.bold("Minie wants to run \(request.toolName)") + "\n"
         text += "  \(request.normalizedArguments)\n"
         text += Style.dim("  effects: \(effects)") + "\n"
-        if request.effects.effects.contains(.privilegedExecution) {
+        if request.effects.isUnknown {
+            text += Style.yellow("  This runs a script or another command; what it does cannot be checked in advance.") + "\n"
+        } else if request.effects.effects.contains(.privilegedExecution) {
             text += Style.yellow("  The program's effects are not confined to the working directory.") + "\n"
         }
         let folders = PermissionGrant.readScope(request)
-        let scope = folders.map { " (reads in \($0.joined(separator: ", ")))" } ?? ""
+        let scope = folders.map { " (reads in \($0.joined(separator: ", ")))" }
+            ?? (request.effects.effects.contains(.privilegedExecution) ? " (this exact command)" : "")
         let choices = request.allowedLifetimes.map { lifetime -> String in
             switch lifetime {
             case .once: "[y] once"
