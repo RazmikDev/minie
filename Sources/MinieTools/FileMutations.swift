@@ -76,6 +76,16 @@ public struct CreateFileTool: MinieTool {
         return "\(path) (\(arguments.content.utf8.count) bytes, \(lines) line\(lines == 1 ? "" : "s")): \(preview.debugDescription)\(arguments.content.count > 120 ? "…" : "")"
     }
 
+    public static let previewLines = 40
+
+    /// The text being approved: the whole file, or its first lines with a note on how much is left.
+    public func preview(_ arguments: Arguments) -> String? {
+        let lines = arguments.content.split(separator: "\n", omittingEmptySubsequences: false)
+        let shown = lines.prefix(Self.previewLines).joined(separator: "\n")
+        let more = lines.count - min(lines.count, Self.previewLines)
+        return more > 0 ? shown + "\n… \(more) more line\(more == 1 ? "" : "s")" : shown
+    }
+
     public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
         let path = try NewPath.canonical(arguments.path)
         try NewPath.requireParentFolder(path)

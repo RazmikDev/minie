@@ -144,9 +144,8 @@ case .chat:
         exit(ExitCode.invalidInput)
     }
     standardError.write(Style.dim("Minie chat — on-device. /reset clears context, /exit quits, Ctrl-C cancels an answer.") + "\n")
-    // The chat agent's own context: recent turns plus compact memory of work done, never raw tool output.
-    var history: [ChatTurn] = []
-    var memory: [String] = []
+    // The conversation lives in the interface; the chat agent gets it as input each turn and never sees raw tool output.
+    var session = ChatSession()
     while true {
         standardError.write(Style.bold("› "))
         guard let line = await readInputLine() else { break }
@@ -154,24 +153,12 @@ case .chat:
         if text.isEmpty { continue }
         if text == "/exit" || text == "/quit" { break }
         if text == "/reset" {
-            history.removeAll()
-            memory.removeAll()
+            session.reset()
             standardError.write(Style.dim("context cleared") + "\n")
             continue
         }
-        let input = try JSONValue.encode(RespondHandler.Input(history: history, memory: memory, forceAgent: options.agent))
-        let result = await runSession(text, kind: WorkflowKind.respond, input: input)
-        if result.status == .completed || result.status == .partial, case .structured(let value)? = result.output,
-           let answer = value["reply"]?.stringValue
-        {
-            history.append(ChatTurn(role: .user, text: text))
-            history.append(ChatTurn(role: .assistant, text: answer))
-            if history.count > 20 { history.removeFirst(history.count - 20) }
-            if let remembered = value["memory"]?.stringValue {
-                memory.append(remembered)
-                if memory.count > 12 { memory.removeFirst(memory.count - 12) }
-            }
-        }
+        let result = await runSession(text, kind: WorkflowKind.chat, input: try JSONValue.encode(session.input(forceAgent: options.agent)))
+        session.record(message: text, result: result)
     }
     exit(ExitCode.completed)
 }

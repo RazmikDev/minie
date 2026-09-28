@@ -148,8 +148,9 @@ enum ArgumentParser {
     minie — instant, local-first assistant using the on-device Apple model
 
     USAGE
-      minie "request"                     Ask one question and exit; questions about files or Git run a
-                                          reason–act agent with read-only tools, several calls in parallel
+      minie "request"                     Ask one question and exit (headless: no chat agent). A thinker decides
+                                          whether the request needs tools; if so a worker runs them (files, Git,
+                                          commands, several reads in parallel) and its report is the answer
                                           (reads outside this folder ask first)
       minie run "request"                 Same as above
       minie chat                          Multi-turn conversation (Ctrl-C cancels the current answer)

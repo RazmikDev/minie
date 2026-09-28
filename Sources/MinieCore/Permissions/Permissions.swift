@@ -16,6 +16,8 @@ public struct PermissionRequest: Hashable, Sendable, Codable {
     /// Human-readable description of exactly what will happen.
     public var summary: String
     public var allowedLifetimes: [GrantLifetime]
+    /// The full text the user is approving when the arguments summary cannot show it (a new file's content).
+    public var preview: String?
 
     public init(
         id: PermissionRequestID = PermissionRequestID(),
@@ -25,7 +27,8 @@ public struct PermissionRequest: Hashable, Sendable, Codable {
         effects: ToolEffects,
         normalizedArguments: String,
         summary: String,
-        allowedLifetimes: [GrantLifetime]
+        allowedLifetimes: [GrantLifetime],
+        preview: String? = nil
     ) {
         self.id = id
         self.sessionID = sessionID
@@ -35,6 +38,7 @@ public struct PermissionRequest: Hashable, Sendable, Codable {
         self.normalizedArguments = normalizedArguments
         self.summary = summary
         self.allowedLifetimes = allowedLifetimes
+        self.preview = preview
     }
 }
 

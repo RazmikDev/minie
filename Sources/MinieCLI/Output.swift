@@ -83,10 +83,11 @@ actor EventRenderer: EventSink {
             streamedAnswer = true
             if !standardOutput.write(text) { onOutputClosed() }
         case .progress(let message):
+            // A persistent activity log: a ten-second delegation leaves a readable trace of what was read, searched
+            // and decided, instead of one line that each step overwrites.
             guard standardError.isTerminal else { return }
             clearProgress()
-            standardError.write(Style.dim("… \(message)"))
-            progressShown = true
+            standardError.write(Style.dim("· \(message)") + "\n")
         case .warning(let warning):
             clearProgress()
             standardError.write(Style.yellow("warning: \(warning.message)") + "\n")

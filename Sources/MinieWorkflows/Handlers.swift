@@ -16,36 +16,29 @@ public enum WorkflowKind {
 public enum Workflows {
     public static func handlers() -> [any TaskHandler] {
         [
-            RespondHandler(), SummarizeHandler(), SummarizeChunkHandler(), ListFilesHandler(), ReplaceTextHandler(),
-            SearchFilesHandler(), FileInfoHandler(), WorkerHandler(), ExtractHandler(),
+            ChatHandler(), RespondHandler(), ThinkHandler(), WorkerHandler(), ExtractHandler(),
+            SummarizeHandler(), SummarizeChunkHandler(), ListFilesHandler(), ReplaceTextHandler(), SearchFilesHandler(), FileInfoHandler(),
             GitStatusHandler(), ReviewHandler(), ReviewDiffHandler(), ExecHandler(),
         ]
     }
 }
 
-// MARK: - Respond (single model call)
+// MARK: - Respond (headless root)
 
-/// The chat agent: the human-facing loop with its own compact context (recent turns + memory of earlier work).
-/// It answers directly, or hands a self-contained `WorkRequest` to the worker (a child task with a separate
-/// context) and answers from the compact `WorkReport`. Raw tool output never enters this context.
+/// The headless root for `minie "request"`: no chat agent. The thinker decides whether the request needs actions;
+/// if so the worker runs and its report is shown as is (conclusion, changes, findings), otherwise one direct
+/// generation answers. The `--agent` flag forces the worker.
 public struct RespondHandler: TaskHandler {
     public struct Input: Codable, Sendable {
-        public var history: [ChatTurn]
-        /// Compact results of earlier work (`WorkReport` records), oldest first. Never raw tool output.
-        public var memory: [String]
-        /// Delegate to the worker even when routing would answer directly.
+        /// Delegate to the worker even when the thinker would answer directly.
         public var forceAgent: Bool
 
-        public init(history: [ChatTurn] = [], memory: [String] = [], forceAgent: Bool = false) {
-            self.history = history
-            self.memory = memory
+        public init(forceAgent: Bool = false) {
             self.forceAgent = forceAgent
         }
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            history = try container.decodeIfPresent([ChatTurn].self, forKey: .history) ?? []
-            memory = try container.decodeIfPresent([String].self, forKey: .memory) ?? []
             forceAgent = try container.decodeIfPresent(Bool.self, forKey: .forceAgent) ?? false
         }
     }
@@ -57,117 +50,33 @@ public struct RespondHandler: TaskHandler {
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
         let input = (try? context.task.input.decode(Input.self)) ?? Input()
+        let message = context.request.text
         let contextTokens = await context.model?.contextSize() ?? 4096
-        // Reserve 25 % for output; spend at most half of the rest on history.
         let promptBudget = contextTokens * 3 / 4
-        let requestTokens = TokenEstimate.tokens(context.request.text) + TokenEstimate.tokens(Prompts.assistantInstructions)
+        let requestTokens = TokenEstimate.tokens(message) + TokenEstimate.tokens(Prompts.assistantInstructions)
         guard requestTokens < promptBudget else {
             throw TaskFailure(.contextTooLarge, "The request is too long for the local model (about \(requestTokens) tokens, limit \(promptBudget)).")
         }
-        var history: [ChatTurn] = []
-        var spent = requestTokens
-        var dropped = 0
-        for turn in input.history.reversed() {
-            let cost = TokenEstimate.tokens(turn.text) + 4
-            if spent + cost > promptBudget / 2 + requestTokens { dropped += 1; continue }
-            history.insert(turn, at: 0)
-            spent += cost
-        }
-        var environment = await EnvironmentContext.gather(context, includeComputer: EnvironmentContext.asksAboutComputer(context.request.text, history: history))
+        var environment = await EnvironmentContext.gather(context, includeComputer: EnvironmentContext.asksAboutComputer(message, history: []))
         environment.lines.insert("Session: " + context.constants.summary(), at: 0)
-        // File-related wording routes to the file tools; bare identifiers ("SQLiteStore") only if they occur here.
-        // Questions about Minie's own session are answered from the constants, without the worker.
-        let aboutSession = !input.forceAgent && Self.asksAboutSession(context.request.text)
-        let fileRequest = !aboutSession && (input.forceAgent || Agent.isFileRequest(context.request.text, history: history))
-        let namesIdentifiers = SearchTerms.extract(context.request.text).contains { $0.isFileName || $0.text.contains(where: \.isUppercase) }
-        let trimmed = dropped > 0 ? [TaskWarning("contextTrimmed", "\(dropped) older turn(s) were left out of the model context.")] : []
-        let memory = Self.boundedMemory(input.memory, bytes: TokenEstimate.bytes(forTokens: contextTokens / 5))
-        if !aboutSession, fileRequest || namesIdentifiers,
-           let result = try await delegate(context, history: history, memory: memory, environment: environment, requireMatches: !fileRequest)
-        {
-            return TaskResult(status: result.status, value: result.value, warnings: trimmed + result.warnings, failures: result.failures, sources: result.sources)
+
+        let decision = try await Delegation.think(context, history: [], memory: [], forceAct: input.forceAgent)
+        if decision.kind == .act, let work = decision.work {
+            let done = try await Delegation.work(context, work)
+            if done.report.status != .notApplicable {
+                // Without a conversation there is nothing to rewrite the report into: it is the answer.
+                let text = done.report.forDisplay(limit: TokenEstimate.bytes(forTokens: contextTokens))
+                return TaskResult(
+                    status: done.report.status == .done ? .completed : .partial,
+                    value: .structured(["reply": .string(text), "report": try JSONValue.encode(done.report)]),
+                    warnings: done.warnings,
+                    sources: Agent.dedupe(environment.sources + done.sources)
+                )
+            }
         }
-        let request = Prompts.respond(context.request.text, history: history, environment: environment.lines)
+        let request = Prompts.respond(message, history: [], environment: environment.lines)
         let text = try await context.generateText(request, streamToUser: true)
-        return .completed(.structured(["reply": .string(text)]), sources: environment.sources, warnings: trimmed)
-    }
-
-    /// Hands the request to the worker and answers from its report. Nil when the worker reports the request
-    /// does not concern this folder (the chat agent then answers directly).
-    func delegate(_ context: TaskContext, history: [ChatTurn], memory: [String], environment: (lines: [String], sources: [SourceReference]), requireMatches: Bool) async throws -> TaskResult? {
-        let message = context.request.text
-        // A first message is already self-contained; follow-ups are rewritten so the worker needs no chat context.
-        var goal = message
-        if !history.isEmpty, let brief = try? await context.generateText(Prompts.withConstants(Prompts.brief(message, history: history, memory: memory), context.constants)) {
-            let cleaned = brief.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cleaned.isEmpty { goal = cleaned }
-        }
-        let work = WorkRequest(goal: goal, mayChange: Self.asksForChange(message), requireMatches: requireMatches)
-        await context.progress("Worker: \(goal.singleLine)")
-        let results = try await context.runChildren([
-            TaskSpec(key: "work", kind: WorkflowKind.worker, title: "Worker: \(goal.singleLine)", input: try JSONValue.encode(work)),
-        ])
-        let worker = results["work"]
-        let report: WorkReport
-        if case .structured(let value)? = worker?.value, let decoded = try? value.decode(WorkReport.self) {
-            report = decoded
-        } else {
-            report = WorkReport(status: .failed, problems: worker?.failures.map(\.message) ?? ["The worker did not return a report."])
-        }
-        if report.status == .notApplicable { return nil }
-
-        let contextTokens = await context.model?.contextSize() ?? 4096
-        let rendered = report.forReply(limit: TokenEstimate.bytes(forTokens: contextTokens * 7 / 20))
-        let reply = try await context.generateText(
-            Prompts.chatReply(message, history: history, memory: memory, work: work, report: rendered, environment: environment.lines),
-            streamToUser: true
-        )
-        // What the chat agent keeps for later turns: the task and its compact report, never raw output.
-        let remembered = "Asked worker: \(goal.singleLine)\n" + report.rendered(limit: 600)
-        let status: CompletionStatus = report.status == .done ? .completed : .partial
-        return TaskResult(
-            status: status,
-            value: .structured(["reply": .string(reply), "memory": .string(remembered), "report": try JSONValue.encode(report)]),
-            warnings: worker?.warnings ?? [],
-            sources: Agent.dedupe(environment.sources + (worker?.sources ?? []))
-        )
-    }
-
-    /// Most recent memory entries that fit `bytes`, oldest first.
-    static func boundedMemory(_ memory: [String], bytes: Int) -> [String] {
-        var kept: [String] = []
-        var used = 0
-        for entry in memory.reversed() {
-            if used + entry.utf8.count > bytes { break }
-            kept.insert(entry, at: 0)
-            used += entry.utf8.count
-        }
-        return kept
-    }
-
-    static let sessionPatterns = [
-        #"\bwhen did (you|minie|this (session|chat)) (start|begin|launch)"#,
-        #"\bhow long (have|has) (you|minie|this (session|chat)) been (running|open|up|going)"#,
-        #"\b(which|what) (folder|directory) (are you|is minie) (in|working in|running in|using)"#,
-        #"\bwhere (are you|is minie) (working|running)"#,
-        #"\b(your|minie's) (working (folder|directory)|start(ing)? time|uptime)"#,
-        #"\bwhat version (are you|of minie)"#,
-    ]
-
-    /// Questions about this Minie session itself (start time, running time, working folder, version).
-    static func asksAboutSession(_ message: String) -> Bool {
-        let text = message.lowercased()
-        return sessionPatterns.contains { text.range(of: $0, options: .regularExpression) != nil }
-    }
-
-    static let changeVerbs: Set<String> = [
-        "create", "make", "write", "save", "move", "rename", "copy", "replace", "change", "edit", "update",
-        "add", "run", "execute", "build", "install", "mkdir", "put", "archive", "organize", "organise",
-    ]
-
-    /// Whether the user asked for changes; the worker is told not to change anything otherwise.
-    static func asksForChange(_ message: String) -> Bool {
-        message.lowercased().split(whereSeparator: { !$0.isLetter }).contains { changeVerbs.contains(String($0)) }
+        return .completed(.structured(["reply": .string(text)]), sources: environment.sources)
     }
 }
 

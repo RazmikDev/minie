@@ -8,7 +8,7 @@ import Testing
 @Suite struct AgentChangeTests {
     func ask(_ text: String, in workspace: Workspace, model: StepModel, prompter: (any PermissionPrompter)?, readOnly: Bool = false, offline: Bool = false, sink: any EventSink = NullEventSink()) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model, prompter: prompter))
-        let request = SessionRequest(text: text, rootKind: WorkflowKind.respond, interface: .test, workingDirectory: workspace.root)
+        let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, interface: .test, workingDirectory: workspace.root)
         var policy = SessionPolicy(offline: offline, readOnly: readOnly, workspaceRoots: [workspace.root])
         policy.interactive = prompter != nil
         return await dispatcher.run(request, policy: policy, sink: sink)
@@ -37,6 +37,32 @@ import Testing
         #expect(try workspace.read("notes/todo.md") == "- ship it\n")
         #expect(prompter.requests.map(\.toolName) == ["files.mkdir", "files.create"])
         #expect(result.effects.filter { $0.outcome == .applied }.count == 2)
+        #expect(prompter.requests.last?.preview == "- ship it\n", "the user approves the exact text being written")
+    }
+
+    /// A file proposed without content gets its text from a dedicated generation with a full output budget.
+    @Test func fileContentIsWrittenInItsOwnGeneration() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let model = StepModel([StepModel.round(Self.call("create_file", "poem.txt"))], content: "```\nroses are red\n```\n")
+        let result = await ask("Create the file poem.txt with a short poem", in: workspace, model: model, prompter: prompter)
+        #expect(result.status == .completed)
+        #expect(try workspace.read("poem.txt") == "roses are red\n", "code fences are stripped")
+        #expect(model.model.requests.contains { $0.templateID == "worker.content" })
+        #expect(prompter.requests.first?.preview == "roses are red\n")
+    }
+
+    @Test func changeToolsAreOfferedOnlyWhenTheUserAskedForAChange() async throws {
+        let workspace = try Workspace()
+        try workspace.write("a.txt", "x")
+        let model = StepModel([])
+        _ = await ask("What is in the file a.txt?", in: workspace, model: model, prompter: nil)
+        let step = try #require(model.model.requests.first { $0.templateID == "agent.step" })
+        #expect(!step.prompt.contains("create_file(") && step.prompt.contains("run_command("))
+        #expect(step.prompt.contains("did not ask for changes"))
+        let change = StepModel([])
+        _ = await ask("Create the file b.txt", in: workspace, model: change, prompter: nil)
+        #expect(change.model.requests.first { $0.templateID == "agent.step" }?.prompt.contains("create_file(") == true)
     }
 
     @Test func changesNeedApprovalAndNonInteractiveChangesNothing() async throws {
@@ -128,7 +154,9 @@ import Testing
         #expect(result.status == .completed)
         #expect(prompter.requests.first?.normalizedArguments.hasPrefix("/bin/echo hello from echo in ") == true)
         #expect(prompter.requests.first?.allowedLifetimes == [.once, .session])
-        #expect(StepModelInspection.answerPrompt(model)?.contains("hello from echo") == true)
+        let reply = try #require(StepModelInspection.answerPrompt(model))
+        #expect(reply.contains("hello from echo"))
+        #expect(reply.contains("Ran:\n- echo hello from echo") && !reply.contains("Changed on the Mac:\n"), "a command is reported as run, not as a file change")
         let streamed = await recorder.events.contains { if case .toolOutput = $0.payload { return true }; return false }
         #expect(!streamed, "agent command output is captured, not printed into the answer")
         #expect(result.effects.contains { $0.outcome == .unknown && $0.toolName == "exec" })

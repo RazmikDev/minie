@@ -1,14 +1,64 @@
 import Foundation
 import MinieCore
 
-// Internal messages between the chat agent, the worker and extraction subagents.
+// Internal messages between the roots (chat agent, headless respond), the thinker, the worker and extraction
+// subagents.
 //
 // Typed on the wire (Codable task input/output) and rendered into prompts as one-line records so each costs a
 // few tokens:
 //   G <goal>                 W <context the worker needs>
-//   F <fact> @<source>       C <change made>        P <problem>        S <status>
+//   F <fact> @<source>       C <change made>        R <command run>    P <problem>
+//   S <status>               A <the worker's conclusion>
 
-/// Chat agent → worker: a self-contained task. The worker never sees the conversation.
+/// Root → thinker: the message (the session request) with whatever conversation the root keeps. Headless roots
+/// send it empty.
+public struct ThinkRequest: Codable, Sendable, Hashable {
+    /// Recent turns, oldest first, already trimmed to the root's context budget.
+    public var history: [ChatTurn]
+    /// Compact results of earlier work, oldest first.
+    public var memory: [String]
+    /// Act even when the wording does not look like it needs tools (`--agent`).
+    public var forceAct: Bool
+
+    public init(history: [ChatTurn] = [], memory: [String] = [], forceAct: Bool = false) {
+        self.history = history
+        self.memory = memory
+        self.forceAct = forceAct
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        history = try container.decodeIfPresent([ChatTurn].self, forKey: .history) ?? []
+        memory = try container.decodeIfPresent([String].self, forKey: .memory) ?? []
+        forceAct = try container.decodeIfPresent(Bool.self, forKey: .forceAct) ?? false
+    }
+}
+
+/// Thinker → root: whether the message needs actions on this Mac, and if so the worker's task.
+public struct Decision: Codable, Sendable, Hashable {
+    public enum Kind: String, Codable, Sendable {
+        /// Answer from knowledge, the conversation and environment facts; nothing is looked up or changed.
+        case respond
+        /// Hand `work` to the worker and answer from its report.
+        case act
+    }
+
+    public var kind: Kind
+    public var work: WorkRequest?
+    /// Why, in a few words (for progress and diagnostics), e.g. "path named", "model: needs files".
+    public var reason: String
+
+    public init(kind: Kind, work: WorkRequest? = nil, reason: String) {
+        self.kind = kind
+        self.work = work
+        self.reason = reason
+    }
+
+    public static func respond(_ reason: String) -> Decision { Decision(kind: .respond, reason: reason) }
+    public static func act(_ work: WorkRequest, reason: String) -> Decision { Decision(kind: .act, work: work, reason: reason) }
+}
+
+/// Thinker or chat agent → worker: a self-contained task. The worker never sees the conversation.
 public struct WorkRequest: Codable, Sendable, Hashable {
     public var goal: String
     /// Facts from the conversation the worker needs (short lines).
@@ -52,22 +102,40 @@ public struct WorkReport: Codable, Sendable, Hashable {
     }
 
     public var status: Status
+    /// The worker's own one-sentence answer, written when it decided enough was known.
+    public var conclusion: String?
     public var findings: [Finding]
     public var changes: [String]
+    /// Commands that were run (with their exit status). Running a command is not a file change.
+    public var commands: [String]
     public var problems: [String]
 
-    public init(status: Status, findings: [Finding] = [], changes: [String] = [], problems: [String] = []) {
+    public init(status: Status, conclusion: String? = nil, findings: [Finding] = [], changes: [String] = [], commands: [String] = [], problems: [String] = []) {
         self.status = status
+        self.conclusion = conclusion
         self.findings = findings
         self.changes = changes
+        self.commands = commands
         self.problems = problems
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        status = try container.decode(Status.self, forKey: .status)
+        conclusion = try container.decodeIfPresent(String.self, forKey: .conclusion)
+        findings = try container.decodeIfPresent([Finding].self, forKey: .findings) ?? []
+        changes = try container.decodeIfPresent([String].self, forKey: .changes) ?? []
+        commands = try container.decodeIfPresent([String].self, forKey: .commands) ?? []
+        problems = try container.decodeIfPresent([String].self, forKey: .problems) ?? []
     }
 
     /// Labeled rendering for the chat agent's reply prompt (the human boundary): the small model misreads
     /// single-letter records there. Empty sections are omitted; changes and problems survive trimming.
     public func forReply(limit: Int) -> String {
         var lines = ["Status: \(status == .done ? "done" : status == .partial ? "partly done" : "failed")"]
+        if let conclusion, !conclusion.isEmpty { lines.append("Conclusion: \(conclusion.singleLine)") }
         if !changes.isEmpty { lines.append("Changed on the Mac:"); lines += changes.map { "- \($0.singleLine)" } }
+        if !commands.isEmpty { lines.append("Ran:"); lines += commands.map { "- \($0.singleLine)" } }
         if !problems.isEmpty { lines.append("Problems:"); lines += problems.map { "- \($0.singleLine)" } }
         var used = lines.reduce(0) { $0 + $1.utf8.count + 1 }
         var found: [String] = []
@@ -82,10 +150,38 @@ public struct WorkReport: Codable, Sendable, Hashable {
         return lines.joined(separator: "\n")
     }
 
+    /// Plain text for a user who has no chat agent in front of the worker (headless `minie "request"`): the
+    /// conclusion first, then what changed, ran or failed, then the findings that fit `limit`.
+    public func forDisplay(limit: Int) -> String {
+        var lines: [String] = []
+        if let conclusion, !conclusion.isEmpty { lines.append(conclusion.singleLine) }
+        if !changes.isEmpty { lines.append("Changed:"); lines += changes.map { "- \($0.singleLine)" } }
+        if !commands.isEmpty { lines.append("Ran:"); lines += commands.map { "- \($0.singleLine)" } }
+        if !problems.isEmpty { lines.append("Problems:"); lines += problems.map { "- \($0.singleLine)" } }
+        var used = lines.reduce(0) { $0 + $1.utf8.count + 1 }
+        var found: [String] = []
+        for finding in findings {
+            let line = "- \(finding.text.singleLine)" + (finding.source.map { " (\($0))" } ?? "")
+            if used + line.utf8.count + 1 > limit { break }
+            found.append(line)
+            used += line.utf8.count + 1
+        }
+        if !found.isEmpty { lines.append(found.count < findings.count ? "Found (first \(found.count) of \(findings.count)):" : "Found:"); lines += found }
+        switch status {
+        case .done, .notApplicable: break
+        case .partial: lines.append("Partly done.")
+        case .failed where lines.isEmpty: lines.append("Nothing was found.")
+        case .failed: break
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// Record lines within `limit` bytes; changes and problems are kept before findings are trimmed.
     public func rendered(limit: Int) -> String {
         var lines = ["S \(status.rawValue)"]
+        if let conclusion, !conclusion.isEmpty { lines.append("A \(conclusion.singleLine)") }
         lines += changes.map { "C \($0.singleLine)" }
+        lines += commands.map { "R \($0.singleLine)" }
         lines += problems.map { "P \($0.singleLine)" }
         var used = lines.reduce(0) { $0 + $1.utf8.count + 1 }
         var omitted = 0

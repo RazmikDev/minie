@@ -128,7 +128,8 @@ public struct TaskContext: Sendable {
             effects: effects,
             normalizedArguments: description,
             summary: "\(descriptor.name) \(description)",
-            allowedLifetimes: Self.allowedLifetimes(for: effects)
+            allowedLifetimes: Self.allowedLifetimes(for: effects),
+            preview: tool.preview(arguments)
         )
         try await dispatcher.authorize(permission, sessionID: sessionID)
         try await dispatcher.reserveToolCall(sessionID: sessionID, taskID: task.id)

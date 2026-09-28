@@ -204,7 +204,7 @@ final class EditingPrompter: PermissionPrompter, Sendable {
     @Test func respondKeepsRecentHistoryWithinBudget() async throws {
         let model = FakeModel(contextTokens: 400, respond: { _ in .text(["ok"]) })
         let history = (0 ..< 40).map { ChatTurn(role: $0 % 2 == 0 ? .user : .assistant, text: "turn \($0) " + String(repeating: "x", count: 60)) }
-        let result = await run(WorkflowKind.respond, input: try JSONValue.encode(RespondHandler.Input(history: history)), policy: SessionPolicy(), model: model, text: "latest?")
+        let result = await run(WorkflowKind.chat, input: try JSONValue.encode(ChatHandler.Input(history: history)), policy: SessionPolicy(), model: model, text: "latest?")
         #expect(result.status == .completed)
         let prompt = try #require(model.requests.first?.prompt)
         #expect(prompt.contains("turn 39"))

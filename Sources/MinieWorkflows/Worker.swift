@@ -77,13 +77,23 @@ public struct ExtractHandler: TaskHandler {
         let results = try await context.runChildren(specs)
         var merged: [Finding] = []
         var seen = Set<String>()
+        var warnings: [TaskWarning] = []
+        var failed: [TaskFailure] = []
         for index in used.indices {
-            guard case .structured(let value)? = results["part\(index)"]?.value, let extract = try? value.decode(Extract.self) else { continue }
+            guard case .structured(let value)? = results["part\(index)"]?.value, let extract = try? value.decode(Extract.self) else {
+                // A failed part is reported, never silently treated as "nothing relevant".
+                let failure = results["part\(index)"]?.failures.first ?? TaskFailure(.dependencyFailed, "part \(index + 1) did not finish")
+                failed.append(failure)
+                warnings.append(.missingInput("\(request.label) part \(index + 1)/\(used.count) could not be condensed: \(failure.message)"))
+                continue
+            }
             for fact in extract.facts where seen.insert(fact.text.lowercased()).inserted {
                 merged.append(fact)
             }
         }
-        var warnings: [TaskWarning] = []
+        if failed.count == used.count, let first = failed.first {
+            throw TaskFailure(.dependencyFailed, "No part of \(request.label) could be condensed: \(first.message)")
+        }
         if chunks.count > used.count {
             warnings.append(.truncated("\(request.label): only the first \(used.count) of \(chunks.count) parts were condensed."))
         }

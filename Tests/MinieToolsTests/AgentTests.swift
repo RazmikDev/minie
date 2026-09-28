@@ -85,12 +85,61 @@ import Testing
 
 @Suite struct FileRoutingTests {
     @Test func fileWordsPathsAndFileNamesRoute() {
-        #expect(Agent.isFileRequest("what's in my Downloads folder?", history: []))
-        #expect(Agent.isFileRequest("summarize ./notes/todo", history: []))
-        #expect(Agent.isFileRequest("what does Package.swift declare?", history: []))
-        #expect(Agent.isFileRequest("which class handles retries?", history: []))
-        #expect(!Agent.isFileRequest("write a haiku about autumn", history: []))
-        #expect(!Agent.isFileRequest("what time is it?", history: []))
+        #expect(Thinker.isFileRequest("what's in my Downloads folder?"))
+        #expect(Thinker.isFileRequest("summarize ./notes/todo"))
+        #expect(Thinker.isFileRequest("what does Package.swift declare?"))
+        #expect(Thinker.isFileRequest("which class handles retries?"))
+        #expect(!Thinker.isFileRequest("write a haiku about autumn"))
+        #expect(!Thinker.isFileRequest("what time is it?"))
+        // Generic words only hint at files; the chat agent asks the model before paying for the loop.
+        #expect(Thinker.routingSignal("what's in my Downloads folder?") == .strong)
+        #expect(Thinker.routingSignal("which class handles retries?") == .weak)
+        #expect(Thinker.routingSignal("create a haiku about autumn") == .weak)
+        #expect(Thinker.routingSignal("what time is it?") == .none)
+    }
+
+    @Test func questionsDoNotCountAsChangeRequests() {
+        #expect(Thinker.asksForChange("Create the file a.txt"))
+        #expect(Thinker.asksForChange("In the file config.txt change slow to fast"))
+        #expect(Thinker.asksForChange("Can you rename a.txt to b.txt?"))
+        #expect(Thinker.asksForChange("please run the tests"))
+        #expect(!Thinker.asksForChange("What does the build do?"))
+        #expect(!Thinker.asksForChange("How do I run the tests?"))
+        #expect(!Thinker.asksForChange("Which file creates the database?"))
+        #expect(!Thinker.asksForChange("What is in Package.swift?"))
+    }
+
+    @Test func followUpsAreDetectedByReferringWords() {
+        #expect(Thinker.refersBack("What is its aging threshold?"))
+        #expect(Thinker.refersBack("and Handlers.swift?"))
+        #expect(Thinker.refersBack("the second one"))
+        #expect(Thinker.refersBack("thanks") && !Thinker.refersBack("thanks", strictly: true))
+        #expect(!Thinker.refersBack("What tables does SQLiteStore create in the database?"))
+    }
+
+    /// A follow-up without file words after a file question is offered to the routing decision, not answered
+    /// blindly from chat; an acknowledgement is not.
+    @Test func followUpsInheritAHintFromThePreviousQuestion() async throws {
+        let workspace = try Workspace()
+        try workspace.write("Pool.swift", "final class SlotPool {\n    static let agingThreshold = 4\n}\n")
+        let history = [ChatTurn(role: .user, text: "Which file defines the SlotPool?"), ChatTurn(role: .assistant, text: "Pool.swift")]
+        let thanks = StepModel([])
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: thanks.model))
+        let request = SessionRequest(text: "thanks, great", rootKind: WorkflowKind.chat, input: try JSONValue.encode(ChatHandler.Input(history: history)), interface: .test, workingDirectory: workspace.root)
+        _ = await dispatcher.run(request, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
+        #expect(thanks.model.requests.map(\.templateID) == ["respond"], "an acknowledgement costs one generation")
+    }
+
+    @Test func replyContextGivesWayToTheReport() {
+        let memory = (1 ... 6).map { "memory entry \($0) " + String(repeating: "x", count: 300) }
+        let history = (1 ... 6).map { ChatTurn(role: $0 % 2 == 1 ? .user : .assistant, text: String(repeating: "h", count: 300)) }
+        let (keptMemory, keptHistory) = ChatHandler.fitReplyContext(memory: memory, history: history, available: 500)
+        #expect(keptMemory.count == 2, "memory is trimmed to a floor of two entries first")
+        #expect(keptHistory.count < history.count)
+        let cost = keptMemory.reduce(0) { $0 + TokenEstimate.tokens($1) + 2 } + keptHistory.reduce(0) { $0 + TokenEstimate.tokens($1.text) + 4 }
+        #expect(cost <= 500)
+        let (all, whole) = ChatHandler.fitReplyContext(memory: memory, history: history, available: 100_000)
+        #expect(all.count == 6 && whole.count == 6)
     }
 
     @Test func searchTermsFindIdentifiersQuotesAndFileNames() {
@@ -127,15 +176,18 @@ final class StepModel: Sendable {
 
     let model: FakeModel
 
-    /// `brief` is what the chat agent's rewrite step returns for follow-ups.
-    init(_ rounds: [JSONValue], brief: String = "answer") {
+    /// `brief` is what the chat agent's rewrite step returns for follow-ups; `needsFiles` is the routing decision
+    /// for weakly worded messages; `content` is what the worker writes into a file created without content.
+    init(_ rounds: [JSONValue], brief: String = "answer", needsFiles: Bool = true, content: String = "generated content\n") {
         let queue = Queue(rounds)
         model = FakeModel { request in
             switch request.templateID {
             case "agent.step": .structured(queue.next())
             case "worker.extract": .structured(["relevant": true, "facts": [["fact": "condensed fact", "line": 1]]])
             case "worker.plan": .structured(["subtasks": []])
-            case "chat.brief": .text([brief])
+            case "worker.content": .text([content])
+            case "think.route": .structured(["needs_files": .bool(needsFiles)])
+            case "think.brief": .text([brief])
             default: .text(["answer"])
             }
         }
@@ -159,7 +211,7 @@ final class StepModel: Sendable {
 @Suite struct AgentLoopTests {
     func ask(_ text: String, in workspace: Workspace, model: StepModel, profile: ExecutionProfile = .standard, prompter: (any PermissionPrompter)? = nil) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model, prompter: prompter))
-        let request = SessionRequest(text: text, rootKind: WorkflowKind.respond, interface: .test, workingDirectory: workspace.root)
+        let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, interface: .test, workingDirectory: workspace.root)
         var policy = SessionPolicy(profile: profile, workspaceRoots: [workspace.root])
         policy.interactive = prompter != nil
         return await dispatcher.run(request, policy: policy)
@@ -180,8 +232,73 @@ final class StepModel: Sendable {
         #expect(prompt.contains("Launch is on Friday."))
         #expect(result.sources.contains { $0.identity == notes && $0.kind == .file })
         #expect(result.effects.isEmpty, "the file assistant is read-only")
-        // Orientation listing of the current folder is always provided.
-        #expect(prompt.contains("list_directory(.)"))
+        // The orientation listing grounds the worker's paths but is not an answer: it stays out of the report
+        // when real findings exist, so the reply does not recite the folder.
+        #expect(model.model.requests.first { $0.templateID == "agent.step" }?.prompt.contains("list_directory(.)") == true)
+        #expect(!prompt.contains("list_directory(.)"))
+    }
+
+    @Test func listingQuestionsKeepTheOrientationListing() async throws {
+        let workspace = try Workspace()
+        try workspace.write("only.txt", "x\n")
+        let model = StepModel([])
+        _ = await ask("What is in this folder?", in: workspace, model: model)
+        let prompt = try #require(answerPrompt(model))
+        #expect(prompt.contains("list_directory(.)") && prompt.contains("only.txt"))
+    }
+
+    @Test func theAnswerThoughtBecomesTheConclusion() async throws {
+        let workspace = try Workspace()
+        try workspace.write("notes.md", "Launch is on Friday.\n")
+        let model = StepModel([
+            StepModel.step("read_file", "notes.md"),
+            ["thought": "The notes file says the launch is on Friday.", "action": "answer", "calls": []],
+        ])
+        let result = await ask("When is the launch according to the notes file?", in: workspace, model: model)
+        #expect(result.status == .completed)
+        let prompt = try #require(answerPrompt(model))
+        #expect(prompt.contains("Conclusion: The notes file says the launch is on Friday."))
+        guard case .structured(let value)? = result.output else { Issue.record("no output"); return }
+        #expect(value["memory"]?.stringValue?.contains("Conclusion: The notes file says") == true)
+    }
+
+    @Test func truncatedReadsCanContinueFromALine() async throws {
+        let workspace = try Workspace()
+        try workspace.write("long.txt", (1 ... 12).map { "line number \($0)" }.joined(separator: "\n") + "\n")
+        let model = StepModel([StepModel.step("read_file", "long.txt", "from line 9")])
+        _ = await ask("Read the file long.txt", in: workspace, model: model)
+        let prompt = try #require(answerPrompt(model))
+        #expect(prompt.contains("9| line number 9"))
+        #expect(!prompt.contains(" 1| line number 1 "))
+    }
+
+    @Test func mediumOutputsReachTheReportWhole() async throws {
+        let workspace = try Workspace()
+        let body = (1 ... 30).map { "row \($0) " + String(repeating: "x", count: 20) }.joined(separator: "\n") + "\nLAST-ROW\n"
+        #expect(body.utf8.count > 600 && body.utf8.count < Agent.condenseThreshold)
+        try workspace.write("medium.txt", body)
+        let model = StepModel([StepModel.step("read_file", "medium.txt")])
+        _ = await ask("What is the last row of the file medium.txt?", in: workspace, model: model)
+        #expect(answerPrompt(model)?.contains("LAST-ROW") == true)
+    }
+
+    @Test func weakWordingAsksTheModelBeforeDelegating() async throws {
+        let workspace = try Workspace()
+        let model = StepModel([], needsFiles: false)
+        let result = await ask("what is a class in object oriented programming?", in: workspace, model: model)
+        #expect(result.status == .completed)
+        #expect(model.model.requests.map(\.templateID) == ["think.route", "respond"])
+        let delegated = StepModel([], needsFiles: true)
+        _ = await ask("which class handles retries?", in: workspace, model: delegated)
+        #expect(delegated.model.requests.map(\.templateID).contains("agent.step"))
+    }
+
+    @Test func silentStopsAreReportedAsWarnings() async throws {
+        let workspace = try Workspace()
+        try workspace.write("a.txt", "a\n")
+        let model = StepModel(Array(repeating: StepModel.step("file_info", "a.txt"), count: 3))
+        let result = await ask("how big is the file a.txt", in: workspace, model: model)
+        #expect(result.warnings.contains { $0.code == "agentStopped" && $0.message.contains("repeated") })
     }
 
     @Test func inventedPathsAreRepairedWithoutPrompting() async throws {
@@ -262,8 +379,8 @@ final class StepModel: Sendable {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
         let history = [ChatTurn(role: .user, text: "Which file defines the SlotPool?"), ChatTurn(role: .assistant, text: "Pool.swift")]
         let request = SessionRequest(
-            text: "What is its aging threshold?", rootKind: WorkflowKind.respond,
-            input: try JSONValue.encode(RespondHandler.Input(history: history)), interface: .test, workingDirectory: workspace.root
+            text: "What is its aging threshold?", rootKind: WorkflowKind.chat,
+            input: try JSONValue.encode(ChatHandler.Input(history: history)), interface: .test, workingDirectory: workspace.root
         )
         let result = await dispatcher.run(request, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
         #expect(result.status == .completed)

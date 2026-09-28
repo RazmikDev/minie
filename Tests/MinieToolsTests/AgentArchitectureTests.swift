@@ -25,16 +25,18 @@ final class ScriptedModel: Sendable {
 
     let model: FakeModel
 
-    init(contextTokens: Int = 8192, rounds: [JSONValue] = [], plans: [JSONValue] = [], brief: String = "brief") {
+    init(contextTokens: Int = 8192, rounds: [JSONValue] = [], plans: [JSONValue] = [], brief: String = "brief", extractionFails: Bool = false) {
         let script = Script(rounds: rounds, plans: plans)
         model = FakeModel(contextTokens: contextTokens) { request in
             switch request.templateID {
             case "agent.step": .structured(script.nextRound())
             case "worker.plan": .structured(script.nextPlan())
+            case "worker.extract" where extractionFails: .failure(TaskFailure(.invalidStructuredOutput, "The model returned output that does not match the schema."))
             case "worker.extract":
                 // Echo the first line that mentions NEEDLE, as an extractor would.
                 .structured(["relevant": true, "facts": [["fact": request.prompt.contains("NEEDLE") ? "NEEDLE value is 42" : "nothing special", "line": 7]]])
-            case "chat.brief": .text([brief])
+            case "think.route": .structured(["needs_files": true])
+            case "think.brief": .text([brief])
             default: .text(["reply"])
             }
         }
@@ -44,9 +46,9 @@ final class ScriptedModel: Sendable {
 }
 
 @Suite struct AgentArchitectureTests {
-    func run(_ text: String, in workspace: Workspace, model: ScriptedModel, input: RespondHandler.Input = .init(), profile: ExecutionProfile = .standard) async -> SessionResult {
+    func run(_ text: String, in workspace: Workspace, model: ScriptedModel, input: ChatHandler.Input = .init(), profile: ExecutionProfile = .standard) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
-        let request = SessionRequest(text: text, rootKind: WorkflowKind.respond, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
+        let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(request, policy: SessionPolicy(profile: profile, workspaceRoots: [workspace.root], interactive: false))
     }
 
@@ -87,7 +89,19 @@ final class ScriptedModel: Sendable {
         #expect(!secondDecision.contains("filler line 399"))
         #expect(result.usage.tasks >= 3, "chat turn, worker and at least one extraction subagent")
         guard case .structured(let value)? = result.output else { Issue.record("no output"); return }
-        #expect(value["memory"]?.stringValue?.contains("F NEEDLE value is 42") == true)
+        #expect(value["memory"]?.stringValue?.contains("- NEEDLE value is 42") == true, "memory uses the labeled form the reply prompt reads")
+    }
+
+    /// A failed extraction is neither silent nor a total loss: the reply learns what could not be read.
+    @Test func failedExtractionKeepsTheBeginningAndWarns() async throws {
+        let workspace = try Workspace()
+        try workspace.write("big.log", "FIRST-LINE marker\n" + Self.bigFile(lines: 400))
+        let model = ScriptedModel(rounds: [Self.read("big.log")], extractionFails: true)
+        let result = await run("what is the needle in the log file big.log?", in: workspace, model: model)
+        #expect(result.warnings.contains { $0.code == "extractionFailed" })
+        let reply = try #require(model.prompts("chat.reply").first?.prompt)
+        #expect(reply.contains("could not condense") && reply.contains("FIRST-LINE marker"))
+        #expect(!reply.contains("filler line 399"))
     }
 
     /// Text larger than one extractor's window is split across child extractors (subagents calling subagents).
@@ -147,7 +161,7 @@ final class ScriptedModel: Sendable {
         let workspace = try Workspace()
         let model = ScriptedModel()
         _ = await run("hello there", in: workspace, model: model, input: .init(history: [ChatTurn(role: .user, text: "x")], memory: ["Asked worker: find NEEDLE\nS done\nF NEEDLE value is 42 @big.log:L7"], forceAgent: true))
-        let brief = try #require(model.prompts("chat.brief").first?.prompt)
+        let brief = try #require(model.prompts("think.brief").first?.prompt)
         #expect(brief.contains("F NEEDLE value is 42"))
     }
 
@@ -172,6 +186,12 @@ final class ScriptedModel: Sendable {
         #expect(report.forReply(limit: 500) == "Status: done\nFound:\n- threshold = 4 (./SlotPool.swift:L8)\nNothing was changed.")
         let changed = WorkReport(status: .partial, changes: ["Created ./a.txt"], problems: ["Approval required"])
         #expect(changed.forReply(limit: 500) == "Status: partly done\nChanged on the Mac:\n- Created ./a.txt\nProblems:\n- Approval required")
+        let ran = WorkReport(status: .done, conclusion: "Swift 6.4 is installed.", commands: ["swift --version   (in /p, exit status 0)"])
+        #expect(ran.forReply(limit: 500) == "Status: done\nConclusion: Swift 6.4 is installed.\nRan:\n- swift --version   (in /p, exit status 0)\nNothing was changed.")
+        #expect(ran.rendered(limit: 500) == "S done\nA Swift 6.4 is installed.\nR swift --version   (in /p, exit status 0)")
+        // Reports encoded before these fields existed still decode.
+        let old = try? (["status": "done", "findings": [], "changes": [], "problems": []] as JSONValue).decode(WorkReport.self)
+        #expect(old?.status == .done && old?.commands.isEmpty == true)
     }
 
     @Test func sourcesAreRelativeToTheCurrentFolder() {

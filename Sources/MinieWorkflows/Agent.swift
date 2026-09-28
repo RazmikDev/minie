@@ -97,6 +97,9 @@ enum Agent {
         /// Changes and problems reported by a sub-worker.
         var changes: [String] = []
         var problems: [String] = []
+        /// Deterministic orientation the harness gathered (the current-folder listing): it grounds the model's
+        /// paths but is not an answer, so it stays out of the report unless nothing else was found.
+        var grounding = false
 
         var name: String { label ?? step.signature }
     }
@@ -116,24 +119,47 @@ enum Agent {
         var calls: [Step]
         /// Self-contained subtasks the model wants handed to fresh workers (action `split`).
         var subtasks: [String] = []
+        /// The model chose `answer`: the thought is its conclusion.
+        var isAnswer = false
     }
 
     static let maxRounds = 5
     static let maxParallelCalls = 3
 
-    static let decisionSchema = StructuredSchema.object(name: "AgentStep", description: "Reasoning and the next action.", properties: [
-        .init("thought", .string(), description: "One short sentence: what is known so far and what to do next."),
-        .init("action", .string(choices: ["call_tools", "split", "answer"]), description: "call_tools to gather more information, split to hand independent parts to fresh workers, answer when enough is known."),
-        .init("calls", .array(of: .object(name: "ToolCall", properties: [
-            .init("tool", .string(choices: Action.allCases.map(\.rawValue)), description: "Tool to run."),
+    /// File-changing tools: offered (and described) only when the user asked for a change. Commands stay
+    /// available in both modes because questions ("which Swift version is installed?") may need them.
+    static let changeActions: [Action] = [.createFile, .createFolder, .moveItem, .copyItem, .replaceText]
+
+    /// The decision schema. The read-only variant omits the change tools and their fields, which saves schema
+    /// tokens on every round and removes the "offered but forbidden" contradiction for the small model.
+    static func decisionSchema(mayChange: Bool) -> StructuredSchema {
+        mayChange ? fullDecisionSchema : readOnlyDecisionSchema
+    }
+
+    static let fullDecisionSchema = makeDecisionSchema(mayChange: true)
+    static let readOnlyDecisionSchema = makeDecisionSchema(mayChange: false)
+
+    static func makeDecisionSchema(mayChange: Bool) -> StructuredSchema {
+        let tools = Action.allCases.filter { mayChange || !changeActions.contains($0) }.map(\.rawValue)
+        var call: [StructuredSchema.Property] = [
+            .init("tool", .string(choices: tools), description: "Tool to run."),
             .init("path", .string(), description: "File or folder path (. is the current folder, ~ the home folder). Empty for tools without a path."),
-            .init("query", .string(), description: "Search text, date phrase, or 'staged' for git_diff. Empty if not needed."),
+            .init("query", .string(), description: "Search text, date phrase, 'staged' for git_diff, or 'from line N' to continue a truncated read_file. Empty if not needed."),
             .init("command", .array(of: .string(), maxItems: 12), description: "For run_command only: the program and its arguments as separate items, e.g. [\"swift\", \"--version\"]. Empty otherwise."),
-            .init("destination", .string(), description: "For move and copy only: the new path. Empty otherwise."),
-            .init("content", .string(), description: "For create_file: the full file text. For replace_text: the replacement text. Empty otherwise."),
-        ]), description: "Independent tool calls to run now, in parallel. Empty when answering.", maxItems: maxParallelCalls)),
-        .init("subtasks", .array(of: .string(), maxItems: maxSubtasks), description: "For split only: up to 3 self-contained subtasks. Empty otherwise."),
-    ])
+        ]
+        if mayChange {
+            call += [
+                .init("destination", .string(), description: "For move and copy only: the new path. Empty otherwise."),
+                .init("content", .string(), description: "For create_file: the full file text, or empty to write it in a separate step. For replace_text: the replacement text. Empty otherwise."),
+            ]
+        }
+        return .object(name: "AgentStep", description: "Reasoning and the next action.", properties: [
+            .init("thought", .string(), description: "One short sentence: what is known so far and what to do next. When answering, state the answer itself."),
+            .init("action", .string(choices: ["call_tools", "split", "answer"]), description: "call_tools to gather more information, split to hand independent parts to fresh workers, answer when enough is known."),
+            .init("calls", .array(of: .object(name: "ToolCall", properties: call), description: "Independent tool calls to run now, in parallel. Empty when answering.", maxItems: maxParallelCalls)),
+            .init("subtasks", .array(of: .string(), maxItems: maxSubtasks), description: "For split only: up to 3 self-contained subtasks. Empty otherwise."),
+        ])
+    }
 
     static let maxSubtasks = 3
     /// The harness plans subtasks once the scratchpad passes this share of its budget.
@@ -153,32 +179,13 @@ enum Agent {
         .init("query", .string(), description: "Text to search for, only for search actions. Empty otherwise."),
     ])
 
-    // MARK: Routing
+    // MARK: Report shaping
 
-    static let fileTerms: Set<String> = [
-        "file", "files", "folder", "folders", "directory", "directories", "dir", "path", "paths", "readme",
-        "downloads", "desktop", "documents", "project", "repo", "repository", "codebase", "source", "sources",
-        "subfolder", "subfolders", "contents", "filename", "filenames", "extension",
-        // Code-structure questions about the current project.
-        "class", "classes", "struct", "structs", "function", "functions", "method", "methods", "defined", "defines",
-        "implemented", "implementation", "declared", "declares", "module", "modules",
-        // Repository questions.
-        "git", "commit", "commits", "branch", "branches", "diff", "staged", "unstaged", "uncommitted",
-        // Command-line questions.
-        "command", "commands", "terminal", "shell", "cli", "installed",
-        // File changes.
-        "create", "rename", "move", "copy", "mkdir",
-    ]
+    /// Whether the goal asks about a folder's contents, so the orientation listing belongs in the report.
+    static let listingTerms: Set<String> = ["list", "listing", "folder", "folders", "directory", "directories", "contents", "inside", "contains", "items", "everything"]
 
-    /// Deterministic routing first (spec §12): only file- or repository-related requests pay for the agent loop.
-    static func isFileRequest(_ request: String, history: [ChatTurn]) -> Bool {
-        let recent = ([request] + history.suffix(2).filter { $0.role == .user }.map(\.text)).joined(separator: " ")
-        if recent.contains("~/") || recent.range(of: #"(^|\s)\.{0,2}/[\w.-]+"#, options: .regularExpression) != nil { return true }
-        if recent.range(of: #"\b[\w-]+\.(swift|md|txt|json|ya?ml|toml|py|js|ts|tsx|jsx|pdf|csv|log|plist|sh|zsh|c|h|m|mm|cpp|hpp|rs|go|java|kt|rb|php|html|css|xml|sql|ini|conf|env)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
-            return true
-        }
-        let words = recent.lowercased().split(whereSeparator: { !$0.isLetter })
-        return words.contains { fileTerms.contains(String($0)) }
+    static func asksForListing(_ goal: String) -> Bool {
+        goal.lowercased().split(whereSeparator: { !$0.isLetter }).contains { listingTerms.contains(String($0)) }
     }
 
     // MARK: Loop
@@ -225,6 +232,7 @@ enum Agent {
         // Deterministic first observation: the small model invents paths far less when it sees real names.
         let orientation = Step(action: .listDirectory, path: knownFolder(in: goal) ?? ".", query: "")
         record(orientation, await attempt(orientation, limit: min(1_500, observationBudget / 4)))
+        observations[observations.count - 1].grounding = true
         seen.insert(orientation.signature)
 
         // Deterministic pre-search for names the goal spells out ("Dispatcher", "Package.swift").
@@ -271,10 +279,12 @@ enum Agent {
                 }
             }
         }
-        await condense(&observations, goal: goal, context: context, extractCapacity: extractCapacity)
+        await condense(&observations, warnings: &warnings, goal: goal, context: context, extractCapacity: extractCapacity)
 
         // Reason–act rounds. One generation stays reserved for the chat agent's reply.
         var planned = false
+        var conclusion: String?
+        func stop(_ reason: String) { warnings.append(TaskWarning("agentStopped", "Stopped gathering information early: \(reason)")) }
         for _ in 0 ..< maxRounds {
             guard await context.remainingBudget().generations >= 2 else { break }
             let used = observations.reduce(0) { $0 + $1.text.utf8.count }
@@ -284,7 +294,7 @@ enum Agent {
             if !planned, Double(used) > Double(observationBudget) * pressureRatio, await canSplit(context, count: 1) {
                 planned = true
                 await context.progress("Working memory \(used * 100 / max(1, observationBudget))% full; planning subtasks")
-                let known = makeReport(observations).rendered(limit: 1_200).split(separator: "\n").map(String.init)
+                let known = makeReport(observations, conclusion: nil, keepGrounding: true).rendered(limit: 1_200).split(separator: "\n").map(String.init)
                 if let raw = try? await context.generateStructured(Prompts.plan(request, known: known), schema: planSchema) {
                     let subtasks = (raw["subtasks"]?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
                     if !subtasks.isEmpty {
@@ -302,28 +312,39 @@ enum Agent {
 
             compact(&observations, budget: observationBudget)
             let remaining = observationBudget - observations.reduce(0) { $0 + $1.text.utf8.count }
-            guard remaining > 400 else { break }
+            guard remaining > 400 else { stop("working memory is full."); break }
 
             let splittable = await canSplit(context, count: 1)
             let raw: JSONValue
             do {
                 raw = try await context.generateStructured(
                     Prompts.agentStep(request, workingDirectory: workingDirectory, scratchpad: scratchpad(observations), canSplit: splittable, constants: context.constants),
-                    schema: decisionSchema
+                    schema: decisionSchema(mayChange: request.mayChange)
                 )
             } catch let failure as TaskFailure where failure.code == .invalidStructuredOutput || failure.code == .budgetExceeded {
-                warnings.append(TaskWarning("agentStopped", "Stopped gathering information early: \(failure.message)"))
+                stop(failure.message)
                 break
             }
-            guard let decision = parseDecision(raw) else { break }
+            guard let decision = parseDecision(raw) else { stop("the model's next step could not be understood."); break }
+            if decision.isAnswer {
+                // The model's conclusion is the one place the evidence is weighed together; keep it for the reply.
+                if !decision.thought.isEmpty {
+                    await context.progress(decision.thought)
+                    conclusion = decision.thought
+                }
+                break
+            }
             if !decision.subtasks.isEmpty {
-                guard splittable, await canSplit(context, count: decision.subtasks.count) else { break }
+                guard splittable, await canSplit(context, count: decision.subtasks.count) else { stop("the budget does not allow more subtasks."); break }
                 if !decision.thought.isEmpty { await context.progress(decision.thought) }
                 observations += await runSubtasks(decision.subtasks, parent: request, context: context)
                 continue
             }
-            let calls = Array(decision.calls.filter { seen.insert($0.signature).inserted }.prefix(maxParallelCalls))
-            guard !calls.isEmpty else { break }
+            var calls = Array(decision.calls.filter { seen.insert($0.signature).inserted }.prefix(maxParallelCalls))
+            guard !calls.isEmpty else {
+                stop(decision.calls.isEmpty ? "the model proposed no tool call." : "the model repeated a call that was already made.")
+                break
+            }
 
             if !decision.thought.isEmpty { await context.progress(decision.thought) }
             let share = await rawLimit(max(400, remaining / calls.count))
@@ -331,9 +352,17 @@ enum Agent {
             if calls.contains(where: { $0.action.isMutating }) {
                 // Changes run one at a time in the order given ("create folder, then write into it").
                 var ordered: [Result<(String, [SourceReference]), TaskFailure>] = []
-                for call in calls {
-                    await context.progress(progressMessage(call))
-                    ordered.append(await attempt(call, limit: share))
+                for index in calls.indices {
+                    if calls[index].action == .createFile, calls[index].content.isEmpty {
+                        // File text is written in its own generation: it gets a full output budget instead of
+                        // squeezing into the decision, and the user approves exactly the text that was written.
+                        switch await writeContent(for: calls[index], request: request, observations: observations, context: context) {
+                        case .success(let content): calls[index].content = content
+                        case .failure(let failure): ordered.append(.failure(failure)); continue
+                        }
+                    }
+                    await context.progress(progressMessage(calls[index]))
+                    ordered.append(await attempt(calls[index], limit: share))
                 }
                 outcomes = ordered
             } else {
@@ -352,11 +381,31 @@ enum Agent {
             for (index, (call, outcome)) in zip(calls, outcomes).enumerated() {
                 record(call, outcome, thought: index == 0 ? decision.thought : nil)
             }
-            await condense(&observations, goal: goal, context: context, extractCapacity: extractCapacity)
+            await condense(&observations, warnings: &warnings, goal: goal, context: context, extractCapacity: extractCapacity)
         }
 
-        let report = makeReport(observations)
+        let report = makeReport(observations, conclusion: conclusion, keepGrounding: asksForListing(goal))
         return WorkOutcome(report: report, sources: dedupe(sources), warnings: warnings)
+    }
+
+    /// Generates the text of a file the model decided to create without supplying its content.
+    static func writeContent(for step: Step, request: WorkRequest, observations: [Observation], context: TaskContext) async -> Result<String, TaskFailure> {
+        // One generation for the text and one for the chat agent's reply must remain.
+        guard await context.remainingBudget().generations >= 2 else {
+            return .failure(TaskFailure(.budgetExceeded, "Not enough budget left to write the content of \(step.path)."))
+        }
+        await context.progress("Writing the content of \(step.path)")
+        do {
+            let known = makeReport(observations, conclusion: nil, keepGrounding: true).rendered(limit: 1_500).split(separator: "\n").map(String.init)
+            let text = try await context.generateText(Prompts.fileContent(request, path: step.path, known: known))
+            let content = Prompts.stripCodeFence(text)
+            guard !content.isEmpty else { return .failure(TaskFailure(.invalidStructuredOutput, "The model wrote no content for \(step.path).")) }
+            return .success(content)
+        } catch let failure as TaskFailure {
+            return .failure(failure)
+        } catch {
+            return .failure(TaskFailure(.toolExecutionFailed, "Writing the content of \(step.path) was cancelled or failed."))
+        }
     }
 
     // MARK: Subagents
@@ -414,7 +463,7 @@ enum Agent {
 
     /// Hands each large, not yet condensed output to its own extraction subagent (child tasks, run concurrently,
     /// each with a fresh context) and replaces it in the scratchpad with the facts that came back.
-    static func condense(_ observations: inout [Observation], goal: String, context: TaskContext, extractCapacity: Int) async {
+    static func condense(_ observations: inout [Observation], warnings: inout [TaskWarning], goal: String, context: TaskContext, extractCapacity: Int) async {
         let pending = observations.indices.filter { observations[$0].facts == nil && observations[$0].label == nil && !observations[$0].failed && observations[$0].text.utf8.count > condenseThreshold }
         guard !pending.isEmpty else { return }
         var affordable: [Int] = []
@@ -436,26 +485,39 @@ enum Agent {
         await context.progress(affordable.count == 1
             ? "Subagent condensing \(observations[affordable[0]].name) (\(observations[affordable[0]].text.utf8.count / 1024 + 1) KB)"
             : "\(affordable.count) subagents condensing large results in parallel")
-        guard let results = try? await context.runChildren(specs) else { return }
+        let results = (try? await context.runChildren(specs)) ?? [:]
         for index in affordable {
-            guard let result = results["extract\(index)"], result.status == .completed,
-                  case .structured(let value)? = result.value, let extract = try? value.decode(Extract.self) else { continue }
             let original = observations[index].text.utf8.count
+            let name = observations[index].name
+            guard let result = results["extract\(index)"], result.status == .completed,
+                  case .structured(let value)? = result.value, let extract = try? value.decode(Extract.self) else {
+                // A failed extraction is not silent: the beginning of the text stays as a raw finding and the
+                // reply can say what could not be read.
+                let reason = results["extract\(index)"]?.failures.first?.message ?? "the extraction subagent did not finish"
+                warnings.append(TaskWarning("extractionFailed", "\(name) could not be condensed (\(reason)); only its beginning was kept."))
+                observations[index].facts = []
+                observations[index].text = "[a subagent could not condense \(original) bytes; beginning kept]\n" + clip(observations[index].text, 600)
+                continue
+            }
             observations[index].facts = extract.facts
+            // A small extractor produces false "nothing relevant" verdicts; a short raw head lets the worker and
+            // the reply judge for themselves instead of losing the file entirely.
             observations[index].text = extract.facts.isEmpty
-                ? "[subagent: nothing relevant in \(original) bytes]"
+                ? "[subagent: nothing relevant to the goal in \(original) bytes; beginning kept]\n" + clip(observations[index].text, 300)
                 : "[condensed by a subagent from \(original) bytes]\n" + extract.facts.map(\.rendered).joined(separator: "\n")
         }
     }
 
     /// Builds the worker's report deterministically from the scratchpad: condensed facts as they are, small raw
     /// outputs as one clipped finding, changes and problems as their own records.
-    static func makeReport(_ observations: [Observation]) -> WorkReport {
+    static func makeReport(_ observations: [Observation], conclusion: String?, keepGrounding: Bool) -> WorkReport {
         // Distilled facts (subagents, sub-workers) rank before raw clipped outputs, so a bounded rendering or
         // the chat agent's memory keeps what was actually found rather than the orientation listing.
         var distilled: [Finding] = []
         var findings: [Finding] = []
+        var grounding: [Finding] = []
         var changes: [String] = []
+        var commands: [String] = []
         var problems: [String] = []
         for observation in observations {
             changes += observation.changes
@@ -473,22 +535,29 @@ enum Agent {
                 continue
             }
             if observation.step.action == .runCommand {
-                changes.append("ran `\(observation.step.command.joined(separator: " "))`")
+                // "$ program args   (in folder, exit status N)": the command and how it ended, not a file change.
+                let header = observation.text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? observation.step.command.joined(separator: " ")
+                commands.append(header.hasPrefix("$ ") ? String(header.dropFirst(2)) : header)
             }
-            if let facts = observation.facts {
+            if let facts = observation.facts, !facts.isEmpty {
                 // Facts from reading content outrank facts condensed from search hits and listings.
                 switch observation.step.action {
                 case .readFile, .runCommand, .gitDiff, .gitLog: distilled = facts + distilled
                 default: distilled += facts
                 }
             } else {
-                findings.append(Finding("\(observation.name) → \(clip(observation.text, 600))", source: observation.source))
+                // Raw outputs below the condense threshold are kept whole: clipping shorter than that threshold
+                // silently dropped the end of medium-sized files.
+                let finding = Finding("\(observation.name) → \(clip(observation.text, condenseThreshold))", source: observation.source)
+                if observation.grounding { grounding.append(finding) } else { findings.append(finding) }
             }
         }
         findings = distilled + findings
+        if keepGrounding || (findings.isEmpty && changes.isEmpty && commands.isEmpty) { findings += grounding }
         let blocked = observations.contains { $0.blocked }
-        let status: WorkReport.Status = blocked ? .partial : (findings.isEmpty && changes.isEmpty && !problems.isEmpty ? .failed : .done)
-        return WorkReport(status: status, findings: findings, changes: changes, problems: problems)
+        let empty = findings.isEmpty && changes.isEmpty && commands.isEmpty && (conclusion ?? "").isEmpty
+        let status: WorkReport.Status = blocked ? .partial : (empty ? .failed : .done)
+        return WorkReport(status: status, conclusion: conclusion, findings: findings, changes: changes, commands: commands, problems: problems)
     }
 
     /// Source a fact defaults to: the file or folder the call touched (relative to the current folder, to save
@@ -513,8 +582,18 @@ enum Agent {
         let first = file.lines?.lowerBound ?? 1
         let numbered = file.text.split(separator: "\n", omittingEmptySubsequences: false).enumerated().map { "\(first + $0.offset)| \($0.element)" }
         text += ":\n" + numbered.joined(separator: "\n")
-        if file.truncated { text += "\n[truncated]" }
+        if file.truncated {
+            // Bounded continuation (spec §13.1): the model can ask for the rest instead of hitting a dead end.
+            let next = file.lines.map { $0.upperBound + 1 }
+            text += next.map { "\n[truncated; to continue call read_file again with query \"from line \($0)\"]" } ?? "\n[truncated]"
+        }
         return text
+    }
+
+    /// A line number in a `read_file` query ("from line 120", "120").
+    static func startLine(in query: String) -> Int? {
+        guard let match = query.range(of: #"\d+"#, options: .regularExpression), let line = Int(query[match]), line > 1 else { return nil }
+        return line
     }
 
     /// Pre-search collects many matches, ranks definitions first, then clips, so the relevant place survives.
@@ -552,7 +631,7 @@ enum Agent {
 
     static func parseDecision(_ value: JSONValue) -> Decision? {
         let thought = value["thought"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard value["action"]?.stringValue != "answer" else { return Decision(thought: thought, calls: []) }
+        guard value["action"]?.stringValue != "answer" else { return Decision(thought: thought, calls: [], isAnswer: true) }
         if value["action"]?.stringValue == "split" {
             let subtasks = (value["subtasks"]?.arrayValue ?? []).compactMap { $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             return Decision(thought: thought, calls: [], subtasks: Array(subtasks.prefix(maxSubtasks)))
@@ -598,7 +677,7 @@ enum Agent {
     static func progressMessage(_ step: Step) -> String {
         switch step.action {
         case .listDirectory: "Listing \(step.path)"
-        case .readFile: "Reading \(step.path)"
+        case .readFile: startLine(in: step.query).map { "Reading \(step.path) from line \($0)" } ?? "Reading \(step.path)"
         case .searchNames: "Searching for files named \(step.query.debugDescription) in \(step.path)"
         case .searchContents: "Searching for \(step.query.debugDescription) in \(step.path)"
         case .fileInfo: "Inspecting \(step.path)"
@@ -671,7 +750,7 @@ enum Agent {
             text += outcome.value.entries.map { $0.kind == "directory" ? $0.name + "/" : $0.name }.joined(separator: "\n")
             return (clip(text, limit), outcome.sources)
         case .readFile:
-            let outcome = try await context.invoke(ReadFileTool(), .init(path: path, maxBytes: limit))
+            let outcome = try await context.invoke(ReadFileTool(), .init(path: path, startLine: startLine(in: query) ?? 1, maxBytes: limit))
             return (clip(renderRead(outcome.value), limit), outcome.sources)
         case .searchNames, .searchContents:
             guard !step.query.isEmpty else { throw TaskFailure(.invalidInput, "A search needs search text.") }

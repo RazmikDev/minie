@@ -102,11 +102,17 @@ public protocol MinieTool: Sendable {
     /// Normalized argument summary used in permission prompts and narrow grants.
     func describe(_ arguments: Arguments) -> String
 
+    /// Longer text shown with the permission prompt when the summary cannot carry it (the content of a new file).
+    /// Not part of grant matching.
+    func preview(_ arguments: Arguments) -> String?
+
     func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output>
 }
 
 extension MinieTool {
     public func availability() async -> CapabilityState { .available }
+
+    public func preview(_ arguments: Arguments) -> String? { nil }
 
     public func describe(_ arguments: Arguments) -> String {
         let encoder = JSONEncoder()

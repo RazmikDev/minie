@@ -68,7 +68,7 @@ import Testing
         let script = StepModel([])
         let constants = RuntimeConstantsTests.constants(workingDirectory: workspace.root)
         _ = await dispatcher(script.model, constants: constants).run(
-            SessionRequest(text: "What files are in this folder?", rootKind: WorkflowKind.respond, interface: .chat),
+            SessionRequest(text: "What files are in this folder?", rootKind: WorkflowKind.chat, interface: .chat),
             policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false)
         )
         let step = try #require(script.model.requests.first { $0.templateID == "agent.step" }?.prompt)
@@ -89,8 +89,8 @@ import Testing
             )
         }
         #expect(script.model.requests.map(\.templateID) == ["respond", "respond"])
-        #expect(RespondHandler.asksAboutSession("what is your working directory?"))
-        #expect(!RespondHandler.asksAboutSession("which folder contains the tests?"))
+        #expect(Thinker.asksAboutSession("what is your working directory?"))
+        #expect(!Thinker.asksAboutSession("which folder contains the tests?"))
     }
 
     @Test func summarizeKnowsTheSession() async throws {

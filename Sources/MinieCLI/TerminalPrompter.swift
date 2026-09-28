@@ -16,6 +16,12 @@ struct TerminalPrompter: PermissionPrompter {
         let effects = request.effects.effects.names.joined(separator: ", ")
         var text = "\n" + Style.bold("Minie wants to run \(request.toolName)") + "\n"
         text += "  \(request.normalizedArguments)\n"
+        if let preview = request.preview, !preview.isEmpty {
+            // The user approves the exact text that will be written, not a one-line excerpt of it.
+            text += Style.dim("  ┌ content") + "\n"
+            text += preview.split(separator: "\n", omittingEmptySubsequences: false).map { "  │ \($0)" }.joined(separator: "\n") + "\n"
+            text += Style.dim("  └") + "\n"
+        }
         text += Style.dim("  effects: \(effects)") + "\n"
         if request.effects.isUnknown {
             text += Style.yellow("  This runs a script or another command; what it does cannot be checked in advance.") + "\n"
