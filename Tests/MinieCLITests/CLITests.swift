@@ -1,0 +1,80 @@
+import Darwin
+import MinieCore
+import Testing
+@testable import MinieCLI
+
+@Suite struct ArgumentParserTests {
+    func parse(_ arguments: String...) throws -> (GlobalOptions, Command) {
+        try ArgumentParser.parse(arguments)
+    }
+
+    @Test func bareWordsAreOneNaturalLanguageRequest() throws {
+        guard case .request(let text) = try parse("explain", "this", "error").1 else { Issue.record("expected request"); return }
+        #expect(text == "explain this error")
+        guard case .request(let run) = try parse("run", "find", "references").1 else { Issue.record("expected request"); return }
+        #expect(run == "find references")
+    }
+
+    @Test func globalOptionsParseAnywhere() throws {
+        let (options, command) = try parse("--offline", "summarize", "README.md", "--format", "jsonl", "--read-only", "--profile", "instant", "--non-interactive")
+        #expect(options.offline && options.readOnly && options.nonInteractive)
+        #expect(options.format == .jsonl)
+        #expect(options.profile == .instant)
+        guard case .summarize(let path, nil) = command else { Issue.record("expected summarize"); return }
+        #expect(path == "README.md")
+    }
+
+    @Test func execRequiresDoubleDashAndKeepsDashedArguments() throws {
+        guard case .exec(let program, let arguments) = try parse("exec", "--", "ls", "-la", "--color") .1 else { Issue.record("expected exec"); return }
+        #expect(program == "ls")
+        #expect(arguments == ["-la", "--color"])
+        #expect(throws: UsageError.self) { try parse("exec", "ls") }
+    }
+
+    @Test func textReplaceNeedsFindAndWith() throws {
+        guard case .textReplace(let path, let find, let replacement) = try parse("text", "replace", "a.txt", "--find", "x", "--with", "y").1 else {
+            Issue.record("expected replace"); return
+        }
+        #expect((path, find, replacement) == ("a.txt", "x", "y"))
+        #expect(throws: UsageError.self) { try parse("text", "replace", "a.txt", "--find", "x") }
+    }
+
+    @Test func invalidOptionsAreUsageErrors() {
+        #expect(throws: UsageError.self) { try parse("--format", "xml", "hi") }
+        #expect(throws: UsageError.self) { try parse("--bogus") }
+        #expect(throws: UsageError.self) { try parse("--profile") }
+    }
+
+    @Test func noArgumentsShowsHelp() throws {
+        guard case .help = try parse().1 else { Issue.record("expected help"); return }
+    }
+}
+
+@Suite struct ExitCodeTests {
+    func result(_ status: CompletionStatus, _ code: FailureCode? = nil, value: ResultValue? = nil) -> SessionResult {
+        SessionResult(
+            sessionID: SessionID(),
+            conversationID: nil,
+            root: TaskResult(status: status, value: value, failures: code.map { [TaskFailure($0, "x")] } ?? []),
+            usage: BudgetUsage(),
+            taskCount: 1
+        )
+    }
+
+    @Test func mapsStatusesAndFailuresPerSpec() {
+        #expect(ExitCode.of(result(.completed), signal: nil) == 0)
+        #expect(ExitCode.of(result(.failed, .invalidInput), signal: nil) == 2)
+        #expect(ExitCode.of(result(.failed, .permissionRequired), signal: nil) == 3)
+        #expect(ExitCode.of(result(.failed, .permissionDenied), signal: nil) == 3)
+        #expect(ExitCode.of(result(.failed, .modelUnavailable), signal: nil) == 4)
+        #expect(ExitCode.of(result(.failed, .toolExecutionFailed), signal: nil) == 5)
+        #expect(ExitCode.of(result(.failed, .budgetExceeded), signal: nil) == 7)
+        #expect(ExitCode.of(result(.cancelled), signal: SIGINT) == 130)
+        #expect(ExitCode.of(result(.cancelled), signal: SIGTERM) == 143)
+    }
+
+    /// A useful partial result is 6 even when its unmet requirement has another code.
+    @Test func partialWinsOverFailureCode() {
+        #expect(ExitCode.of(result(.partial, .permissionDenied, value: .text("x")), signal: nil) == 6)
+    }
+}

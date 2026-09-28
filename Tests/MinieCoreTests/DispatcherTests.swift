@@ -1,0 +1,220 @@
+import Foundation
+import MinieTesting
+import Testing
+@testable import MinieCore
+
+func makeRequest(_ kind: TaskKind, _ text: String = "request") -> SessionRequest {
+    SessionRequest(text: text, rootKind: kind, interface: .test)
+}
+
+@Suite struct DispatcherBasicsTests {
+    @Test func deterministicTaskCompletesWithOrderedEventsAndOneFinalResult() async throws {
+        let handler = ClosureHandler("echo") { context in
+            await context.progress("working")
+            return .completed(.text("hello"))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [handler]))
+        let recorder = EventRecorder()
+        let result = await dispatcher.run(makeRequest("echo"), policy: SessionPolicy(), sink: recorder)
+
+        #expect(result.status == .completed)
+        #expect(result.output == .text("hello"))
+        #expect(result.usage.tasks == 1)
+        let events = await recorder.events
+        #expect(events.first?.type == "sessionStarted")
+        #expect(events.last?.type == "sessionFinished")
+        #expect(events.filter { $0.type == "sessionFinished" }.count == 1)
+        #expect(events.map(\.sequence) == Array(1 ... UInt64(events.count)))
+        #expect(events.allSatisfy { $0.sessionID == result.sessionID && $0.schemaVersion == 1 })
+    }
+
+    @Test func unknownKindFailsWithUnsupportedCapability() async {
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: []))
+        let result = await dispatcher.run(makeRequest("missing"), policy: SessionPolicy())
+        #expect(result.status == .failed)
+        #expect(result.failures.first?.code == .unsupportedCapability)
+    }
+
+    @Test func modelUnavailableFailsModelTasksOnly() async {
+        let model = FakeModel(availability: .unavailable(reason: "appleIntelligenceNotEnabled"), respond: { _ in .text(["x"]) })
+        let modelTask = ClosureHandler("chat") { context in
+            .completed(.text(try await context.generateText(ModelRequest(templateID: "t", instructions: "", prompt: "hi"))))
+        }
+        let deterministic = ClosureHandler("list") { _ in .completed(.text("a b c")) }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [modelTask, deterministic], model: model))
+
+        let failed = await dispatcher.run(makeRequest("chat"), policy: SessionPolicy())
+        #expect(failed.failures.first?.code == .modelUnavailable)
+        let ok = await dispatcher.run(makeRequest("list"), policy: SessionPolicy())
+        #expect(ok.status == .completed)
+    }
+
+    @Test func streamsProvisionalDeltasAndCountsGenerations() async throws {
+        let model = FakeModel { _ in .text(["Hel", "lo", "!"]) }
+        let handler = ClosureHandler("chat") { context in
+            .completed(.text(try await context.generateText(ModelRequest(templateID: "t", instructions: "", prompt: "hi"), streamToUser: true)))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [handler], model: model))
+        let recorder = EventRecorder()
+        let result = await dispatcher.run(makeRequest("chat"), policy: SessionPolicy(), sink: recorder)
+        #expect(result.output == .text("Hello!"))
+        #expect(result.usage.generations == 1)
+        let deltas = await recorder.events.compactMap { event -> String? in
+            if case .outputDelta(let text, let provisional) = event.payload, provisional { return text }
+            return nil
+        }
+        #expect(deltas.joined() == "Hello!")
+    }
+}
+
+@Suite struct DispatcherBudgetTests {
+    @Test func generationBudgetIsSessionWideAcrossChildren() async throws {
+        let model = FakeModel(reply: "ok")
+        let child = ClosureHandler("child") { context in
+            _ = try await context.generateText(ModelRequest(templateID: "t", instructions: "", prompt: "x"))
+            return .completed(.text("done"))
+        }
+        let root = ClosureHandler("root") { context in
+            let results = try await context.runChildren((0 ..< 4).map { TaskSpec(key: "c\($0)", kind: "child", title: "c\($0)") })
+            let completed = results.values.filter { $0.status == .completed }.count
+            let exhausted = results.values.filter { $0.failures.contains { $0.code == .budgetExceeded } }.count
+            return .completed(.structured(["completed": .number(Double(completed)), "exhausted": .number(Double(exhausted))]))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, child], model: model))
+        // Instant allows 2 generations for the whole session.
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(profile: .instant))
+        guard case .structured(let value) = result.output else { Issue.record("no output"); return }
+        #expect(value["completed"]?.intValue == 2)
+        #expect(value["exhausted"]?.intValue == 2)
+        #expect(result.usage.generations == 2)
+    }
+
+    @Test func taskAdmissionIsAllOrNothing() async throws {
+        let child = ClosureHandler("child") { _ in .completed(.text("x")) }
+        let root = ClosureHandler("root") { context in
+            do {
+                _ = try await context.runChildren((0 ..< 8).map { TaskSpec(key: "c\($0)", kind: "child", title: "c") })
+                return .completed(.text("admitted"))
+            } catch let failure as TaskFailure {
+                return .failed(failure)
+            }
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, child]))
+        // Instant: 8 tasks including root → 8 children cannot fit.
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(profile: .instant))
+        #expect(result.failures.first?.code == .budgetExceeded)
+        #expect(result.usage.tasks == 1)
+    }
+
+    @Test func transientFailuresRetryAtMostTwiceAndCount() async throws {
+        let attempts = Counter()
+        let flaky = ClosureHandler("flaky") { _ in
+            attempts.increment()
+            throw TaskFailure(.networkUnavailable, "offline", recovery: .transient)
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [flaky]))
+        let result = await dispatcher.run(makeRequest("flaky"), policy: SessionPolicy())
+        #expect(attempts.current == 3)
+        #expect(result.usage.retries == 2)
+        #expect(result.status == .failed)
+    }
+
+    @Test func tasksRequiringReconciliationAreNotRetried() async throws {
+        let attempts = Counter()
+        let mutation = ClosureHandler("mutate", retrySafety: .requiresReconciliation) { _ in
+            attempts.increment()
+            throw TaskFailure(.timeout, "slow", recovery: .transient)
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [mutation]))
+        _ = await dispatcher.run(makeRequest("mutate"), policy: SessionPolicy())
+        #expect(attempts.current == 1)
+    }
+}
+
+@Suite struct DispatcherDependencyTests {
+    /// A03: multiple-file extraction as a validated DAG within counters; a failing child does not deadlock the parent.
+    @Test func dagRespectsDependenciesAndFailuresDoNotDeadlock() async throws {
+        let order = OrderLog()
+        let extract = ClosureHandler("extract") { context in
+            let name = context.task.input.stringValue ?? "?"
+            await order.append(name)
+            if name == "bad" { throw TaskFailure(.toolExecutionFailed, "unreadable") }
+            return .completed(.text("facts:\(name)"))
+        }
+        let synthesize = ClosureHandler("synthesize") { context in
+            await order.append("synthesize")
+            let facts = context.dependencyResults.values.compactMap { $0.value?.text }.sorted()
+            return .completed(.text(facts.joined(separator: ",")))
+        }
+        let strict = ClosureHandler("strict") { _ in .completed(.text("never")) }
+        let root = ClosureHandler("root") { context in
+            let results = try await context.runChildren([
+                TaskSpec(key: "a", kind: "extract", title: "a", input: "a"),
+                TaskSpec(key: "b", kind: "extract", title: "b", input: "b"),
+                TaskSpec(key: "bad", kind: "extract", title: "bad", input: "bad"),
+                TaskSpec(key: "syn", kind: "synthesize", title: "syn", dependsOn: ["a", "b", "bad"], optionalDependencies: ["bad"]),
+                TaskSpec(key: "strict", kind: "strict", title: "strict", dependsOn: ["bad"]),
+            ])
+            return TaskResult(
+                status: .partial,
+                value: results["syn"]?.value,
+                warnings: results["syn"]?.warnings ?? [],
+                failures: results["strict"]?.failures ?? []
+            )
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, extract, synthesize, strict]))
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
+
+        #expect(result.output == .text("facts:a,facts:b"))
+        #expect(result.warnings.contains { $0.code == "missingInput" })
+        #expect(result.failures.first?.code == .dependencyFailed)
+        let log = await order.entries
+        #expect(log.last == "synthesize")
+        #expect(!log.contains("never"))
+        let tasks = await dispatcher.tasks(of: result.sessionID)
+        #expect(tasks.count == 6)
+        #expect(tasks.allSatisfy { $0.state.isTerminal })
+    }
+
+    @Test func acceptsPartialOnlyWhenDeclared() async throws {
+        let producer = ClosureHandler("producer") { _ in TaskResult(status: .partial, value: .text("half")) }
+        let consumer = ClosureHandler("consumer") { context in .completed(context.dependencyResults["p"]?.value) }
+        let root = ClosureHandler("root") { context in
+            let results = try await context.runChildren([
+                TaskSpec(key: "p", kind: "producer", title: "p"),
+                TaskSpec(key: "yes", kind: "consumer", title: "yes", dependsOn: ["p"], acceptsPartialFrom: ["p"]),
+                TaskSpec(key: "no", kind: "consumer", title: "no", dependsOn: ["p"]),
+            ])
+            return .completed(.structured([
+                "yes": .string(results["yes"]!.status.rawValue),
+                "no": .string(results["no"]!.status.rawValue),
+            ]))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, producer, consumer]))
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
+        guard case .structured(let value) = result.output else { Issue.record("no output"); return }
+        #expect(value["yes"] == "completed")
+        #expect(value["no"] == "failed")
+    }
+
+    @Test func invalidPlanIsRejectedBeforeAnythingRuns() async throws {
+        let ran = Counter()
+        let child = ClosureHandler("child") { _ in ran.increment(); return .completed(nil) }
+        let root = ClosureHandler("root") { context in
+            _ = try await context.runChildren([
+                TaskSpec(key: "a", kind: "child", title: "a", dependsOn: ["b"]),
+                TaskSpec(key: "b", kind: "child", title: "b", dependsOn: ["a"]),
+            ])
+            return .completed(nil)
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, child]))
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
+        #expect(result.failures.first?.code == .invalidInput)
+        #expect(ran.current == 0)
+    }
+}
+
+actor OrderLog {
+    var entries: [String] = []
+    func append(_ entry: String) { entries.append(entry) }
+}
