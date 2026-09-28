@@ -43,6 +43,9 @@ enum Style {
     static func bold(_ text: String) -> String { enabled ? "\u{1B}[1m\(text)\u{1B}[0m" : text }
     static func yellow(_ text: String) -> String { enabled ? "\u{1B}[33m\(text)\u{1B}[0m" : text }
     static func red(_ text: String) -> String { enabled ? "\u{1B}[31m\(text)\u{1B}[0m" : text }
+    static func cyan(_ text: String) -> String { enabled ? "\u{1B}[36m\(text)\u{1B}[0m" : text }
+    static func magenta(_ text: String) -> String { enabled ? "\u{1B}[35m\(text)\u{1B}[0m" : text }
+    static func italic(_ text: String) -> String { enabled ? "\u{1B}[3m\(text)\u{1B}[23m" : text }
 }
 
 /// Renders runtime events. Answer content goes to stdout; progress and diagnostics to stderr (spec §6.1).
@@ -50,7 +53,8 @@ actor EventRenderer: EventSink {
     let format: OutputFormat
     let onOutputClosed: @Sendable () -> Void
     private var streamedAnswer = false
-    private var progressShown = false
+    /// Thinking lines (progress) have been printed for this session and the answer has not started yet.
+    private var activityShown = false
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -79,20 +83,21 @@ actor EventRenderer: EventSink {
     private func renderHuman(_ event: SessionEvent) {
         switch event.payload {
         case .outputDelta(let text, _):
-            clearProgress()
+            beginAnswer()
             streamedAnswer = true
             if !standardOutput.write(text) { onOutputClosed() }
-        case .progress(let message):
-            // A persistent activity log: a ten-second delegation leaves a readable trace of what was read, searched
-            // and decided, instead of one line that each step overwrites.
+        case .progress(let message, let kind):
+            // The thinking log: what was read, searched and decided, as dim lines hanging off a bar at the left, so
+            // the answer that follows at the margin in full intensity is unmistakably the answer. Each kind of
+            // step has its own mark: ◦ a thought, ▸ a tool call, ◆ an agent step, · anything else.
             guard standardError.isTerminal else { return }
-            clearProgress()
-            standardError.write(Style.dim("· \(message)") + "\n")
+            standardError.write(Self.thinkingLines(message, kind: kind) + "\n")
+            activityShown = true
         case .warning(let warning):
-            clearProgress()
+            beginAnswer()
             standardError.write(Style.yellow("warning: \(warning.message)") + "\n")
         case .toolOutput(_, let stream, let text):
-            clearProgress()
+            beginAnswer()
             streamedAnswer = streamedAnswer || stream == "stdout"
             if stream == "stdout" {
                 if !standardOutput.write(text) { onOutputClosed() }
@@ -106,16 +111,73 @@ actor EventRenderer: EventSink {
         }
     }
 
-    private func clearProgress() {
-        if progressShown {
-            standardError.write("\r\u{1B}[2K")
-            progressShown = false
+    /// Closes the thinking log before the first line of the answer: one blank line separates the two.
+    private func beginAnswer() {
+        guard activityShown else { return }
+        standardError.write(Style.dim("│") + "\n")
+        activityShown = false
+    }
+
+    static let thinkingBar = "│ "
+    static let thinkingContinuation = "│   "
+
+    /// The mark for a kind of step, and how it is colored (the text itself stays dim; thoughts are also italic).
+    static func mark(_ kind: StepKind) -> (glyph: String, styled: String) {
+        switch kind {
+        case .thought: ("◦", Style.dim("◦"))
+        case .tool: ("▸", Style.cyan("▸"))
+        case .agent: ("◆", Style.magenta("◆"))
+        case .note: ("·", Style.dim("·"))
         }
+    }
+
+    /// One progress message as bar-prefixed lines wrapped to the terminal width: the first line carries the
+    /// kind's mark, continuation lines are indented under the text so a long thought reads as one block rather
+    /// than running back to the margin.
+    static func thinkingLines(_ message: String, kind: StepKind = .note, width: Int? = nil) -> String {
+        let (glyph, styled) = mark(kind)
+        let body = plainThinkingLines(message, width: width)
+        return body.enumerated().map { index, line in
+            let text = kind == .thought ? Style.italic(Style.dim(line)) : Style.dim(line)
+            return index == 0 ? Style.dim(thinkingBar) + styled + " " + text : Style.dim(thinkingContinuation) + text
+        }.joined(separator: "\n")
+    }
+
+    /// Wrapped text lines without bar or mark; the first line leaves room for the mark.
+    static func plainThinkingLines(_ message: String, width: Int? = nil) -> [String] {
+        let columns = width ?? terminalColumns()
+        let firstRoom = max(20, columns - thinkingContinuation.count)
+        let room = max(20, columns - thinkingContinuation.count)
+        var lines: [String] = []
+        for paragraph in message.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            var current = ""
+            var limit = lines.isEmpty ? firstRoom : room
+            for word in paragraph.split(separator: " ") {
+                if current.isEmpty {
+                    current = String(word)
+                } else if current.count + 1 + word.count <= limit {
+                    current += " " + word
+                } else {
+                    lines.append(current)
+                    limit = room
+                    current = String(word)
+                }
+            }
+            lines.append(current)
+        }
+        return lines
+    }
+
+    static func terminalColumns() -> Int {
+        var size = winsize()
+        if ioctl(STDERR_FILENO, TIOCGWINSZ, &size) == 0, size.ws_col > 0 { return Int(size.ws_col) }
+        if let env = ProcessInfo.processInfo.environment["COLUMNS"], let columns = Int(env), columns > 0 { return columns }
+        return 80
     }
 
     /// Writes the final result: remaining answer text plus a summary on stderr, or one JSON object.
     func finish(_ result: SessionResult) {
-        clearProgress()
+        beginAnswer()
         switch format {
         case .json:
             if let data = try? encoder.encode(result) {

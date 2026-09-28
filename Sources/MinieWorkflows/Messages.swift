@@ -34,13 +34,15 @@ public struct ThinkRequest: Codable, Sendable, Hashable {
     }
 }
 
-/// Thinker → root: whether the message needs actions on this Mac, and if so the worker's task.
+/// Thinker → root: how to handle the message, and the worker's task when tools are needed.
 public struct Decision: Codable, Sendable, Hashable {
     public enum Kind: String, Codable, Sendable {
         /// Answer from knowledge, the conversation and environment facts; nothing is looked up or changed.
         case respond
-        /// Hand `work` to the worker and answer from its report.
-        case act
+        /// A few read-only tool calls the thinker already chose (`work.calls`), then answer from their results.
+        case quick
+        /// Hand `work` to the worker for reasoning rounds, changes and commands; answer from its report.
+        case delegate
     }
 
     public var kind: Kind
@@ -55,7 +57,22 @@ public struct Decision: Codable, Sendable, Hashable {
     }
 
     public static func respond(_ reason: String) -> Decision { Decision(kind: .respond, reason: reason) }
-    public static func act(_ work: WorkRequest, reason: String) -> Decision { Decision(kind: .act, work: work, reason: reason) }
+    public static func quick(_ work: WorkRequest, reason: String) -> Decision { Decision(kind: .quick, work: work, reason: reason) }
+    public static func delegate(_ work: WorkRequest, reason: String) -> Decision { Decision(kind: .delegate, work: work, reason: reason) }
+}
+
+/// One read-only tool call chosen by the thinker for the quick path.
+public struct ToolCall: Codable, Sendable, Hashable {
+    public var tool: String
+    /// File or folder path; `.` is the current folder.
+    public var path: String
+    public var query: String
+
+    public init(tool: String, path: String = ".", query: String = "") {
+        self.tool = tool
+        self.path = path
+        self.query = query
+    }
 }
 
 /// Thinker or chat agent → worker: a self-contained task. The worker never sees the conversation.
@@ -67,12 +84,32 @@ public struct WorkRequest: Codable, Sendable, Hashable {
     public var mayChange: Bool
     /// Routed only because the request names identifiers: report `notApplicable` if this folder does not define them.
     public var requireMatches: Bool
+    /// `deep`: grounding and reason–act rounds. `quick`: run `calls` once and report, no reasoning.
+    public var mode: Mode
+    /// The read-only calls of a quick lookup, chosen by the thinker.
+    public var calls: [ToolCall]
 
-    public init(goal: String, context: [String] = [], mayChange: Bool = false, requireMatches: Bool = false) {
+    public enum Mode: String, Codable, Sendable {
+        case deep, quick
+    }
+
+    public init(goal: String, context: [String] = [], mayChange: Bool = false, requireMatches: Bool = false, mode: Mode = .deep, calls: [ToolCall] = []) {
         self.goal = goal
         self.context = context
         self.mayChange = mayChange
         self.requireMatches = requireMatches
+        self.mode = mode
+        self.calls = calls
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        goal = try container.decode(String.self, forKey: .goal)
+        context = try container.decodeIfPresent([String].self, forKey: .context) ?? []
+        mayChange = try container.decodeIfPresent(Bool.self, forKey: .mayChange) ?? false
+        requireMatches = try container.decodeIfPresent(Bool.self, forKey: .requireMatches) ?? false
+        mode = try container.decodeIfPresent(Mode.self, forKey: .mode) ?? .deep
+        calls = try container.decodeIfPresent([ToolCall].self, forKey: .calls) ?? []
     }
 
     public var rendered: String {

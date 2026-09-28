@@ -224,3 +224,21 @@ final class EditingPrompter: PermissionPrompter, Sendable {
         #expect(chunks.map(\.text).joined(separator: "\n") == text)
     }
 }
+
+
+@Suite struct FolderSizeTests {
+    @Test func folderInfoReportsTheTotalSizeOfItsContents() async throws {
+        let workspace = try Workspace()
+        try workspace.write("a.txt", String(repeating: "x", count: 1_000))
+        try FileManager.default.createDirectory(atPath: workspace.root + "/sub", withIntermediateDirectories: true)
+        try workspace.write("sub/b.txt", String(repeating: "y", count: 2_048))
+        let info = try FileInfoTool.info(workspace.root)
+        #expect(info.kind == "folder")
+        #expect(info.itemCount == 2)
+        #expect(info.sizeBytes == 3_048)
+        #expect(!info.sizeIsLowerBound)
+        #expect(info.summary.contains("containing 2 items, 3 KB in total"), "\(info.summary)")
+        let bounded = FileInfoTool.folderSize(workspace.root, limit: 1)
+        #expect(bounded.complete == false && bounded.bytes > 0)
+    }
+}

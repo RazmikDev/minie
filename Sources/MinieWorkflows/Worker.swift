@@ -67,7 +67,7 @@ public struct ExtractHandler: TaskHandler {
     func splitAndMerge(_ request: ExtractRequest, capacity: Int, context: TaskContext) async throws -> TaskResult {
         let chunks = Chunker.split(request.text, maxBytes: capacity, firstLine: 1)
         let used = Array(chunks.prefix(Self.maxChunks))
-        await context.progress("Subagent splitting \(request.label) into \(used.count) parts")
+        await context.progress("Subagent splitting \(request.label) into \(used.count) parts", kind: .agent)
         let specs = used.enumerated().map { index, chunk in
             var part = request
             part.text = chunk.text

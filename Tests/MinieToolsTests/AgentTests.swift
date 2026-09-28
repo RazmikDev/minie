@@ -176,9 +176,10 @@ final class StepModel: Sendable {
 
     let model: FakeModel
 
-    /// `brief` is what the chat agent's rewrite step returns for follow-ups; `needsFiles` is the routing decision
-    /// for weakly worded messages; `content` is what the worker writes into a file created without content.
-    init(_ rounds: [JSONValue], brief: String = "answer", needsFiles: Bool = true, content: String = "generated content\n") {
+    /// `brief` is the goal the thinker writes when delegating (empty: the message itself); `needsFiles` makes the
+    /// thinker delegate rather than respond; `decide` overrides the thinker's whole decision; `content` is what
+    /// the worker writes into a file created without content.
+    init(_ rounds: [JSONValue], brief: String = "", needsFiles: Bool = true, decide: JSONValue? = nil, content: String = "generated content\n") {
         let queue = Queue(rounds)
         model = FakeModel { request in
             switch request.templateID {
@@ -186,8 +187,7 @@ final class StepModel: Sendable {
             case "worker.extract": .structured(["relevant": true, "facts": [["fact": "condensed fact", "line": 1]]])
             case "worker.plan": .structured(["subtasks": []])
             case "worker.content": .text([content])
-            case "think.route": .structured(["needs_files": .bool(needsFiles)])
-            case "think.brief": .text([brief])
+            case "think.decide": .structured(decide ?? ["thought": "", "action": .string(needsFiles ? "delegate" : "respond"), "calls": [], "goal": .string(brief)])
             default: .text(["answer"])
             }
         }
@@ -287,7 +287,7 @@ final class StepModel: Sendable {
         let model = StepModel([], needsFiles: false)
         let result = await ask("what is a class in object oriented programming?", in: workspace, model: model)
         #expect(result.status == .completed)
-        #expect(model.model.requests.map(\.templateID) == ["think.route", "respond"])
+        #expect(model.model.requests.map(\.templateID) == ["think.decide", "respond"])
         let delegated = StepModel([], needsFiles: true)
         _ = await ask("which class handles retries?", in: workspace, model: delegated)
         #expect(delegated.model.requests.map(\.templateID).contains("agent.step"))

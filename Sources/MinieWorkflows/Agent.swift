@@ -228,6 +228,33 @@ enum Agent {
             guard await canCondense(context, count: 1) else { return share }
             return max(share, extractCapacity * (await recursionWindows(context)))
         }
+        /// Independent calls run concurrently; the dispatcher serializes approvals and enforces slot limits.
+        func runInParallel(_ calls: [Step], share: Int) async -> [Result<(String, [SourceReference]), TaskFailure>] {
+            await withTaskGroup(of: (Int, Result<(String, [SourceReference]), TaskFailure>).self) { group in
+                for (index, call) in calls.enumerated() {
+                    group.addTask { (index, await attempt(call, limit: share)) }
+                }
+                var collected: [(Int, Result<(String, [SourceReference]), TaskFailure>)] = []
+                for await outcome in group { collected.append(outcome) }
+                return collected.sorted { $0.0 < $1.0 }.map(\.1)
+            }
+        }
+
+        // Quick lookup: the thinker already chose the calls. Run them once in parallel, condense, report. No
+        // grounding and no reasoning rounds; the chat agent (or the headless display) makes the answer.
+        if request.mode == .quick {
+            let calls = Array(request.calls.compactMap(Step.init(quick:)).filter { seen.insert($0.signature).inserted }.prefix(maxParallelCalls))
+            guard !calls.isEmpty else {
+                return WorkOutcome(report: WorkReport(status: .failed, problems: ["The quick lookup named no usable read-only tool."]), sources: [], warnings: [])
+            }
+            let share = await rawLimit(max(400, observationBudget / calls.count))
+            await context.progress(calls.count == 1 ? progressMessage(calls[0]) : "Running \(calls.count) tools in parallel: " + calls.map(\.signature).joined(separator: ", "), kind: .tool)
+            let outcomes = await runInParallel(calls, share: share)
+            try Task.checkCancellation()
+            for (call, outcome) in zip(calls, outcomes) { record(call, outcome) }
+            await condense(&observations, warnings: &warnings, goal: goal, context: context, extractCapacity: extractCapacity)
+            return WorkOutcome(report: makeReport(observations, conclusion: nil, keepGrounding: true), sources: dedupe(sources), warnings: warnings)
+        }
 
         // Deterministic first observation: the small model invents paths far less when it sees real names.
         let orientation = Step(action: .listDirectory, path: knownFolder(in: goal) ?? ".", query: "")
@@ -244,7 +271,7 @@ enum Agent {
             if !term.isFileName, FileManager.default.fileExists(atPath: (workingDirectory as NSString).appendingPathComponent(term.text), isDirectory: &isFolder) {
                 let listing = Step(action: .listDirectory, path: "./" + term.text, query: "")
                 if isFolder.boolValue, seen.insert(listing.signature).inserted {
-                    await context.progress(progressMessage(listing))
+                    await context.progress(progressMessage(listing), kind: .tool)
                     let result = await attempt(listing, limit: 1_500)
                     if case .success = result { record(listing, result) }
                 }
@@ -253,7 +280,7 @@ enum Agent {
             let step = Step(action: term.isFileName ? .searchNames : .searchContents, path: ".", query: term.text)
             guard seen.insert(step.signature).inserted else { continue }
             let used = observations.reduce(0) { $0 + $1.text.utf8.count }
-            await context.progress(progressMessage(step))
+            await context.progress(progressMessage(step), kind: .tool)
             if let (text, stepSources, matched, found) = try? await preSearch(step, context: context, limit: min(2_500, (observationBudget - used) / 2), workingDirectory: workingDirectory) {
                 fileNameMatched = fileNameMatched || (matched && term.isFileName)
                 definition = definition ?? found
@@ -272,7 +299,7 @@ enum Agent {
             let used = observations.reduce(0) { $0 + $1.text.utf8.count }
             let limit = await rawLimit((observationBudget - used) * 2 / 3)
             if limit > 800 {
-                await context.progress("Reading \((definition.path as NSString).lastPathComponent) from line \(definition.line)")
+                await context.progress("Reading \((definition.path as NSString).lastPathComponent) from line \(definition.line)", kind: .tool)
                 if let outcome = try? await context.invoke(ReadFileTool(), .init(path: definition.path, startLine: max(1, definition.line - 3), maxBytes: limit)) {
                     record(step, .success((clip(renderRead(outcome.value), limit), outcome.sources)))
                     seen.insert(step.signature)
@@ -293,7 +320,7 @@ enum Agent {
             // workers instead of squeezing more into this context (once per worker).
             if !planned, Double(used) > Double(observationBudget) * pressureRatio, await canSplit(context, count: 1) {
                 planned = true
-                await context.progress("Working memory \(used * 100 / max(1, observationBudget))% full; planning subtasks")
+                await context.progress("Working memory \(used * 100 / max(1, observationBudget))% full; planning subtasks", kind: .agent)
                 let known = makeReport(observations, conclusion: nil, keepGrounding: true).rendered(limit: 1_200).split(separator: "\n").map(String.init)
                 if let raw = try? await context.generateStructured(Prompts.plan(request, known: known), schema: planSchema) {
                     let subtasks = (raw["subtasks"]?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
@@ -329,14 +356,14 @@ enum Agent {
             if decision.isAnswer {
                 // The model's conclusion is the one place the evidence is weighed together; keep it for the reply.
                 if !decision.thought.isEmpty {
-                    await context.progress(decision.thought)
+                    await context.progress(decision.thought, kind: .thought)
                     conclusion = decision.thought
                 }
                 break
             }
             if !decision.subtasks.isEmpty {
                 guard splittable, await canSplit(context, count: decision.subtasks.count) else { stop("the budget does not allow more subtasks."); break }
-                if !decision.thought.isEmpty { await context.progress(decision.thought) }
+                if !decision.thought.isEmpty { await context.progress(decision.thought, kind: .thought) }
                 observations += await runSubtasks(decision.subtasks, parent: request, context: context)
                 continue
             }
@@ -346,7 +373,7 @@ enum Agent {
                 break
             }
 
-            if !decision.thought.isEmpty { await context.progress(decision.thought) }
+            if !decision.thought.isEmpty { await context.progress(decision.thought, kind: .thought) }
             let share = await rawLimit(max(400, remaining / calls.count))
             let outcomes: [Result<(String, [SourceReference]), TaskFailure>]
             if calls.contains(where: { $0.action.isMutating }) {
@@ -361,21 +388,13 @@ enum Agent {
                         case .failure(let failure): ordered.append(.failure(failure)); continue
                         }
                     }
-                    await context.progress(progressMessage(calls[index]))
+                    await context.progress(progressMessage(calls[index]), kind: .tool)
                     ordered.append(await attempt(calls[index], limit: share))
                 }
                 outcomes = ordered
             } else {
-                await context.progress(calls.count == 1 ? progressMessage(calls[0]) : "Running \(calls.count) tools in parallel: " + calls.map(\.signature).joined(separator: ", "))
-                // Independent calls run concurrently; the dispatcher serializes approvals and enforces slot limits.
-                outcomes = await withTaskGroup(of: (Int, Result<(String, [SourceReference]), TaskFailure>).self) { group in
-                    for (index, call) in calls.enumerated() {
-                        group.addTask { (index, await attempt(call, limit: share)) }
-                    }
-                    var collected: [(Int, Result<(String, [SourceReference]), TaskFailure>)] = []
-                    for await outcome in group { collected.append(outcome) }
-                    return collected.sorted { $0.0 < $1.0 }.map(\.1)
-                }
+                await context.progress(calls.count == 1 ? progressMessage(calls[0]) : "Running \(calls.count) tools in parallel: " + calls.map(\.signature).joined(separator: ", "), kind: .tool)
+                outcomes = await runInParallel(calls, share: share)
             }
             try Task.checkCancellation()
             for (index, (call, outcome)) in zip(calls, outcomes).enumerated() {
@@ -394,7 +413,7 @@ enum Agent {
         guard await context.remainingBudget().generations >= 2 else {
             return .failure(TaskFailure(.budgetExceeded, "Not enough budget left to write the content of \(step.path)."))
         }
-        await context.progress("Writing the content of \(step.path)")
+        await context.progress("Writing the content of \(step.path)", kind: .tool)
         do {
             let known = makeReport(observations, conclusion: nil, keepGrounding: true).rendered(limit: 1_500).split(separator: "\n").map(String.init)
             let text = try await context.generateText(Prompts.fileContent(request, path: step.path, known: known))
@@ -425,7 +444,7 @@ enum Agent {
     /// `WorkReport` into one compact observation.
     static func runSubtasks(_ subtasks: [String], parent: WorkRequest, context: TaskContext) async -> [Observation] {
         let requests = subtasks.map { WorkRequest(goal: $0, context: ["part of: \(parent.goal.singleLine)"], mayChange: parent.mayChange) }
-        await context.progress("Queued \(requests.count) subtask\(requests.count == 1 ? "" : "s") for fresh workers")
+        await context.progress("Queued \(requests.count) subtask\(requests.count == 1 ? "" : "s") for fresh workers", kind: .agent)
         let specs = requests.enumerated().map { index, request in
             TaskSpec(key: "sub\(index)", kind: WorkflowKind.worker, title: "Subtask: \(request.goal.singleLine)", input: (try? JSONValue.encode(request)) ?? .null)
         }
@@ -484,7 +503,7 @@ enum Agent {
         }
         await context.progress(affordable.count == 1
             ? "Subagent condensing \(observations[affordable[0]].name) (\(observations[affordable[0]].text.utf8.count / 1024 + 1) KB)"
-            : "\(affordable.count) subagents condensing large results in parallel")
+            : "\(affordable.count) subagents condensing large results in parallel", kind: .agent)
         let results = (try? await context.runChildren(specs)) ?? [:]
         for index in affordable {
             let original = observations[index].text.utf8.count
@@ -945,5 +964,13 @@ enum SearchTerms {
         }
         flushPhrase()
         return terms
+    }
+}
+
+extension Agent.Step {
+    /// A thinker-chosen quick call; nil for unknown or mutating tools, which the quick path never runs.
+    init?(quick call: ToolCall) {
+        guard let action = Agent.Action(rawValue: call.tool), !action.isMutating else { return nil }
+        self.init(action: action, path: call.path.isEmpty ? "." : call.path, query: call.query)
     }
 }

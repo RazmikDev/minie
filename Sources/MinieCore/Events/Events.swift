@@ -27,7 +27,7 @@ public struct SessionEvent: Hashable, Sendable, Codable {
 public enum EventPayload: Hashable, Sendable, Codable {
     case sessionStarted(request: String, interface: InterfaceKind)
     case taskStateChanged(title: String, kind: TaskKind, parentID: TaskID?, state: String, attempt: Int)
-    case progress(message: String)
+    case progress(message: String, kind: StepKind = .note)
     /// Streamed model text. `provisional` until the producing task validates it.
     case outputDelta(text: String, provisional: Bool)
     case toolOutput(toolName: String, stream: String, text: String)
@@ -58,6 +58,18 @@ public enum EventPayload: Hashable, Sendable, Codable {
         if case .progress = self { return true }
         return false
     }
+}
+
+/// What a progress line is about, so interfaces can show the agents' steps distinctly.
+public enum StepKind: String, Hashable, Sendable, Codable {
+    /// The model's short, user-visible reasoning for a round.
+    case thought
+    /// A tool is being run (what is read, listed, searched, changed).
+    case tool
+    /// An agent-level step: delegating, splitting, condensing, replying.
+    case agent
+    /// Anything else.
+    case note
 }
 
 /// Destination of runtime events.

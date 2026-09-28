@@ -33,11 +33,11 @@ import Testing
         let model = StepModel([])
         let result = await run(WorkflowKind.think, "Can you rename a.txt to b.txt?", in: workspace, model: model.model)
         let decided = try decision(result)
-        #expect(decided.kind == .act)
+        #expect(decided.kind == .delegate)
         let work = try #require(decided.work)
         #expect(work.goal == "Can you rename a.txt to b.txt?")
         #expect(work.mayChange && !work.requireMatches)
-        #expect(model.model.requests.isEmpty)
+        #expect(model.model.requests.map(\.templateID) == ["think.decide"], "file wording costs one decision")
     }
 
     @Test func weakHintsAskTheModelOnce() async throws {
@@ -45,14 +45,57 @@ import Testing
         let model = StepModel([], needsFiles: false)
         let result = await run(WorkflowKind.think, "which class handles retries?", in: workspace, model: model.model)
         #expect(try decision(result).kind == .respond)
-        #expect(model.model.requests.map(\.templateID) == ["think.route"])
+        #expect(model.model.requests.map(\.templateID) == ["think.decide"])
+    }
+
+    /// After work was done, a follow-up without file wording still reaches the model, which sees the conversation
+    /// and the earlier results; an acknowledgement does not.
+    @Test func followUpsAfterWorkAreDecidedByTheModel() async throws {
+        let workspace = try Workspace()
+        let history = [ChatTurn(role: .user, text: "What's the size of the directory?"), ChatTurn(role: .assistant, text: "It has 5 items.")]
+        let memory = ["Asked worker: size of the directory\nStatus: done\nFound:\n- 5 items (.)"]
+        let quick: JSONValue = ["thought": "Byte sizes need file_info.", "action": "quick", "calls": [["tool": "file_info", "path": "./Sources", "query": ""]], "goal": ""]
+        let model = StepModel([], decide: quick)
+        let input = try JSONValue.encode(ThinkRequest(history: history, memory: memory))
+        let decided = try decision(await run(WorkflowKind.think, "Not the count, but size", in: workspace, model: model.model, input: input))
+        #expect(decided.kind == .quick)
+        #expect(decided.work?.calls == [ToolCall(tool: "file_info", path: "./Sources", query: "")])
+        let prompt = try #require(model.model.requests.first?.prompt)
+        #expect(prompt.contains("User: What's the size of the directory?") && prompt.contains("- 5 items (.)"))
+
+        let thanks = StepModel([], decide: quick)
+        #expect(try decision(await run(WorkflowKind.think, "thanks, got it", in: workspace, model: thanks.model, input: input)).kind == .respond)
+        #expect(thanks.model.requests.isEmpty)
+    }
+
+    /// Quick path end to end: the worker runs the chosen calls once, no reasoning rounds, and the chat agent
+    /// answers from the results.
+    @Test func quickLookupRunsTheChosenCallsWithoutReasoningRounds() async throws {
+        let workspace = try Workspace()
+        try workspace.write("Package.swift", "// swift-tools-version: 6.0\nlet package = Package(name: \"Demo\")\n")
+        let quick: JSONValue = ["thought": "Read the manifest.", "action": "quick", "calls": [["tool": "read_file", "path": "Package.swift", "query": ""]], "goal": ""]
+        let model = StepModel([], decide: quick)
+        let result = await run(WorkflowKind.chat, "what does Package.swift declare?", in: workspace, model: model.model)
+        #expect(result.status == .completed)
+        let templates = model.model.requests.map(\.templateID)
+        #expect(templates == ["think.decide", "chat.reply"], "one decision, one reply: \(templates)")
+        let reply = try #require(model.model.requests.last?.prompt)
+        #expect(reply.contains("Package(name: \"Demo\")"))
+    }
+
+    @Test func quickLookupsNeverChangeAnything() async throws {
+        let workspace = try Workspace()
+        let quick: JSONValue = ["thought": "", "action": "quick", "calls": [["tool": "create_file", "path": "x.txt", "query": ""]], "goal": ""]
+        let model = StepModel([], decide: quick)
+        let decided = try decision(await run(WorkflowKind.think, "Create x.txt in this folder", in: workspace, model: model.model))
+        #expect(decided.kind == .delegate, "a request for changes goes to the worker even if the model said quick")
     }
 
     @Test func identifiersRouteWithAMatchRequirement() async throws {
         let workspace = try Workspace()
         let result = await run(WorkflowKind.think, "What is SwiftUI?", in: workspace, model: StepModel([]).model)
         let decided = try decision(result)
-        #expect(decided.kind == .act)
+        #expect(decided.kind == .delegate)
         #expect(decided.work?.requireMatches == true)
     }
 
@@ -70,7 +113,7 @@ import Testing
         #expect(reply.hasPrefix("The package is named Demo."))
         #expect(reply.contains("Found"))
         let templates = model.model.requests.map(\.templateID)
-        #expect(templates.allSatisfy { $0 == "agent.step" }, "no chat.reply or respond generation: \(templates)")
+        #expect(!templates.contains("chat.reply") && !templates.contains("respond"), "no chat generation in headless mode: \(templates)")
         #expect(result.taskCount >= 3, "root, thinker and worker are separate tasks")
     }
 

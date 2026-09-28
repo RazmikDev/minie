@@ -25,7 +25,8 @@ final class ScriptedModel: Sendable {
 
     let model: FakeModel
 
-    init(contextTokens: Int = 8192, rounds: [JSONValue] = [], plans: [JSONValue] = [], brief: String = "brief", extractionFails: Bool = false) {
+    /// `brief` is the goal the thinker writes when delegating; empty means "the message itself".
+    init(contextTokens: Int = 8192, rounds: [JSONValue] = [], plans: [JSONValue] = [], brief: String = "", extractionFails: Bool = false) {
         let script = Script(rounds: rounds, plans: plans)
         model = FakeModel(contextTokens: contextTokens) { request in
             switch request.templateID {
@@ -35,8 +36,7 @@ final class ScriptedModel: Sendable {
             case "worker.extract":
                 // Echo the first line that mentions NEEDLE, as an extractor would.
                 .structured(["relevant": true, "facts": [["fact": request.prompt.contains("NEEDLE") ? "NEEDLE value is 42" : "nothing special", "line": 7]]])
-            case "think.route": .structured(["needs_files": true])
-            case "think.brief": .text([brief])
+            case "think.decide": .structured(["thought": "", "action": "delegate", "calls": [], "goal": .string(brief)])
             default: .text(["reply"])
             }
         }
@@ -160,9 +160,9 @@ final class ScriptedModel: Sendable {
     @Test func memoryFromEarlierWorkReachesLaterReplies() async throws {
         let workspace = try Workspace()
         let model = ScriptedModel()
-        _ = await run("hello there", in: workspace, model: model, input: .init(history: [ChatTurn(role: .user, text: "x")], memory: ["Asked worker: find NEEDLE\nS done\nF NEEDLE value is 42 @big.log:L7"], forceAgent: true))
-        let brief = try #require(model.prompts("think.brief").first?.prompt)
-        #expect(brief.contains("F NEEDLE value is 42"))
+        _ = await run("and its unit?", in: workspace, model: model, input: .init(history: [ChatTurn(role: .user, text: "x")], memory: ["Asked worker: find NEEDLE\nS done\nF NEEDLE value is 42 @big.log:L7"]))
+        let decide = try #require(model.prompts("think.decide").first?.prompt)
+        #expect(decide.contains("F NEEDLE value is 42"), "earlier work reaches the thinker's decision")
     }
 
     @Test func reportRenderingIsCompactAndKeepsChangesAndProblems() {

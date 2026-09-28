@@ -19,12 +19,19 @@ the common case.
 ## Decision
 Three roles, each a dispatcher task with its own context (spec §12: short-lived, typed input and output):
 
-- **Thinker** (`think`, `ThinkHandler`): intent classifier and planner. Input `ThinkRequest` (the root's compact
-  history and memory, `forceAct`); output `Decision` (`respond` or `act` with a ready `WorkRequest`, plus a short
-  `reason`). It has no tools beyond one deterministic listing of the current folder. Rules first (paths, file
-  names, unambiguous words, session questions); the model only for weak hints (`think.route`) and for rewriting
-  follow-ups into self-contained goals (`think.brief`). Identifier-only routing still sets `requireMatches`, and
-  the worker's `notApplicable` makes the root answer directly.
+- **Thinker** (`think`, `ThinkHandler`): the decision maker, model-backed like the other two roles. Input
+  `ThinkRequest` (the root's compact history and memory, `forceAct`); output `Decision` with three kinds:
+  - `respond`: the chat agent answers from the conversation, knowledge and environment facts;
+  - `quick`: up to three read-only tool calls the thinker chose itself (`WorkRequest.mode == .quick`, `calls`),
+    run once by the worker without grounding or reasoning rounds, then answered from the results;
+  - `delegate`: a self-contained goal for the worker's full loop (changes and commands always go here).
+  Deterministic rules settle the cheap cases without a generation: greetings and anything without file wording in
+  a conversation where no work happened, session questions, acknowledgements, and bare identifiers in a fresh
+  conversation (`requireMatches`, the worker checks the folder). Everything else costs one guided decision
+  (`think.decide`) that sees the session facts, the folder's top-level entries, the compact results of earlier
+  work, the last six turns and the message. Follow-ups after work ("not the count, but the size") therefore reach
+  the model even without file wording. The decision's `goal` replaces the former brief. Under Instant (fewer than
+  four generations left) the rules alone decide, as before.
 - **Worker** (`worker`, unchanged loop): the one that does the job, with extraction subagents and sub-workers
   (ADR-0005). It is now reachable without the chat agent.
 - **Chat agent** (`chat`, `ChatHandler`): the human-facing layer only. It trims history, gathers environment
@@ -40,9 +47,11 @@ Shared delegation lives in `Delegation` (`think`, `work`) so both roots use the 
 
 ## Consequences
 - A headless request that needs tools costs one generation less than before; one that needs none costs the same
-  single generation. Chat turns are unchanged in cost (the thinker is one extra admitted task, no extra model call).
+  single generation. Chat turns that may concern this Mac pay one decision generation; plain conversation pays none.
 - The task tree names the roles: `chat` or `respond` → `think` → `worker` → `worker.extract`. Tests target roles
   directly (`ThinkerTests`).
-- Template IDs moved with their owner: `chat.route` → `think.route`, `chat.brief` → `think.brief`.
-- Open: a `clarify` decision (ask the user before acting) is a natural third kind once the thinker has a prompt
-  and a UI path for it; the thinker does not yet choose tool families for the worker.
+- `chat.route` and `chat.brief` are replaced by the single `think.decide` generation. A quick lookup costs two
+  generations in chat (decision, reply) and one headless; a delegated task costs the decision plus the worker's
+  rounds and the reply.
+- Progress events carry a `kind` (thought, tool, agent, note) so interfaces render the roles' steps distinctly.
+- Open: a `clarify` decision (ask the user before acting) once the thinker has a UI path for it.

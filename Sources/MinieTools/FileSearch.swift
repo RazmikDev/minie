@@ -208,7 +208,10 @@ public struct FileInfoTool: MinieTool {
     public struct Output: Codable, Sendable, Hashable {
         public var path: String
         public var kind: String
+        /// A file's size, or a folder's total size of the regular files below it (symlinks not followed).
         public var sizeBytes: Int?
+        /// The folder walk stopped at `folderSizeLimit` files: `sizeBytes` is a lower bound.
+        public var sizeIsLowerBound: Bool = false
         public var itemCount: Int?
         public var created: Date?
         public var modified: Date?
@@ -228,6 +231,9 @@ public struct FileInfoTool: MinieTool {
         timeout: .seconds(5)
     )
 
+    /// Files counted before a folder's total size is reported as a lower bound (keeps the walk within the timeout).
+    public static let folderSizeLimit = 50_000
+
     public init() {}
 
     public func effects(for arguments: Arguments) throws -> ToolEffects {
@@ -236,6 +242,23 @@ public struct FileInfoTool: MinieTool {
 
     public func describe(_ arguments: Arguments) -> String {
         FileSystemPaths.canonical(arguments.path)
+    }
+
+    /// Total size of the regular files below `folder`, without following symlinks. Stops after `limit` files.
+    static func folderSize(_ folder: String, limit: Int = folderSizeLimit) -> (bytes: Int, complete: Bool) {
+        let manager = FileManager.default
+        guard let enumerator = manager.enumerator(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: [.producesRelativePathURLs]) else {
+            return (0, true)
+        }
+        var total = 0
+        var files = 0
+        for case let url as URL in enumerator {
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else { continue }
+            total += values.fileSize ?? 0
+            files += 1
+            if files >= limit { return (total, false) }
+        }
+        return (total, true)
     }
 
     public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output> {
@@ -257,8 +280,14 @@ public struct FileInfoTool: MinieTool {
         case .typeSymbolicLink?: "symlink"
         default: "other"
         }
-        let size = (attributes[.size] as? NSNumber)?.intValue
+        var size = (attributes[.size] as? NSNumber)?.intValue
+        var lowerBound = false
         let items = kind == "folder" ? (try? manager.contentsOfDirectory(atPath: resolved))?.count : nil
+        if kind == "folder" {
+            let walked = folderSize(resolved)
+            size = walked.bytes
+            lowerBound = !walked.complete
+        }
         let posix = (attributes[.posixPermissions] as? NSNumber)?.intValue
         let link = (try? manager.destinationOfSymbolicLink(atPath: requested.hasPrefix("/") ? requested : (manager.currentDirectoryPath as NSString).appendingPathComponent(requested)))
 
@@ -266,6 +295,11 @@ public struct FileInfoTool: MinieTool {
         var summary = "\(resolved) is a \(kind)"
         if kind == "file", let size { summary += " of \(byteFormatter.string(fromByteCount: Int64(size)))" }
         if let items { summary += " containing \(items) item\(items == 1 ? "" : "s")" }
+        if kind == "folder", let size {
+            summary += lowerBound
+                ? ", at least \(byteFormatter.string(fromByteCount: Int64(size))) in total (only the first \(folderSizeLimit) files were counted)"
+                : ", \(byteFormatter.string(fromByteCount: Int64(size))) in total"
+        }
         if let modified = attributes[.modificationDate] as? Date { summary += ", modified \(modified.formatted(date: .abbreviated, time: .shortened))" }
         if let created = attributes[.creationDate] as? Date { summary += ", created \(created.formatted(date: .abbreviated, time: .shortened))" }
         if let posix { summary += ", permissions \(permissionString(posix))" }
@@ -275,7 +309,8 @@ public struct FileInfoTool: MinieTool {
         return Output(
             path: resolved,
             kind: kind,
-            sizeBytes: kind == "file" ? size : nil,
+            sizeBytes: kind == "file" || kind == "folder" ? size : nil,
+            sizeIsLowerBound: lowerBound,
             itemCount: items,
             created: attributes[.creationDate] as? Date,
             modified: attributes[.modificationDate] as? Date,

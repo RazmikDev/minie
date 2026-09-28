@@ -61,7 +61,7 @@ public struct RespondHandler: TaskHandler {
         environment.lines.insert("Session: " + context.constants.summary(), at: 0)
 
         let decision = try await Delegation.think(context, history: [], memory: [], forceAct: input.forceAgent)
-        if decision.kind == .act, let work = decision.work {
+        if decision.kind != .respond, let work = decision.work {
             let done = try await Delegation.work(context, work)
             if done.report.status != .notApplicable {
                 // Without a conversation there is nothing to rewrite the report into: it is the answer.
@@ -138,7 +138,7 @@ public struct SummarizeHandler: TaskHandler {
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
         let input = try context.task.input.decode(Input.self)
-        await context.progress("Reading \(input.path)")
+        await context.progress("Reading \(input.path)", kind: .tool)
         let read = try await context.invoke(ReadFileTool(), .init(path: input.path))
         let file = read.value
         guard !file.text.isEmpty else {
@@ -397,7 +397,7 @@ public struct ReviewHandler: TaskHandler {
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
         let directory = context.workingDirectory
-        await context.progress("Inspecting repository")
+        await context.progress("Inspecting repository", kind: .tool)
         let status = try await context.invoke(GitTool(), .init(.status, directory: directory))
         let staged = try await context.invoke(GitTool(), .init(.diffStaged, directory: directory))
         let unstaged = try await context.invoke(GitTool(), .init(.diffUnstaged, directory: directory))

@@ -7,11 +7,12 @@ extension WorkflowKind {
     public static let think: TaskKind = "think"
 }
 
-/// The thinker (spec §12: intent classifier + planner). It has no tools of its own: it reads the message, the
-/// root's compact conversation and one deterministic listing of the current folder, and returns a typed
-/// `Decision`. Deterministic rules go first (paths, file names, unambiguous words); the model is asked only when
-/// the wording merely hints at files (`think.route`) or a follow-up must be rewritten so the worker needs no
-/// chat context (`think.brief`). Most interactions do not lead to actions, so the common case costs nothing.
+/// The thinker (spec §12: intent classifier + planner), model-backed like the worker and the chat agent. It reads
+/// the message, the root's compact conversation and memory, and one deterministic listing of the current folder,
+/// and returns a typed `Decision`: respond now, a quick lookup (up to three read-only calls it chose itself), or
+/// delegate to the worker with a self-contained goal. Deterministic rules settle the cheap cases (greetings,
+/// session questions, acknowledgements) without a generation; everything that may concern this Mac costs one
+/// guided decision (`think.decide`). It has no tools of its own.
 public struct ThinkHandler: TaskHandler {
     public let kind = WorkflowKind.think
     public let retrySafety = RetrySafety.idempotent
@@ -30,69 +31,91 @@ enum Thinker {
 
     static func decide(_ context: TaskContext, request: ThinkRequest) async -> Decision {
         let message = context.request.text
-        // Questions about Minie's own session are answered from the constants, without the worker.
-        if !request.forceAct, asksAboutSession(message) { return .respond("session question") }
-
-        var signal = routingSignal(message)
-        var reason: String
+        let mayChange = asksForChange(message)
         if request.forceAct {
-            reason = "forced"
-        } else {
-            switch signal {
-            case .strong: reason = "file, folder or repository wording"
-            case .weak: reason = "wording hints at files"
-            case .none: reason = "no file wording"
-            }
+            await context.progress("Thinker: acting as asked (--agent)", kind: .agent)
+            return .delegate(WorkRequest(goal: message, mayChange: mayChange), reason: "forced")
         }
-        if signal == .none, refersBack(message, strictly: true),
-           let previous = request.history.last(where: { $0.role == .user }), routingSignal(previous.text) != .none
-        {
-            // "What is its threshold?" after a file question is about that file, but "thanks, that helps" is not:
-            // a follow-up inherits only a hint, and the model decides.
-            signal = .weak
-            reason = "follow-up to a file question"
-        }
-        var act = request.forceAct || signal == .strong
-        if !act, signal == .weak {
-            // One tiny guided decision instead of paying for a whole worker round, or answering a file question
-            // from memory.
-            act = await needsFiles(context)
-            reason += act ? "; model: needs files" : "; model: no files needed"
-        }
-        // Bare identifiers ("SQLiteStore") route only if this folder defines them; the worker checks that first.
+        // Questions about Minie's own session are answered from the constants, without tools.
+        if asksAboutSession(message) { return .respond("session question") }
+
+        let signal = routingSignal(message)
         let namesIdentifiers = SearchTerms.extract(message).contains { $0.isFileName || $0.text.contains(where: \.isUppercase) }
-        guard act || namesIdentifiers else { return .respond(reason) }
-        if !act { reason = "names an identifier; the worker checks whether this folder defines it" }
+        // Work happened in this conversation, or a recent message was about files: a follow-up may continue it
+        // ("not the count, but the size"), so the model decides even without file wording.
+        let workedBefore = !request.memory.isEmpty || request.history.suffix(6).contains { $0.role == .user && routingSignal($0.text) != .none }
 
-        let (goal, workContext) = await brief(context, message: message, history: request.history, memory: request.memory)
-        let work = WorkRequest(goal: goal, context: workContext, mayChange: asksForChange(message), requireMatches: !act)
-        return .act(work, reason: reason)
+        // Nothing points at this Mac: no file wording, no identifiers, nothing to follow up on.
+        if signal == .none, !namesIdentifiers, !workedBefore { return .respond("no file wording") }
+        if signal == .none, !namesIdentifiers, isAcknowledgement(message) { return .respond("acknowledgement") }
+        // Bare identifiers ("What is SwiftUI?") in a fresh conversation: the worker checks deterministically
+        // whether this folder defines them before anything else is spent.
+        if signal == .none, !workedBefore {
+            return .delegate(WorkRequest(goal: message, mayChange: mayChange, requireMatches: true), reason: "names an identifier; the worker checks whether this folder defines it")
+        }
+
+        // The model decides when the budget can pay for its decision plus a worker round and the reply.
+        if await context.remainingBudget().generations >= 4, let decision = await consult(context, request: request, message: message, mayChange: mayChange) {
+            return decision
+        }
+        // Tight budget (Instant) or no usable decision: the deterministic rules alone.
+        switch signal {
+        case .strong, .weak:
+            await context.progress("Thinker: file wording, delegating", kind: .agent)
+            return .delegate(WorkRequest(goal: message, mayChange: mayChange), reason: "file wording")
+        case .none:
+            return .respond("follow-up without file wording")
+        }
     }
 
-    /// A self-contained message is its own goal; a follow-up that refers back ("its threshold", "that file") is
-    /// rewritten so the worker needs no chat context. The brief costs a generation, so it runs only when the
-    /// message refers back and the budget can still pay for a worker round and the reply.
-    static func brief(_ context: TaskContext, message: String, history: [ChatTurn], memory: [String]) async -> (goal: String, context: [String]) {
-        guard !history.isEmpty, refersBack(message), await context.remainingBudget().generations >= 4,
-              let brief = try? await context.generateText(Prompts.withConstants(Prompts.brief(message, history: history, memory: memory), context.constants))
-        else { return (message, []) }
-        let cleaned = brief.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty, cleaned != message else { return (message, []) }
-        // The user's own words travel along, so a lossy rewrite cannot drop the actual question.
-        return (cleaned, ["The user wrote: \(message.singleLine)"])
-    }
-
-    /// One guided yes/no about whether a weakly worded message needs files. Falls back to acting (the previous
-    /// behavior) when the decision fails or the budget is too small to spend a generation on it.
-    static func needsFiles(_ context: TaskContext) async -> Bool {
-        guard await context.remainingBudget().generations >= 4 else { return true }
-        // What "here" contains (one deterministic read inside the workspace, never a prompt), so "which class
-        // handles retries?" inside a Swift package is recognized as a question about this code.
+    /// One guided generation. Its `goal` replaces the former brief: the model writes the worker's self-contained
+    /// task from the conversation. Quick lookups are limited to read-only tools; a request for changes always
+    /// goes to the worker, whose approvals and ordering handle them.
+    static func consult(_ context: TaskContext, request: ThinkRequest, message: String, mayChange: Bool) async -> Decision? {
+        // What "here" contains (one deterministic read inside the workspace), so "which class handles retries?"
+        // inside a Swift package is recognized as a question about this code.
         let listing = try? await context.invoke(ListDirectoryTool(), .init(path: context.workingDirectory, limit: 30))
         let entries = listing?.value.entries.map { $0.kind == "directory" ? $0.name + "/" : $0.name } ?? []
-        let request = Prompts.route(context.request.text, workingDirectory: context.workingDirectory, entries: entries)
-        guard let value = try? await context.generateStructured(request, schema: Prompts.routeSchema) else { return true }
-        return value["needs_files"]?.boolValue ?? true
+        let prompt = Prompts.decide(message, history: request.history, memory: request.memory, workingDirectory: context.workingDirectory, entries: entries, constants: context.constants)
+        guard let value = try? await context.generateStructured(prompt, schema: Prompts.decideSchema) else { return nil }
+
+        let thought = value["thought"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !thought.isEmpty { await context.progress(thought, kind: .thought) }
+        var goal = value["goal"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if goal.isEmpty { goal = message }
+        // The user's own words travel along, so a lossy rewrite cannot drop the actual question.
+        let workContext = goal == message ? [] : ["The user wrote: \(message.singleLine)"]
+
+        switch value["action"]?.stringValue {
+        case "respond":
+            await context.progress("Thinker: answering from the conversation", kind: .agent)
+            return .respond("model: answer directly")
+        case "quick":
+            let calls = (value["calls"]?.arrayValue ?? []).compactMap { call -> ToolCall? in
+                guard let tool = call["tool"]?.stringValue, Prompts.quickTools.contains(where: { $0.rawValue == tool }) else { return nil }
+                let path = call["path"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return ToolCall(tool: tool, path: path.isEmpty ? "." : path, query: call["query"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+            }
+            if !calls.isEmpty, !mayChange {
+                await context.progress("Thinker: quick lookup", kind: .agent)
+                return .quick(WorkRequest(goal: goal, context: workContext, mode: .quick, calls: Array(calls.prefix(Agent.maxParallelCalls))), reason: "model: quick lookup")
+            }
+            fallthrough
+        default:
+            await context.progress("Thinker: delegating to the worker", kind: .agent)
+            return .delegate(WorkRequest(goal: goal, context: workContext, mayChange: mayChange), reason: "model: needs the worker")
+        }
+    }
+
+    static let acknowledgements: Set<String> = [
+        "thanks", "thank", "you", "ok", "okay", "great", "cool", "nice", "good", "perfect", "awesome", "fine", "sure",
+        "yes", "yep", "bye", "got", "it", "that", "helps", "helped", "all", "a", "lot", "very", "much", "so",
+    ]
+
+    /// "thanks, great", "ok got it": nothing to act on, even right after work.
+    static func isAcknowledgement(_ message: String) -> Bool {
+        let words = message.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+        return !words.isEmpty && words.count <= 5 && words.allSatisfy { acknowledgements.contains($0) }
     }
 
     // MARK: Routing rules
@@ -219,9 +242,11 @@ enum Delegation {
     static func work(_ context: TaskContext, _ work: WorkRequest) async throws -> Work {
         // When routed only by an identifier, the worker first checks deterministically whether this folder defines
         // it; announcing a "worker" for what may be a general question confused users.
-        if !work.requireMatches { await context.progress("Working on: \(work.goal.singleLine)") }
+        if !work.requireMatches {
+            await context.progress(work.mode == .quick ? "Worker: looking up \(work.calls.map(\.tool).joined(separator: ", "))" : "Worker: \(work.goal.singleLine)", kind: .agent)
+        }
         let results = try await context.runChildren([
-            TaskSpec(key: "work", kind: WorkflowKind.worker, title: "Worker: \(work.goal.singleLine)", input: try JSONValue.encode(work)),
+            TaskSpec(key: "work", kind: WorkflowKind.worker, title: (work.mode == .quick ? "Quick lookup: " : "Worker: ") + work.goal.singleLine, input: try JSONValue.encode(work)),
         ])
         let worker = results["work"]
         let report: WorkReport

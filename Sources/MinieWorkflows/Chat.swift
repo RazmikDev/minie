@@ -63,7 +63,7 @@ public struct ChatHandler: TaskHandler {
         environment.lines.insert("Session: " + context.constants.summary(), at: 0)
 
         let decision = try await Delegation.think(context, history: history, memory: memory, forceAct: input.forceAgent)
-        if decision.kind == .act, let work = decision.work {
+        if decision.kind != .respond, let work = decision.work {
             let done = try await Delegation.work(context, work)
             // The worker reports the request does not concern this folder: answer directly after all.
             if done.report.status != .notApplicable {
@@ -78,6 +78,7 @@ public struct ChatHandler: TaskHandler {
     /// Rewrites the worker's report for the user, in the conversation's context.
     func reply(_ context: TaskContext, message: String, history: [ChatTurn], memory: [String], environment: (lines: [String], sources: [SourceReference]), work: WorkRequest, done: Delegation.Work, warnings: [TaskWarning]) async throws -> TaskResult {
         let report = done.report
+        await context.progress("Chat: replying from the worker's report", kind: .agent)
         let contextTokens = await context.model?.contextSize() ?? 4096
         let rendered = report.forReply(limit: TokenEstimate.bytes(forTokens: contextTokens * 7 / 20))
         // The reply prompt keeps the 25 % output reserve: the report is fixed, memory and then history give way.

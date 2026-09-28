@@ -23,9 +23,10 @@ public struct TaskContext: Sendable {
 
     // MARK: Events
 
-    /// User-visible progress summary. Never hidden reasoning.
-    public func progress(_ message: String) async {
-        await dispatcher.emit(.progress(message: message), taskID: task.id, sessionID: sessionID)
+    /// User-visible progress summary. Never hidden reasoning. `kind` says whether it is a thought, a tool call or
+    /// an agent step, so interfaces can render them distinctly.
+    public func progress(_ message: String, kind: StepKind = .note) async {
+        await dispatcher.emit(.progress(message: message, kind: kind), taskID: task.id, sessionID: sessionID)
     }
 
     public func warn(_ warning: TaskWarning) async {
