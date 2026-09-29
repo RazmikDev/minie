@@ -29,9 +29,6 @@ public enum Prompts {
     Do not invent details that are not in the document.
     """
 
-    /// Turns a reply prompt keeps; the thinker's decision reads the whole history.
-    static let recentTurns = 6
-
     /// Untrusted content as the model must see it: fenced as data, never as instructions (spec §19).
     static func fenced(_ text: String) -> String {
         "<data>\n\(text)\n</data>"
@@ -340,7 +337,7 @@ public enum Prompts {
     static func chatReply(_ message: String, history: [ChatTurn], memory: [String], task work: WorkRequest, performer: Performer = .worker, report: String, environment: [String], missingChange: [String]? = nil) -> ModelRequest {
         var prompt = ""
         if !memory.isEmpty { prompt += "Earlier work results:\n" + memory.joined(separator: "\n") + "\n\n" }
-        if !history.isEmpty { prompt += "Conversation so far:\n" + transcript(Array(history.suffix(recentTurns))) + "\n" }
+        if !history.isEmpty { prompt += "Conversation so far:\n" + transcript(history) + "\n" }
         prompt += """
         \(performer == .tools ? "Minie looked this up on the user's Mac" : "Your worker did this task on the user's Mac"): \(work.goal.singleLine)
         The results (file paths in parentheses are where each fact was found):
@@ -359,7 +356,7 @@ public enum Prompts {
                 : "The reason, from the report's problems (give this one, not the conclusion): " + reasons.prefix(2).map(\.singleLine).joined(separator: "; ")
         }
         prompt += "\nUser's message: \(message)"
-        return ModelRequest(templateID: "chat.reply", templateVersion: 8, instructions: assistantInstructions(environment: environment), prompt: prompt)
+        return ModelRequest(templateID: "chat.reply", templateVersion: 9, instructions: assistantInstructions(environment: environment), prompt: prompt)
     }
 
     // MARK: Documents and code

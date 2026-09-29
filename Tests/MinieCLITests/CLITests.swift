@@ -106,10 +106,10 @@ import Testing
         #expect(stripped(ChatLoop.contextLine(ContextUse(tokens: 812, window: 4096, estimated: true))) == "context ≈812 / 4096 tokens · 20%")
     }
 
-    /// Nearly full from the chat's prompt budget (three quarters of the window), where older turns start giving way.
-    @Test func nearlyFullFromThePromptBudget() {
-        #expect(!ContextUse(tokens: 3071, window: 4096).isNearlyFull)
-        #expect(ContextUse(tokens: 3072, window: 4096).isNearlyFull)
+    /// Yellow once full: older turns were left out.
+    @Test func fullIsYellow() {
+        #expect(ChatLoop.contextLine(ContextUse(tokens: 3000, window: 4096)) == Style.dim("context 3000 / 4096 tokens · 73%"))
+        #expect(ChatLoop.contextLine(ContextUse(tokens: 3000, window: 4096, isFull: true)) == Style.yellow("context 3000 / 4096 tokens · 73%"))
     }
 }
 

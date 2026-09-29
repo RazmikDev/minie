@@ -97,16 +97,17 @@ import Testing
         #expect(thanks.model.requests.map(\.templateID) == ["think.decide", "respond"], "one pass and the answer")
     }
 
-    @Test func replyContextGivesWayToTheReport() {
-        let memory = (1 ... 6).map { "memory entry \($0) " + String(repeating: "x", count: 300) }
-        let history = (1 ... 6).map { ChatTurn(role: $0 % 2 == 1 ? .user : .assistant, text: String(repeating: "h", count: 300)) }
-        let (keptMemory, keptHistory) = ChatContext.fit(memory: memory, history: history, available: 500)
-        #expect(keptMemory.count == 2, "memory is trimmed to a floor of two entries first")
-        #expect(keptHistory.count < history.count)
-        let cost = keptMemory.reduce(0) { $0 + TokenEstimate.tokens($1) + 2 } + keptHistory.reduce(0) { $0 + TokenEstimate.tokens($1.text) + 4 }
-        #expect(cost <= 500)
-        let (all, whole) = ChatContext.fit(memory: memory, history: history, available: 100_000)
-        #expect(all.count == 6 && whole.count == 6)
+    /// One rule: the newest turns that fit, results included, oldest first.
+    @Test func theChatYieldsOldestFirst() {
+        let history = (1 ... 6).map { ChatTurn(role: $0 % 2 == 1 ? .user : .assistant, text: "turn \($0) " + String(repeating: "h", count: 300),
+                                               found: $0 % 2 == 0 ? String(repeating: "f", count: 300) : nil) }
+        let prompt = { (turns: [ChatTurn]) in Prompts.respond("next?", history: turns, memory: turns.compactMap(\.found)) }
+        let budget = prompt([]).tokens + 500
+        let kept = ChatContext.recent(history, fitting: budget, in: prompt)
+        #expect(kept == Array(history.suffix(kept.count)), "a contiguous tail, in order")
+        #expect(!kept.isEmpty && kept.count < history.count && kept.last?.text.hasPrefix("turn 6") == true)
+        #expect(prompt(kept).tokens <= budget, "the prompt as built fits")
+        #expect(ChatContext.recent(history, fitting: 100_000, in: prompt) == history)
     }
 
     @Test func searchTermsFindIdentifiersQuotesAndFileNames() {

@@ -17,22 +17,28 @@ public struct ChatTurn: Codable, Sendable, Hashable {
     /// False for direct answers: those are the model's words only and never evidence that anything exists or was
     /// done, so the thinker is shown which is which.
     @Default public var checked: Bool
+    /// For an assistant turn answered from tools or a worker: the compact results it was written from (a labeled
+    /// `WorkReport` rendering, never raw output). It travels with its turn, so the chat is one list that yields
+    /// oldest first.
+    public var found: String?
 
-    public init(role: Role, text: String, checked: Bool = false) {
+    public init(role: Role, text: String, checked: Bool = false, found: String? = nil) {
         self.role = role
         self.text = text
         self.checked = checked
+        self.found = found
     }
+
+    /// What the turn costs in a prompt, results included.
+    var tokens: Int { TokenEstimate.tokens(text) + (found.map(TokenEstimate.tokens) ?? 0) + 4 }
 }
 
 /// Root → thinker: the message (the session request) with what the root knows: the conversation it keeps and the
 /// environment facts its reply sees. Headless roots send the conversation empty.
 public struct ThinkRequest: Codable, Sendable, Hashable {
-    /// The root's whole history, oldest first, already trimmed to its context budget. The thinker reads all of it,
-    /// not only the last turns: a correction ("but Tuesday is today") means something only against what came before.
+    /// The root's whole chat, oldest first. The thinker reads as much of it as fits, newest turns first: a
+    /// correction ("but Tuesday is today") means something only against what came before.
     @Default public var history: [ChatTurn]
-    /// Compact results of earlier work, oldest first.
-    @Default public var memory: [String]
     /// Trusted facts about now, this Mac and this session, as the reply sees them (today's date, the dates the
     /// message names). Without them the thinker passed "yesterday" on unresolved, and a worker took today's commit
     /// for yesterday's.
@@ -40,9 +46,8 @@ public struct ThinkRequest: Codable, Sendable, Hashable {
     /// Act even when the wording does not look like it needs tools (`--agent`).
     @Default public var forceAct: Bool
 
-    public init(history: [ChatTurn] = [], memory: [String] = [], environment: [String] = [], forceAct: Bool = false) {
+    public init(history: [ChatTurn] = [], environment: [String] = [], forceAct: Bool = false) {
         self.history = history
-        self.memory = memory
         self.environment = environment
         self.forceAct = forceAct
     }
@@ -71,13 +76,16 @@ public struct Decision: Codable, Sendable, Hashable {
     public var work: WorkRequest?
     /// Why, in a few words (for progress and diagnostics), e.g. "change request", "model: answer directly".
     public var reason: String
+    /// How much of the window the chat took in the thinker's decision prompt.
+    public var contextUse: ContextUse?
 
-    public init(kind: Kind, goal: String = "", calls: [ToolCall] = [], work: WorkRequest? = nil, reason: String) {
+    public init(kind: Kind, goal: String = "", calls: [ToolCall] = [], work: WorkRequest? = nil, reason: String, contextUse: ContextUse? = nil) {
         self.kind = kind
         self.goal = goal
         self.calls = calls
         self.work = work
         self.reason = reason
+        self.contextUse = contextUse
     }
 
     public static func respond(_ reason: String) -> Decision { Decision(kind: .respond, reason: reason) }
@@ -253,8 +261,8 @@ struct WorkOutcome: Sendable {
 }
 
 /// Root → interface: what a chat turn or a headless request produced. Only `reply` is for the user; `memory` is
-/// what the chat agent keeps for later turns; `report` is the worker's, for machine-readable output; `contextUse`
-/// is how much of the model's window the chat's own context took this turn.
+/// the compact results the reply's turn keeps for later turns; `report` is the worker's, for machine-readable
+/// output; `contextUse` is how much of the model's window the chat took this turn.
 public struct Reply: Codable, Sendable, Hashable {
     public var reply: String
     public var memory: String?
@@ -274,30 +282,29 @@ public struct Reply: Codable, Sendable, Hashable {
     }
 }
 
-/// The chat's own context on one turn: the prompt it answered from (instructions, facts, memory, history, the
-/// message and any report) plus its answer, against the model's window. The thinker's and the worker's contexts
-/// are their own and not counted.
+/// The chat's context: the thinker's decision prompt (instructions, facts, the chat as far as it fits, the message)
+/// against the model's window. It is the one prompt that reads the whole chat; once the chat outgrows it, it stays
+/// full and each new turn pushes the oldest out.
 public struct ContextUse: Codable, Sendable, Hashable {
     public var tokens: Int
     public var window: Int
-    /// True when the model reported no token counts and `tokens` is Minie's own estimate.
+    /// True when `tokens` is Minie's own estimate, the one the chat is fitted with.
     public var estimated: Bool
+    /// Older turns were left out to fit.
+    public var isFull: Bool
 
-    public init(tokens: Int, window: Int, estimated: Bool = false) {
+    public init(tokens: Int, window: Int, estimated: Bool = false, isFull: Bool = false) {
         self.tokens = tokens
         self.window = window
         self.estimated = estimated
+        self.isFull = isFull
     }
 
-    /// The model's counts for `request` and its answer, else the estimate the chat budgets with.
-    init(_ request: ModelRequest, answer: String, usage: TokenUsage?, window: Int) {
-        let estimate = TokenEstimate.tokens(request.instructions) + TokenEstimate.tokens(request.prompt) + TokenEstimate.tokens(answer)
-        self.init(tokens: usage?.total ?? estimate, window: window, estimated: usage == nil)
+    /// The estimate for `request`, the prompt the chat was fitted into.
+    init(_ request: ModelRequest, window: Int, isFull: Bool) {
+        self.init(tokens: request.tokens, window: window, estimated: true, isFull: isFull)
     }
 
-    /// Share of the window in use, 0…1 (more when the model overran it).
+    /// Share of the window in use, 0…1.
     public var fraction: Double { window > 0 ? Double(tokens) / Double(window) : 0 }
-
-    /// At or past the chat's prompt budget: to fit, later turns leave older history and memory out.
-    public var isNearlyFull: Bool { tokens >= ChatAgent.promptBudget(contextTokens: window) }
 }

@@ -30,6 +30,8 @@ public struct ThinkHandler: TaskHandler {
 final class ThinkerAgent: LocalAgent, @unchecked Sendable {
     /// Extra passes the model may ask for after the first.
     static let maxExtraPasses = 3
+    /// The chat's share of the window in the last decision prompt.
+    private var contextUse: ContextUse?
 
     init(_ context: TaskContext) {
         super.init(context, role: "Thinker")
@@ -37,6 +39,7 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
 
     func decide(_ request: ThinkRequest) async -> Decision {
         var decision = await choose(request)
+        decision.contextUse = contextUse
         // A worker has no clock and never sees the conversation: the dates its task names travel as the days they
         // mean. Without them a worker took today's commit for yesterday's.
         if var work = decision.work, let dates = await namedDates(in: [work.goal] + work.context) {
@@ -110,19 +113,20 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
         return verdict
     }
 
-    /// The decision prompt with as much of the chat's conversation as fits the window: the whole history, not only
-    /// its last turns, with memory yielding first (down to two entries), then the oldest turns.
+    /// The decision prompt with as much of the chat as fits the window: the newest turns, with the results they
+    /// were answered from.
     private func decisionPrompt(_ request: ThinkRequest, message: String, entries: [String], earlier: [ThinkerVerdict]) async -> ModelRequest {
-        func prompt(_ history: [ChatTurn], _ memory: [String]) -> ModelRequest {
-            Prompts.decide(message, history: history, memory: memory, environment: request.environment,
+        func prompt(_ history: [ChatTurn]) -> ModelRequest {
+            Prompts.decide(message, history: history, memory: history.compactMap(\.found), environment: request.environment,
                            workingDirectory: context.workingDirectory, entries: entries, repository: Self.repositoryRoot(of: context.workingDirectory),
                            constants: context.constants,
                            earlier: earlier.map(\.rendered))
         }
-        let fixed = prompt([], [])
-        let available = ChatAgent.promptBudget(contextTokens: await contextTokens()) - TokenEstimate.tokens(fixed.instructions) - TokenEstimate.tokens(fixed.prompt)
-        let (memory, history) = ChatContext.fit(memory: request.memory, history: request.history, available: available)
-        return prompt(history, memory)
+        let window = await contextTokens()
+        let history = ChatContext.recent(request.history, fitting: ChatAgent.promptBudget(contextTokens: window), in: prompt)
+        let decide = prompt(history)
+        contextUse = ContextUse(decide, window: window, isFull: history.count < request.history.count)
+        return decide
     }
 
     // MARK: The tools path

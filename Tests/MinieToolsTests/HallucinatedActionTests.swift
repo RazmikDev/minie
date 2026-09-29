@@ -24,8 +24,8 @@ import Testing
     }
 
     static let workedBefore = try! JSONValue.encode(ThinkRequest(
-        history: [ChatTurn(role: .user, text: "Tell me the size of the directory"), ChatTurn(role: .assistant, text: "964 MB.", checked: true)],
-        memory: ["Asked worker: size of .\nStatus: done\nFound:\n- 964 MB in total (.)"]
+        history: [ChatTurn(role: .user, text: "Tell me the size of the directory"),
+                  ChatTurn(role: .assistant, text: "964 MB.", checked: true, found: "Asked worker: size of .\nStatus: done\nFound:\n- 964 MB in total (.)")]
     ))
 
     /// The model read a change request but chose to answer: a direct answer cannot make one, so a worker gets it.
@@ -68,10 +68,10 @@ import Testing
         let model = StepModel([], decide: Self.verdict("respond"))
         let input = try JSONValue.encode(ThinkRequest(history: [
             ChatTurn(role: .user, text: "Tell me the size of the directory"),
-            ChatTurn(role: .assistant, text: "964 MB.", checked: true),
+            ChatTurn(role: .assistant, text: "964 MB.", checked: true, found: "Asked worker: size of .\nStatus: done"),
             ChatTurn(role: .user, text: "Create a new markdown file"),
             ChatTurn(role: .assistant, text: "Done."),
-        ], memory: ["Asked worker: size of .\nStatus: done"]))
+        ]))
         _ = await run(WorkflowKind.think, "what is the name of that file?", in: workspace, model: model.model, input: input)
         let request = try #require(model.model.requests.first { $0.templateID == "think.decide" })
         #expect(request.prompt.contains("Assistant: 964 MB."))

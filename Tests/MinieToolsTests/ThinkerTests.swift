@@ -51,11 +51,11 @@ import Testing
     @Test func followUpsAfterWorkAreDecidedByTheModel() async throws {
         let workspace = try Workspace()
         try FileManager.default.createDirectory(atPath: workspace.root + "/Sources", withIntermediateDirectories: true)
-        let history = [ChatTurn(role: .user, text: "What's the size of the directory?"), ChatTurn(role: .assistant, text: "It has 5 items.")]
-        let memory = ["Asked worker: size of the directory\nStatus: done\nFound:\n- 5 items (.)"]
+        let history = [ChatTurn(role: .user, text: "What's the size of the directory?"),
+                       ChatTurn(role: .assistant, text: "It has 5 items.", checked: true, found: "Asked worker: size of the directory\nStatus: done\nFound:\n- 5 items (.)")]
         let quick = Self.verdict("tools", calls: [["tool": "file_info", "path": "./Sources", "query": ""]])
         let model = StepModel([], decide: quick)
-        let input = try JSONValue.encode(ThinkRequest(history: history, memory: memory))
+        let input = try JSONValue.encode(ThinkRequest(history: history))
         let decided = try decision(await run(WorkflowKind.think, "Not the count, but size", in: workspace, model: model.model, input: input))
         #expect(decided.kind == .tools)
         #expect(decided.calls == [ToolCall(tool: .fileInfo, path: "./Sources")])
@@ -134,41 +134,45 @@ import Testing
         #expect(model.requests.map(\.templateID) == ["think.decide", "respond"])
     }
 
-    @Test func chatSessionFoldsTurnsInAndStaysBounded() async throws {
+    @Test func chatSessionKeepsTheWholeChat() async throws {
         let workspace = try Workspace()
         let model = FakeModel(reply: "ok")
-        var session = ChatSession(maxTurns: 4)
-        for index in 1 ... 3 {
+        var session = ChatSession()
+        for index in 1 ... 12 {
             let result = await run(WorkflowKind.chat, "hello \(index)", in: workspace, model: model, input: try JSONValue.encode(session.input()))
             #expect(session.record(message: "hello \(index)", result: result) == "ok")
         }
-        #expect(session.history.count == 4, "two turns of two entries each are kept")
-        #expect(session.history.first?.text == "hello 2")
-        // The last chat turn saw the earlier exchange.
-        #expect(model.requests.last?.prompt.contains("User: hello 2") == true)
+        #expect(session.history.count == 24, "nothing is dropped from the session; prompts take what fits")
+        // The last turn's thinker saw the first exchange.
+        #expect(model.requests.last { $0.templateID == "think.decide" }?.prompt.contains("User: hello 1\n") == true)
         session.reset()
         #expect(session.isEmpty)
     }
 
-    /// Each answer measures the chat's own context with the model's counts (the thinker's generations are its own),
-    /// and the session keeps the last turn's until a reset.
-    @Test func chatTurnsReportTheChatsOwnContext() async throws {
+    /// The chat's context is the thinker's decision prompt: it grows with the chat, and once the chat outgrows the
+    /// prompt it stays full, with the newest turns in it.
+    @Test func theChatsContextGrowsThenStaysFull() async throws {
         let workspace = try Workspace()
-        let model = FakeModel(contextTokens: 4096) { _ in .text(["Hello there."]) }
+        let model = FakeModel(contextTokens: 4096) { _ in .text(["Hello there, " + String(repeating: "y", count: 400)]) }
         var session = ChatSession()
         #expect(session.contextUse == nil)
-        for message in ["hello", "and again"] {
+        var uses: [ContextUse] = []
+        for index in 1 ... 12 {
+            let message = "message \(index) " + String(repeating: "x", count: 400)
             let result = await run(WorkflowKind.chat, message, in: workspace, model: model, input: try JSONValue.encode(session.input()))
-            let before = session.contextUse
             session.record(message: message, result: result)
-            let answer = try #require(model.requests.last)
-            #expect(answer.templateID == "respond")
-            // The fake counts a token per four bytes of the prompt and of the answer.
+            let decide = try #require(model.requests.last { $0.templateID == "think.decide" })
             let use = try #require(session.contextUse)
-            #expect(use == ContextUse(tokens: answer.prompt.utf8.count / 4 + "Hello there.".utf8.count / 4, window: 4096))
-            if let before { #expect(use.tokens > before.tokens, "the second turn carries the first") }
+            #expect(use == ContextUse(tokens: decide.tokens, window: 4096, estimated: true, isFull: use.isFull))
+            #expect(decide.prompt.contains("message \(index) "), "the new message is always in")
+            uses.append(use)
         }
-        #expect(session.contextUse?.isNearlyFull == false)
+        #expect(uses[1].tokens > uses[0].tokens, "the second turn carries the first")
+        #expect(!uses[0].isFull)
+        let last = try #require(uses.last)
+        #expect(last.isFull && last.tokens <= ChatAgent.promptBudget(contextTokens: 4096), "full, and within the prompt budget")
+        let decide = try #require(model.requests.last { $0.templateID == "think.decide" }?.prompt)
+        #expect(decide.contains("User: message 11 ") && !decide.contains("User: message 1 "), "the newest turns, the oldest left out")
         session.reset()
         #expect(session.contextUse == nil)
     }
@@ -295,9 +299,9 @@ enum EventRendererLike {
 
     static let commitTurns = [
         ChatTurn(role: .user, text: "Bring me the last commit from yesterday"),
-        ChatTurn(role: .assistant, text: "The last commit from yesterday is f0e8e57, made on 29 September 2026.", checked: true),
+        ChatTurn(role: .assistant, text: "The last commit from yesterday is f0e8e57, made on 29 September 2026.", checked: true,
+                 found: "Asked worker: find the last commit from yesterday\nStatus: done\nFound:\n- f0e8e57 2026-09-29 (git)"),
     ]
-    static let commitMemory = ["Asked worker: find the last commit from yesterday\nStatus: done\nFound:\n- f0e8e57 2026-09-29 (git)"]
 
     static var yesterday: String {
         let date = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
@@ -312,7 +316,7 @@ enum EventRendererLike {
         }
         let model = StepModel([], decide: ThinkerTests.verdict("respond"))
         let facts = ["Current date and time: It is Tuesday, 29 September 2026, 17:25 CEST."]
-        _ = try await run("and the first one?", in: workspace, model: model.model, input: ThinkRequest(history: history, memory: Self.commitMemory, environment: facts))
+        _ = try await run("and the first one?", in: workspace, model: model.model, input: ThinkRequest(history: Self.commitTurns + history, environment: facts))
         let request = try #require(model.model.requests.first { $0.templateID == "think.decide" })
         #expect(request.prompt.contains("User: Question 1 about the files") && request.prompt.contains("Assistant (answered without checking the Mac): Answer 5."), "\(request.prompt)")
         #expect(request.prompt.contains("- Current date and time: It is Tuesday, 29 September 2026"), "\(request.prompt)")
@@ -335,7 +339,7 @@ enum EventRendererLike {
         let workspace = try Workspace()
         let model = StepModel([], decide: ThinkerTests.verdict("worker", goal: "Find the last commit made on 28 September 2026"))
         let decided = try await run("But Tuesday is today - I need the commit from yesterday", in: workspace, model: model.model,
-                                    input: ThinkRequest(history: Self.commitTurns, memory: Self.commitMemory))
+                                    input: ThinkRequest(history: Self.commitTurns))
         #expect(decided.kind == .worker && decided.reason == "model: worker")
         #expect(decided.work?.goal == "Find the last commit made on 28 September 2026")
         #expect(decided.work?.mayChange == false)

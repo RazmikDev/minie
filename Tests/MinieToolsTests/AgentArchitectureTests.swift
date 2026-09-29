@@ -160,7 +160,7 @@ final class ScriptedModel: Sendable {
     @Test func memoryFromEarlierWorkReachesLaterReplies() async throws {
         let workspace = try Workspace()
         let model = ScriptedModel()
-        _ = await run("and its unit?", in: workspace, model: model, input: .init(history: [ChatTurn(role: .user, text: "x")], memory: ["Asked worker: find NEEDLE\nS done\nF NEEDLE value is 42 @big.log:L7"]))
+        _ = await run("and its unit?", in: workspace, model: model, input: .init(history: [ChatTurn(role: .user, text: "x"), ChatTurn(role: .assistant, text: "42.", checked: true, found: "Asked worker: find NEEDLE\nS done\nF NEEDLE value is 42 @big.log:L7")]))
         let decide = try #require(model.prompts("think.decide").first?.prompt)
         #expect(decide.contains("F NEEDLE value is 42"), "earlier work reaches the thinker's decision")
     }

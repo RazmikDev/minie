@@ -210,15 +210,14 @@ final class EditingPrompter: PermissionPrompter, Sendable {
     }
 
     @Test func respondKeepsRecentHistoryWithinBudget() async throws {
-        let model = FakeModel(contextTokens: 400, respond: { _ in .text(["ok"]) })
-        let history = (0 ..< 40).map { ChatTurn(role: $0 % 2 == 0 ? .user : .assistant, text: "turn \($0) " + String(repeating: "x", count: 60)) }
+        let model = FakeModel(contextTokens: 4000, respond: { _ in .text(["ok"]) })
+        let history = (0 ..< 40).map { ChatTurn(role: $0 % 2 == 0 ? .user : .assistant, text: "turn \($0) " + String(repeating: "x", count: 300)) }
         let result = await run(WorkflowKind.chat, input: try JSONValue.encode(ChatHandler.Input(history: history)), policy: SessionPolicy(), model: model, text: "latest?")
         #expect(result.status == .completed)
         let prompt = try #require(model.requests.first { $0.templateID == "respond" }?.prompt)
         #expect(prompt.contains("turn 39"))
         #expect(!prompt.contains("turn 0 "))
         #expect(prompt.hasSuffix("latest?"))
-        #expect(result.warnings.contains { $0.code == "contextTrimmed" })
     }
 
     @Test func chunkerCoversEveryLineOnce() {

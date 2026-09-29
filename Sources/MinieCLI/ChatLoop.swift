@@ -5,7 +5,7 @@ import MinieWorkflows
 
 /// `minie` (or `minie chat`): one session per turn, Ctrl-C cancels the turn not the chat. The conversation lives
 /// here, in a `ChatSession`; the chat agent gets it as input each turn and never sees raw tool output. After each
-/// turn the chat's own context is shown against the model's window.
+/// turn the chat's context is shown against the model's window.
 enum ChatLoop {
     static func run(_ runtime: CLIRuntime) async -> Never {
         guard isatty(STDIN_FILENO) == 1 else {
@@ -33,11 +33,11 @@ enum ChatLoop {
         exit(ExitCode.completed)
     }
 
-    /// "context 812 / 4096 tokens · 20%": dim, yellow once the chat's prompt budget is used up (later turns leave
-    /// older history and memory out). "≈" marks Minie's estimate when the model reported no counts.
+    /// "context 812 / 4096 tokens · 20%": how much of the window the chat takes in the thinker's prompt. Dim, yellow
+    /// once it is full (the oldest turns are left out). "≈" marks Minie's estimate.
     static func contextLine(_ use: ContextUse) -> String {
         let percent = Int((use.fraction * 100).rounded())
         let line = "context \(use.estimated ? "≈" : "")\(use.tokens) / \(use.window) tokens · \(percent)%"
-        return use.isNearlyFull ? Style.yellow(line) : Style.dim(line)
+        return use.isFull ? Style.yellow(line) : Style.dim(line)
     }
 }
