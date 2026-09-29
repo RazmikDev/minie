@@ -2,6 +2,8 @@
 
 **Status:** Accepted (Phase 2, 2026-09-29). Amends spec §11.2 and §21 defaults.
 
+**Superseded by ADR-0014:** the generation limit and the session deadline no longer exist, even as options.
+
 ## Context
 Every profile capped model generations (Instant 2, Standard 12, Thorough 32) and wall-clock time (60, 180 and
 600 s). The on-device model costs nothing per call, and those numbers were tunable guesses, not measured limits.

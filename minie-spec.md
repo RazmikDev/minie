@@ -355,6 +355,8 @@ Use bounded event buffers with backpressure; progress events may be coalesced, b
 
 ## 11. Task and Dispatcher Model
 
+> As built (ADR-0014): children run side by side without sibling dependencies, tasks are pending, running or finished, slots serve waiters in arrival order, and the session bounds tasks, tool calls, depth, fan-out and retries. There is no session deadline, per-task budget or generation limit; generations, tool calls and approvals each have a timeout.
+
 Illustrative domain contract:
 
 ```swift
@@ -623,6 +625,8 @@ Before mutation, Minie MUST inspect repository state, record HEAD/index/worktree
 Use an installed, discovered Git executable; Git availability is optional for the rest of Minie. No automatic installation. Restrict pager, external diff/textconv, hooks, credential helpers, and configuration-triggered execution for inspection commands; apply the shell privilege rule when behavior cannot be constrained. Commit hooks and submodule/network operations have separately declared effects. Push/remote mutation and history rewrite remain separate permissions, even if invoked through Git or shell.
 
 ### 15.5 Internet Search and HTTP
+
+> As built (ADR-0013, ADR-0014): the network policy is offline or ask before each site, with approvals for at most the session. The other presets return with a search tool.
 
 Internet access is a retrieval capability, not an inference provider.
 

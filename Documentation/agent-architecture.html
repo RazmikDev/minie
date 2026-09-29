@@ -618,7 +618,7 @@
           <line class="edge" x1="720" y1="150" x2="758" y2="223" marker-end="url(#arrow-t)"></line>
         </svg>
       </div>
-      <figcaption>Each pass is one greedy generation whose fields come in order, so the action rests on the reasoning written before it. A later pass is told to check the earlier ones against the conversation and the facts, and to correct them. An extra pass runs only while two generations stay free for what follows.</figcaption>
+      <figcaption>Each pass is one greedy generation whose fields come in order, so the action rests on the reasoning written before it. A later pass is told to check the earlier ones against the conversation and the facts, and to correct them.</figcaption>
     </figure>
     <p>No wording rule routes a message: a greeting, a haiku and a Git question cost the same decision. The code adds one constraint. A change to the Mac needs a worker, because neither a direct answer nor a read-only lookup can make one. The goal is written for an actor that cannot see the conversation, with "it", "that file" and "yesterday" spelled out. The user's own words and the resolved dates travel with it.</p>
   </section>
@@ -706,13 +706,13 @@
       <table class="fails">
         <thead><tr><th>Where</th><th>What happens</th><th>Continues at step</th></tr></thead>
         <tbody>
-          <tr><td>Thinker</td><td>No pass is usable: the model failed or the budget is spent. The decision is <code>respond</code>.</td><td class="nowrap">8a</td></tr>
+          <tr><td>Thinker</td><td>No pass is usable: the model failed. The decision is <code>respond</code>.</td><td class="nowrap">8a</td></tr>
           <tr><td>Thinker</td><td>A pass reads a change on the Mac. The action is <code>worker</code>, whatever the pass chose.</td><td class="nowrap">8c</td></tr>
           <tr><td>Thinker</td><td><code>tools</code>, but no call survives vetting. The decision becomes <code>worker</code> with the same goal.</td><td class="nowrap">8c</td></tr>
           <tr><td>Chat</td><td>The thinker returns no decision. The chat answers directly.</td><td class="nowrap">8a</td></tr>
-          <tr><td>Worker</td><td>The tools selector cannot be paid for or picks nothing. The worker is offered every tool its change intent allows.</td><td class="nowrap">10</td></tr>
+          <tr><td>Worker</td><td>The tools selector picks nothing. The worker is offered every tool its change intent allows.</td><td class="nowrap">10</td></tr>
           <tr><td>Worker</td><td>The gate refuses a call, or a failed call is repeated unchanged. The call and the reason join the scratchpad for the next round to correct, up to three refusals.</td><td class="nowrap">11, next round</td></tr>
-          <tr><td>Worker</td><td>A step cannot be used (the model failed, or its output does not decode), or the rounds, working memory or budget run out. The rounds stop, and the report says why and keeps what was found.</td><td class="nowrap">12</td></tr>
+          <tr><td>Worker</td><td>A step cannot be used (the model failed, or its output does not decode), or the rounds or working memory run out. The rounds stop, and the report says why and keeps what was found.</td><td class="nowrap">12</td></tr>
           <tr><td>Worker</td><td>A sub-worker does not finish. Its part is reported as not available.</td><td class="nowrap">11, next round</td></tr>
           <tr><td>Extractor</td><td>A large output cannot be condensed. Its beginning is kept, with a warning, rather than dropped.</td><td class="nowrap">the round goes on</td></tr>
           <tr><td>Chat</td><td>The worker's task fails. The chat gets a failed report with the failures as its problems.</td><td class="nowrap">13</td></tr>
@@ -860,7 +860,7 @@
         </tbody>
       </table>
     </div>
-    <p>Paths are in <code>Sources/MinieActors</code> unless a module is named, one Swift file per name. The generation counts come from the code, not from measurement: the design of ADR-0011 has not been measured on the Mac yet. Generations and session time are unlimited by default (ADR-0009). A turn is bounded by tasks, tool calls, depth and fan-out: one standard budget allows 32 tasks, 32 tool calls, 8 children per task and a tree 4 levels below the chat. The model serves one generation at a time, and a generation stuck for more than 120 s is abandoned so the queue keeps moving.</p>
+    <p>Paths are in <code>Sources/MinieActors</code> unless a module is named, one Swift file per name. The generation counts come from the code, not from measurement: the design of ADR-0011 has not been measured on the Mac yet. Generations and session time are not limited (ADR-0014). A turn is bounded by tasks, tool calls, depth and fan-out: one standard budget allows 32 tasks, 32 tool calls, 8 children per task and a tree 4 levels below the chat. The model serves one generation at a time, and a generation stuck for more than 120 s is abandoned so the queue keeps moving.</p>
   </section>
 </main>
 </html>
