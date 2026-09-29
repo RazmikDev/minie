@@ -114,13 +114,13 @@ struct ThinkerVerdict: Codable, Hashable, Sendable {
     }
 
     static let schema = StructuredSchema.object(name: "ThinkerDecision", description: "How Minie handles the latest message.", properties: [
-        .init("needs", .string(), description: "One sentence: what the user needs now. Name exact names, paths and dates only when the message is about them (then a date, never \"yesterday\")."),
-        .init("known", .string(), description: "One sentence: what the conversation and the results of earlier work already establish about it, or \"nothing\". Claims from replies that never checked the Mac do not count."),
+        .init("needs", .string(), description: "One sentence: what the user needs now, with every reference resolved."),
+        .init("known", .string(), description: "One sentence: what earlier results already establish about it, or \"nothing\"; replies that never checked the Mac do not count."),
         .init("missing", .string(), description: "One sentence: what must still be looked at or done on this Mac to answer, Minie's own tools and what this session allows included, or \"nothing\" when the answer is complete without touching the Mac."),
         .init("changes_mac", .boolean(), description: "True only if the user asks Minie to make a change: create, edit, move, copy, delete or run something. Questions about changes that already happened (Git changes, what changed) are false."),
-        .init("action", .string(choices: Decision.Kind.allCases.map(\.rawValue)), description: "respond when nothing is missing; tools when one to three independent read-only lookups supply it; worker for everything else (several dependent steps, a search through many files, a change, a command, a web page)."),
-        .init("goal", .string(), description: "The self-contained task: what to find out or do now, written for an agent that cannot see the conversation. It asks for exactly what the user asked, no narrower and no wider: the names, paths and dates the message refers to, written out, and no date limit, file or condition the user did not ask for. Write it for every action."),
-        .init("think_more", .boolean(), description: "True only if you are not sure this is the right action and another look would change it: the message is ambiguous, refers to something you have not pinned down, or the earlier thinking shown missed something. False when it is clear, as for greetings, thanks and plain requests."),
+        .init("action", .string(choices: Decision.Kind.allCases.map(\.rawValue)), description: "respond, tools or worker, as the instructions define them."),
+        .init("goal", .string(), description: "The self-contained task for an agent that cannot see the conversation: what to find out or do now, exactly as the user asked it, with every reference written out. Write it for every action."),
+        .init("think_more", .boolean(), description: "True only if another look could change the action: the message is ambiguous, refers to something not pinned down, or the earlier thinking missed something. False when it is clear."),
     ])
 }
 
