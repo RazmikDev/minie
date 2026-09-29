@@ -266,6 +266,8 @@ Choose deterministically where possible: deterministic operation → one local-m
 
 Multi-agent execution is a fallback for genuinely complex work, not the default behavior.
 
+As built (ADR-0011): every message takes one path, chat → thinker → action → reply. The thinker's model chooses the smallest sufficient action: `respond` (one generation), `tools` (up to three read-only calls the chat runs itself) or `worker` (a bounded task graph with sub-workers and extractors). Deterministic code gathers context and enforces safety; it does not route messages.
+
 ## 8. High-Level Architecture
 
 Use a small set of modules with one-way dependencies:
@@ -273,9 +275,10 @@ Use a small set of modules with one-way dependencies:
 | Module | Responsibility | Depends on |
 |---|---|---|
 | `MinieCore` | Domain types, dispatcher, context selection, budgets, permissions, persistence contracts, event stream | Foundation, SQLite store adapter; no UI or model SDK types in public contracts |
-| `MinieModels` | Apple model adapter, prompts, guided-generation schemas, agent definitions | Core, Foundation Models |
+| `MinieModels` | Apple model adapter and SDK schema mapping | Core, Foundation Models |
 | `MinieTools` | Files, text, shell, Git, search, HTTP, later browser adapter | Core, relevant platform APIs |
-| CLI / app / later ACP adapter | Compose the runtime and present its events | Core, Models, Tools |
+| `MinieActors` | The actors (chat, thinker, worker, tools selector, extractor), the messages between them, their prompts and guided-generation types, and the calls they make; model-agnostic through Core's `ModelClient` (ADR-0003, ADR-0012) | Core, Tools |
+| CLI / app / later ACP adapter | Compose the runtime and present its events | Core, Models, Tools, Actors |
 
 Platform adapters, storage, and observability begin as internal components. Split them into separate packages only when compilation boundaries or reuse justify it. Core defines narrow injectable model/tool/store interfaces, allowing deterministic tests without a model or network. This is an Apple-platform architecture, not a general plugin framework.
 
@@ -451,6 +454,15 @@ Initial logical agent roles (definitions/prompt templates, not mandatory separat
 The planner only creates a typed task graph. It has no tool access. Treat its output as a proposal and validate it before admission.
 
 Keep `Generable` and framework-specific schemas in `MinieModels`; map validated output into Core domain types. Typed generation does not prove semantic correctness. Use deterministic classification, validation, and recovery before invoking their model-backed counterparts. Free-form user-facing text is allowed; plans and executable arguments require typed validation.
+
+As built (ADR-0008, ADR-0011, ADR-0012), the roles are five actors in `MinieActors`, each a short-lived dispatcher task:
+- the **thinker** is the intent classifier and planner: it reads the message and decides, as a typed `Decision`, whether to answer, look up, or hand a task to a worker;
+- the **tools selector** names the tools a task needs;
+- the **worker** is the tool-call agent: it reasons in bounded rounds, splits independent parts into sub-workers and reports a typed `WorkReport`;
+- the **extractor** condenses large outputs into facts with their sources;
+- the **chat** synthesizes the reply from the results.
+
+Validation and recovery are deterministic (`CallVetting`; refused calls go back to the worker with their reason). The agent definition above is realized as `TaskActor`: each actor declares its typed request and response, its name and its retry safety, and one `ActorHandler` runs them all within the session's budget. Proposed subtasks are validated by the dispatcher before admission. `Documentation/agent-architecture.html` shows the control flow between the actors.
 
 For the initial release, use an explicit model → proposed tool call → dispatcher → result loop. A future native framework tool adapter MAY replace it only if every call, including parallel calls, crosses the same permission, budget, cancellation, and serialization gates. No tool callback may execute a capability directly or recursively bypass the dispatcher. Final streamed text must not be interpreted as a tool call.
 
@@ -899,9 +911,10 @@ Start with these targets and grow internal directories only as needed:
 |---|---|
 | `Package.swift` | Shared Swift package and CLI |
 | `Sources/MinieCore/` | Domain, dispatcher, context, permissions, storage, events, artifacts |
-| `Sources/MinieModels/` | Apple adapter, agent definitions, prompts, generation schemas |
+| `Sources/MinieModels/` | Apple adapter and SDK schema mapping |
 | `Sources/MinieTools/` | Files, text, shell, Git, search, HTTP; later WebKit adapter |
-| `Sources/MinieCLI/` | Commands, terminal chat, output rendering |
+| `Sources/MinieActors/` | The actors, one folder each; the messages between them; the calls they make; the prompts' shared core |
+| `Sources/MinieCLI/` | Terminal chat, one-time requests, `minie tools` and `minie doctor`, output rendering |
 | `Apps/MinieMac/` | Xcode app target, SwiftUI/AppKit, signing and entitlements |
 | `Tests/` | Unit, integration, security, model evaluations, performance |
 | `Documentation/` | Setup, protocol schemas, capability matrix, evaluation results, decisions |

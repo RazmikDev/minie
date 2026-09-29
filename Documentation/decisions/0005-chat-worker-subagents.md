@@ -4,6 +4,9 @@
 
 **Amended by ADR-0007:** the guided outputs decode into typed values (`WorkerStep`, `ThinkerVerdict`, `ExtractOutput`, `PlanOutput`) and the chat result is the typed `Reply`.
 
+**Renamed by ADR-0012:** the extraction subagent is `ExtractorActor`, started through `ChildActors`; the chat and the worker are
+`ChatActor` and `WorkerActor`.
+
 ## Context
 The on-device model has an 8K-token window. Mixing conversation, tool output and reasoning in one context wastes
 it: raw file contents crowd out the conversation, and chat history distracts tool selection.

@@ -125,6 +125,13 @@
   .n-gate { fill: var(--gate-t); stroke: var(--gate); stroke-width: 1.5; }
   .n-band { fill: var(--band); stroke: var(--rule); stroke-width: 1.2; }
   .n-base { fill: var(--panel); stroke: currentColor; stroke-width: 1.5; }
+  /* Sequence diagram: lifelines, frames around alternatives and loops, and the notes on a lifeline. */
+  .life { stroke: var(--rule); stroke-width: 1.2; stroke-dasharray: 4 4; }
+  .frame { fill: none; stroke: var(--muted); stroke-width: 1; }
+  .sep { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; }
+  .tab { fill: var(--band); stroke: var(--muted); stroke-width: 1; }
+  .t-note { font-size: 11.5px; }
+  .t-guard { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
 
   /* The actors, one card each, colored like their boxes in the diagrams. */
   .actors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; }
@@ -174,6 +181,24 @@
   }
   ol.gates b, ul.notes b { font-weight: 600; }
 
+  /* The numbered steps of one turn, matching the numbers in the sequence diagram. */
+  ol.steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; max-width: 84ch; }
+  ol.steps li {
+    display: grid;
+    grid-template-columns: 2.6em 1fr;
+    gap: 10px;
+    align-items: baseline;
+    padding: 8px 14px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+  }
+  ol.steps li.branch { margin-left: 1.25em; }
+  ol.steps li.inner { margin-left: 2.5em; }
+  ol.steps .n { font: 600 13px/1 var(--mono); color: var(--muted); }
+  ol.steps b { font-weight: 600; }
+  table.fails { min-width: 680px; }
+
   .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px; align-items: start; }
   table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; font-size: 14px; }
   table.messages { min-width: 680px; }
@@ -194,12 +219,12 @@
   <header>
     <span class="eyebrow">minie · ADR-0008 · ADR-0011 · ADR-0012 · on-device model</span>
     <h1>Minie Agent Architecture</h1>
-    <p class="lede">Every message takes the same path. The chat asks the thinker, the thinker's model thinks the message through in passes and picks one of three strategies, and the chat carries it out and replies. Each actor runs as its own dispatcher task, and every tool call crosses the same gates.</p>
+    <p class="lede">Every message takes the same path. The chat asks the thinker, the thinker's model thinks the message through in passes and picks one of three strategies, and the chat carries it out and replies. Each actor runs as its own dispatcher task and waits for the actors it asks, and every tool call crosses the same gates.</p>
   </header>
 
   <section>
     <h2>The actors</h2>
-    <p>Five kinds of actor use the on-device model. Each sees only what its role needs, so one small window is never shared between the conversation, raw tool output and reasoning.</p>
+    <p>Five actors use the on-device model: the chat, the thinker, the worker, the tools selector and the extractor. A sub-worker is a worker on one part of a task. The interface and the dispatcher around them use no model. Each actor sees only what its role needs, so one small window is never shared between the conversation, raw tool output and reasoning.</p>
     <div class="actors">
       <article class="actor">
         <h3>Interface <code>minie · minie "…"</code></h3>
@@ -266,11 +291,11 @@
         </dl>
       </article>
     </div>
-    <p>The rest is deterministic code. It gathers context or keeps calls safe, and never routes a message: <code>EnvironmentContext</code> gathers the facts, <code>Grounding</code> orients the worker, <code>CallVetting</code> gates calls, <code>ToolRunner</code> runs them through the dispatcher, <code>Scratchpad</code> holds the worker's memory and report, and <code>CommandClassifier</code> decides how a command may run.</p>
+    <p>The rest is deterministic code. It gathers context or keeps calls safe, and never routes a message: <code>EnvironmentContext</code> gathers the facts, <code>Grounding</code> orients the worker, <code>CallVetting</code> gates calls, <code>ToolRunner</code> runs them through the dispatcher, <code>Scratchpad</code> holds the calls' results and builds the report, and <code>CommandClassifier</code> decides how a command may run. <code>ChildActors</code> starts extractors and sub-workers for the chat and the worker, when the budget pays for them.</p>
   </section>
 
   <section>
-    <h2>One turn, end to end</h2>
+    <h2>Who talks to whom</h2>
     <figure>
       <div class="scroll">
         <svg viewBox="0 0 1000 625" role="img" aria-label="A message goes from the interface to the chat agent, which asks the thinker for a decision. The thinker reads the folder's entries, its Git root and resolved dates. The chat then answers directly, runs up to three read-only calls itself, or waits for a worker's report. The worker asks the tools selector for tool names, splits work to sub-workers and hands large outputs to extractors. Every call passes the call vetting gate, and every actor runs on the dispatcher.">
@@ -389,9 +414,151 @@
           <text class="t-edge" x="358" y="514">invoke</text>
         </svg>
       </div>
-      <figcaption>The chat is the only actor that talks to the user, and the thinker only decides. The dashed box is work the chat does itself: it vets the thinker's calls again, runs them and hands large outputs to extractors, without a worker. Solid arrows are requests. The dashed arrow is the worker's report coming back.</figcaption>
+      <figcaption>The chat is the only actor that talks to the user, and the thinker only decides. The dashed box is work the chat does itself: it vets the thinker's calls again, runs them and hands large outputs to extractors, without a worker. Solid arrows are requests. The dashed arrow is the worker's report coming back. The next section shows the same turn in order.</figcaption>
     </figure>
-    <p>The terminal's thinking log shows this as a stack of actors. <code>↳</code> marks an actor starting a child and <code>↲</code> the child returning. <code>◇</code> marks where control goes next, and <code>●</code> marks every generation, with the actor that asked, the prompt, the wait for the model and the time it took.</p>
+  </section>
+
+  <section>
+    <h2>One turn, in order</h2>
+    <p>Every solid arrow into an actor starts a child task. The dispatcher admits it (depth, fan-out and budget), <code>ActorHandler</code> decodes the request, creates the actor and runs it, and the parent waits for the response without holding a slot. Arrows that fan out (the tools path's calls, extractors, sub-workers) run at the same time, but every generation takes its turn on the one model slot. Dashed arrows are responses coming back.</p>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 1000 980" role="img" aria-label="The interface sends a ChatRequest to the chat, which reads the facts and sends a ThinkRequest to the thinker. The thinker reads the folder, decides in one to four passes, writes calls for the tools action, and returns a Decision. For respond, the chat answers. For tools, the chat runs up to three read-only calls and hands large outputs to extractors. For worker, the chat sends a WorkRequest; the worker asks the tools selector for tools, grounds itself, and reasons in up to five rounds of vetted calls, extractors and sub-workers, then returns a WorkReport. The chat replies from the results and returns a Reply, which the interface records.">
+          <defs>
+            <marker id="arrow-q" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"></path>
+            </marker>
+          </defs>
+
+          <!-- Lifelines -->
+          <line class="life" x1="70" y1="56" x2="70" y2="966"></line>
+          <line class="life" x1="210" y1="56" x2="210" y2="966"></line>
+          <line class="life" x1="350" y1="56" x2="350" y2="966"></line>
+          <line class="life" x1="500" y1="56" x2="500" y2="966"></line>
+          <line class="life" x1="650" y1="56" x2="650" y2="966"></line>
+          <line class="life" x1="790" y1="56" x2="790" y2="966"></line>
+          <line class="life" x1="930" y1="56" x2="930" y2="966"></line>
+
+          <rect class="node" x="8" y="16" width="124" height="40" rx="7"></rect>
+          <text class="t-title" x="70" y="33" text-anchor="middle">Interface</text>
+          <text class="t-sub" x="70" y="49" text-anchor="middle">ChatSession</text>
+          <rect class="n-chat" x="148" y="16" width="124" height="40" rx="7"></rect>
+          <text class="t-title" x="210" y="33" text-anchor="middle">Chat</text>
+          <text class="t-sub" x="210" y="49" text-anchor="middle">ChatActor</text>
+          <rect class="n-think" x="288" y="16" width="124" height="40" rx="7"></rect>
+          <text class="t-title" x="350" y="33" text-anchor="middle">Thinker</text>
+          <text class="t-sub" x="350" y="49" text-anchor="middle">ThinkerActor</text>
+          <rect class="n-work" x="438" y="16" width="124" height="40" rx="7"></rect>
+          <text class="t-title" x="500" y="33" text-anchor="middle">Worker</text>
+          <text class="t-sub" x="500" y="49" text-anchor="middle">WorkerActor</text>
+          <rect class="n-select" x="588" y="16" width="124" height="40" rx="7"></rect>
+          <text class="t-title" x="650" y="33" text-anchor="middle">Tools selector</text>
+          <text class="t-sub" x="650" y="49" text-anchor="middle">ToolsSelectorActor</text>
+          <rect class="node" x="728" y="16" width="124" height="40" rx="7"></rect>
+          <text class="t-title" x="790" y="33" text-anchor="middle">Extractor</text>
+          <text class="t-sub" x="790" y="49" text-anchor="middle">ExtractorActor</text>
+          <rect class="n-gate" x="868" y="16" width="124" height="40" rx="7"></rect>
+          <text class="t-title" x="930" y="33" text-anchor="middle">Tools</text>
+          <text class="t-sub" x="930" y="49" text-anchor="middle">via the dispatcher</text>
+
+          <!-- 1 to 7: the message reaches the thinker, and the decision comes back -->
+          <line class="edge" x1="70" y1="88" x2="208" y2="88" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="140" y="81" text-anchor="middle">1 ChatRequest</text>
+          <rect class="n-chat" x="144" y="107" width="132" height="22" rx="5"></rect>
+          <text class="t-note" x="210" y="122" text-anchor="middle">2 read the facts</text>
+          <line class="edge" x1="210" y1="150" x2="348" y2="150" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="280" y="143" text-anchor="middle">3 ThinkRequest</text>
+          <rect class="n-think" x="284" y="169" width="132" height="22" rx="5"></rect>
+          <text class="t-note" x="350" y="184" text-anchor="middle">4 folder, Git root</text>
+          <rect class="n-think" x="284" y="197" width="132" height="22" rx="5"></rect>
+          <text class="t-note" x="350" y="212" text-anchor="middle">5 decide, 1–4 passes</text>
+          <rect class="n-think" x="284" y="225" width="132" height="22" rx="5"></rect>
+          <text class="t-note" x="350" y="240" text-anchor="middle">6 calls, for tools</text>
+          <line class="edge dash" x1="350" y1="266" x2="212" y2="266" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="280" y="259" text-anchor="middle">7 Decision</text>
+
+          <!-- 8: the chat carries out the action -->
+          <rect class="frame" x="136" y="286" width="856" height="578"></rect>
+          <rect class="tab" x="136" y="286" width="40" height="18"></rect>
+          <text class="t-guard" x="156" y="299" text-anchor="middle">alt</text>
+
+          <text class="t-guard" x="282" y="304">[respond]</text>
+          <rect class="n-chat" x="144" y="315" width="132" height="22" rx="5"></rect>
+          <text class="t-note" x="210" y="330" text-anchor="middle">8a answer, streamed</text>
+          <line class="sep" x1="136" y1="348" x2="992" y2="348"></line>
+
+          <text class="t-guard" x="282" y="366">[tools]</text>
+          <line class="edge" x1="210" y1="392" x2="928" y2="392" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="570" y="385" text-anchor="middle">8b ≤ 3 read-only calls, vetted again</text>
+          <line class="edge dash" x1="930" y1="414" x2="212" y2="414" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="570" y="407" text-anchor="middle">results</text>
+          <line class="edge" x1="210" y1="444" x2="788" y2="444" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="500" y="437" text-anchor="middle">large output: ExtractRequest</text>
+          <line class="edge dash" x1="790" y1="466" x2="212" y2="466" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="500" y="459" text-anchor="middle">Extract: facts</text>
+          <line class="sep" x1="136" y1="482" x2="992" y2="482"></line>
+
+          <text class="t-guard" x="282" y="500">[worker]</text>
+          <line class="edge" x1="210" y1="520" x2="498" y2="520" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="365" y="513" text-anchor="middle">8c WorkRequest</text>
+          <line class="edge" x1="500" y1="550" x2="648" y2="550" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="575" y="543" text-anchor="middle">9 ToolSelectRequest</text>
+          <line class="edge dash" x1="650" y1="572" x2="502" y2="572" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="575" y="565" text-anchor="middle">ToolSelection</text>
+          <line class="edge" x1="500" y1="604" x2="928" y2="604" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="715" y="597" text-anchor="middle">10 ground: list, search, read</text>
+          <line class="edge dash" x1="930" y1="626" x2="502" y2="626" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="715" y="619" text-anchor="middle">what is there</text>
+
+          <rect class="frame" x="430" y="644" width="562" height="160"></rect>
+          <rect class="tab" x="430" y="644" width="128" height="18"></rect>
+          <text class="t-guard" x="494" y="657" text-anchor="middle">loop · ≤ 5 rounds</text>
+          <rect class="n-work" x="434" y="673" width="132" height="22" rx="5"></rect>
+          <text class="t-note" x="500" y="688" text-anchor="middle">11 worker.step</text>
+          <line class="edge" x1="500" y1="714" x2="928" y2="714" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="715" y="707" text-anchor="middle">≤ 3 vetted calls</text>
+          <line class="edge dash" x1="930" y1="736" x2="502" y2="736" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="715" y="729" text-anchor="middle">observations</text>
+          <line class="edge" x1="500" y1="766" x2="788" y2="766" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="645" y="759" text-anchor="middle">large output</text>
+          <line class="edge dash" x1="790" y1="788" x2="502" y2="788" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="645" y="781" text-anchor="middle">facts</text>
+          <text class="t-sub" x="438" y="826">or split: sub-workers, one WorkRequest each (also when memory is 70 % full)</text>
+
+          <line class="edge dash" x1="500" y1="848" x2="212" y2="848" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="355" y="841" text-anchor="middle">12 WorkReport</text>
+
+          <!-- 13 to 15: the reply reaches the user, and the turn joins the chat -->
+          <rect class="n-chat" x="144" y="879" width="132" height="22" rx="5"></rect>
+          <text class="t-note" x="210" y="894" text-anchor="middle">13 chat.reply</text>
+          <line class="edge dash" x1="210" y1="920" x2="72" y2="920" marker-end="url(#arrow-q)"></line>
+          <text class="t-edge" x="140" y="913" text-anchor="middle">14 Reply</text>
+          <rect class="node" x="6" y="937" width="128" height="22" rx="5"></rect>
+          <text class="t-note" x="70" y="952" text-anchor="middle">15 record the turn</text>
+        </svg>
+      </div>
+      <figcaption>One lifeline per actor, top to bottom in time. The <code>alt</code> frame holds the three actions the thinker can choose; only one runs. Inside the worker, the <code>loop</code> frame is one reason–act round, repeated until the model answers or a limit is reached.</figcaption>
+    </figure>
+    <ol class="steps">
+      <li><span class="n">1</span><span><b>The interface sends the message.</b> <code>ChatRequest</code> carries the whole chat; the new message is the session request itself. A one-time <code>minie "…"</code> sends an empty chat.</span></li>
+      <li><span class="n">2</span><span><b>The chat reads the facts</b> through the dispatcher: the date and time, language and region, the dates the message names, and this Mac when the message is about it. A message that alone overflows the prompt budget fails here, before any generation.</span></li>
+      <li><span class="n">3</span><span><b>The chat asks the thinker</b> with a <code>ThinkRequest</code> (the chat and the facts) and waits.</span></li>
+      <li><span class="n">4</span><span><b>The thinker reads the folder</b> without the model: its top-level entries and the Git repository it is in.</span></li>
+      <li><span class="n">5</span><span><b>The thinker decides</b> in one to four passes of <code>think.decide</code>. Each pass ends with <code>think_more</code>, and the next pass sees the earlier ones.</span></li>
+      <li><span class="n">6</span><span><b>For <code>tools</code>, the thinker writes the calls</b> in one more generation (<code>think.calls</code>) and vets them. For <code>worker</code>, it adds the dates the task names, resolved, so a worker without a clock reads them right.</span></li>
+      <li><span class="n">7</span><span><b>The decision returns</b> to the chat: the action and the goal, with the calls or the work request.</span></li>
+      <li class="branch"><span class="n">8a</span><span><b>respond:</b> the chat answers in one generation, streamed to the user, and the turn goes on at 14.</span></li>
+      <li class="branch"><span class="n">8b</span><span><b>tools:</b> the chat vets the calls again at its own boundary, runs them in parallel and hands each large output to an extractor. The turn goes on at 13.</span></li>
+      <li class="branch"><span class="n">8c</span><span><b>worker:</b> the chat sends the <code>WorkRequest</code> and waits for the report.</span></li>
+      <li class="inner"><span class="n">9</span><span><b>The worker asks the tools selector</b> which tools the task needs, unless a parent passed its own. It is offered those plus the file tools.</span></li>
+      <li class="inner"><span class="n">10</span><span><b>The worker grounds itself</b> without the model: it lists the folder, searches for the names the goal spells out and reads a definition it finds.</span></li>
+      <li class="inner"><span class="n">11</span><span><b>The worker reasons in rounds</b> (<code>worker.step</code>), at most five. Each round calls tools, splits the task, or answers. Calls cross the gates and run through the dispatcher, large outputs go to extractors, and each split part goes to a sub-worker with a <code>WorkRequest</code> of its own. When working memory passes 70&nbsp;%, the worker plans what is left (<code>worker.plan</code>) and hands it to sub-workers.</span></li>
+      <li class="inner"><span class="n">12</span><span><b>The report returns</b> to the chat: the conclusion, findings with their sources, changes, commands and problems. Never raw output.</span></li>
+      <li><span class="n">13</span><span><b>The chat replies from the results</b> (<code>chat.reply</code>), streamed. When a change was asked for and none was made, the reply is told to say so and why.</span></li>
+      <li><span class="n">14</span><span><b>The reply returns</b> to the interface, with the memory the turn keeps: the task and its compact report.</span></li>
+      <li><span class="n">15</span><span><b>The interface records the turn</b> in its <code>ChatSession</code>, so the next message's prompts see it.</span></li>
+    </ol>
+    <p>The terminal's thinking log is this sequence as it happens, indented by actor. <code>↳</code> marks an actor starting a child and <code>↲</code> the child returning. <code>◇</code> marks where control goes next, and <code>●</code> marks every generation, with the actor that asked, the prompt, the wait for the model and the time it took.</p>
   </section>
 
   <section>
@@ -530,6 +697,30 @@
       <li><span><b>Memory is bounded.</b> The scratchpad is compacted each round. Past 70&nbsp;% full, the worker plans what is left (<code>worker.plan</code>) and hands it to sub-workers, once.</span></li>
       <li><span><b>The report is built from the scratchpad.</b> It holds the conclusion, findings with their sources, changes, commands and problems. The folder listing is included only when nothing else was found.</span></li>
     </ul>
+  </section>
+
+  <section>
+    <h2>When a step fails</h2>
+    <p>No failure becomes a made-up action, and none loses what was found. A failing step is replaced by a safer one, and control goes on from there.</p>
+    <div class="scroll">
+      <table class="fails">
+        <thead><tr><th>Where</th><th>What happens</th><th>Continues at step</th></tr></thead>
+        <tbody>
+          <tr><td>Thinker</td><td>No pass is usable: the model failed or the budget is spent. The decision is <code>respond</code>.</td><td class="nowrap">8a</td></tr>
+          <tr><td>Thinker</td><td>A pass reads a change on the Mac. The action is <code>worker</code>, whatever the pass chose.</td><td class="nowrap">8c</td></tr>
+          <tr><td>Thinker</td><td><code>tools</code>, but no call survives vetting. The decision becomes <code>worker</code> with the same goal.</td><td class="nowrap">8c</td></tr>
+          <tr><td>Chat</td><td>The thinker returns no decision. The chat answers directly.</td><td class="nowrap">8a</td></tr>
+          <tr><td>Worker</td><td>The tools selector cannot be paid for or picks nothing. The worker is offered every tool its change intent allows.</td><td class="nowrap">10</td></tr>
+          <tr><td>Worker</td><td>The gate refuses a call, or a failed call is repeated unchanged. The call and the reason join the scratchpad for the next round to correct, up to three refusals.</td><td class="nowrap">11, next round</td></tr>
+          <tr><td>Worker</td><td>A step cannot be used (the model failed, or its output does not decode), or the rounds, working memory or budget run out. The rounds stop, and the report says why and keeps what was found.</td><td class="nowrap">12</td></tr>
+          <tr><td>Worker</td><td>A sub-worker does not finish. Its part is reported as not available.</td><td class="nowrap">11, next round</td></tr>
+          <tr><td>Extractor</td><td>A large output cannot be condensed. Its beginning is kept, with a warning, rather than dropped.</td><td class="nowrap">the round goes on</td></tr>
+          <tr><td>Chat</td><td>The worker's task fails. The chat gets a failed report with the failures as its problems.</td><td class="nowrap">13</td></tr>
+          <tr><td>Chat</td><td>The reply cannot be generated. The report itself is shown, with a warning.</td><td class="nowrap">14</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Cancelling (Ctrl-C) ends the turn's whole task tree; the chat keeps the conversation as it was before the message.</p>
   </section>
 
   <section>
