@@ -6,8 +6,6 @@ import Foundation
 struct BudgetLedger: Sendable {
     let limits: ExecutionBudget
     private(set) var usage = BudgetUsage()
-    private var generationsByTask: [TaskID: Int] = [:]
-    private var toolCallsByTask: [TaskID: Int] = [:]
 
     init(limits: ExecutionBudget) {
         self.limits = limits
@@ -21,32 +19,23 @@ struct BudgetLedger: Sendable {
         usage.tasks += count
     }
 
-    mutating func reserveGeneration(for task: MinieTask) throws(TaskFailure) {
+    mutating func reserveGeneration() throws(TaskFailure) {
         if let limit = limits.maxGenerations, usage.generations >= limit {
             throw exhausted("model generations", limit: limit)
         }
-        if let taskLimit = task.budget.maxGenerations, generationsByTask[task.id, default: 0] >= taskLimit {
-            throw exhausted("model generations for this task", limit: taskLimit)
-        }
         usage.generations += 1
-        generationsByTask[task.id, default: 0] += 1
     }
 
-    mutating func reserveToolCall(for task: MinieTask) throws(TaskFailure) {
+    mutating func reserveToolCall() throws(TaskFailure) {
         guard usage.toolCalls < limits.maxToolCalls else {
             throw exhausted("tool invocations", limit: limits.maxToolCalls)
         }
-        if let taskLimit = task.budget.maxToolCalls, toolCallsByTask[task.id, default: 0] >= taskLimit {
-            throw exhausted("tool invocations for this task", limit: taskLimit)
-        }
         usage.toolCalls += 1
-        toolCallsByTask[task.id, default: 0] += 1
     }
 
     /// Whether `task` may make another attempt. Attempts are counted from 1; retries = attempts - 1.
     func canRetry(_ task: MinieTask) -> Bool {
-        let limit = min(limits.maxRetriesPerTask, task.budget.maxRetries ?? .max)
-        return task.attempt - 1 < limit
+        task.attempt - 1 < limits.maxRetriesPerTask
     }
 
     mutating func recordRetry() {

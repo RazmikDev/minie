@@ -2,12 +2,10 @@ import Foundation
 
 /// Session-wide limits (spec §11.2). Initial tunable defaults, not claims about model capacity.
 ///
-/// Model generations and the session deadline are unlimited by default (`nil`): the local model costs nothing per
-/// call, and the system is being measured without them. They can still be set explicitly, and the ledger enforces
-/// them when they are. Tasks, tool calls, depth and fan-out stay bounded: they keep recursion and loops finite.
+/// Model generations are unlimited by default (`nil`): the local model costs nothing per call. Tasks, tool calls,
+/// depth and fan-out stay bounded: they keep recursion and loops finite. There is no session deadline; every
+/// generation, tool call and approval has its own timeout.
 public struct ExecutionBudget: Hashable, Sendable, Codable {
-    /// Wall-clock limit for the whole session; nil means none.
-    public var deadline: Duration?
     public var maxTasks: Int
     /// Model generations for the whole session; nil means unlimited.
     public var maxGenerations: Int?
@@ -23,7 +21,6 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
     public var approvalTimeout: Duration
 
     public init(
-        deadline: Duration? = nil,
         maxTasks: Int,
         maxGenerations: Int? = nil,
         maxToolCalls: Int,
@@ -35,7 +32,6 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
         shellTimeout: Duration = .seconds(60),
         approvalTimeout: Duration = .seconds(300)
     ) {
-        self.deadline = deadline
         self.maxTasks = maxTasks
         self.maxGenerations = maxGenerations
         self.maxToolCalls = maxToolCalls
@@ -48,49 +44,8 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
         self.approvalTimeout = approvalTimeout
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case deadline, maxTasks, maxGenerations, maxToolCalls, maxDepth, maxChildrenPerTask, maxRetriesPerTask
-        case defaultToolTimeout, generationTimeout, shellTimeout, approvalTimeout
-    }
-
-    /// Budgets saved before `generationTimeout` existed decode with the default.
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(
-            deadline: try c.decodeIfPresent(Duration.self, forKey: .deadline),
-            maxTasks: try c.decode(Int.self, forKey: .maxTasks),
-            maxGenerations: try c.decodeIfPresent(Int.self, forKey: .maxGenerations),
-            maxToolCalls: try c.decode(Int.self, forKey: .maxToolCalls),
-            maxDepth: try c.decode(Int.self, forKey: .maxDepth),
-            maxChildrenPerTask: try c.decode(Int.self, forKey: .maxChildrenPerTask),
-            maxRetriesPerTask: try c.decode(Int.self, forKey: .maxRetriesPerTask),
-            defaultToolTimeout: try c.decode(Duration.self, forKey: .defaultToolTimeout),
-            generationTimeout: try c.decodeIfPresent(Duration.self, forKey: .generationTimeout) ?? .seconds(120),
-            shellTimeout: try c.decode(Duration.self, forKey: .shellTimeout),
-            approvalTimeout: try c.decode(Duration.self, forKey: .approvalTimeout)
-        )
-    }
-
     /// Every session's limits: how much work a turn may fan out into, with no limit on generations or time.
     public static let standard = ExecutionBudget(maxTasks: 32, maxToolCalls: 32)
-
-}
-
-/// Per-task limits that only tighten the remaining session allowance.
-public struct TaskBudget: Hashable, Sendable, Codable {
-    public var maxGenerations: Int?
-    public var maxToolCalls: Int?
-    public var maxRetries: Int?
-    public var timeout: Duration?
-
-    public init(maxGenerations: Int? = nil, maxToolCalls: Int? = nil, maxRetries: Int? = nil, timeout: Duration? = nil) {
-        self.maxGenerations = maxGenerations
-        self.maxToolCalls = maxToolCalls
-        self.maxRetries = maxRetries
-        self.timeout = timeout
-    }
-
-    public static let unlimited = TaskBudget()
 }
 
 /// Consumption reported in the final result.

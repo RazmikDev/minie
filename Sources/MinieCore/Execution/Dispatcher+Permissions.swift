@@ -1,7 +1,7 @@
 import Foundation
 
 /// Authorization of tool invocations (spec §19): deterministic evaluation first, then at most one user prompt at
-/// a time, whose answer may become a session or persistent grant.
+/// a time, whose answer may become a grant for the rest of the session.
 extension Dispatcher {
     func authorize(_ request: PermissionRequest, sessionID: SessionID) async throws {
         guard let session = sessions[sessionID], !session.isCancelled else { throw CancellationError() }
@@ -25,20 +25,12 @@ extension Dispatcher {
         }
         // One prompt at a time. The slot is held until the grant is recorded, so a sibling that was waiting
         // re-evaluates against the new grant and is not asked again.
-        await beginPermissionWait(request, in: session)
-        do {
-            try await approvalSlots.acquire(priority: session.tasks[request.taskID]?.priority ?? .interactive)
-        } catch {
-            await endPermissionWait(request, in: session)
-            throw CancellationError()
-        }
+        try await approvalSlots.acquire()
         defer { approvalSlots.release() }
         if session.isCancelled || Task.isCancelled {
-            await endPermissionWait(request, in: session)
             throw CancellationError()
         }
         if case .allow = evaluate(request, in: session) {
-            await endPermissionWait(request, in: session)
             return
         }
         let (decision, expired) = try await prompt(prompter, request, in: session)
@@ -68,7 +60,6 @@ extension Dispatcher {
         let cancelled = Task.isCancelled || session.isCancelled
         if cancelled { decision = .deny }
         await session.emitter.emit(taskID: request.taskID, payload: .permissionResolved(requestID: request.id, decision: decision))
-        await endPermissionWait(request, in: session)
         if cancelled { throw CancellationError() }
         return (decision, expired)
     }
@@ -91,24 +82,6 @@ extension Dispatcher {
                 throw TaskFailure(.permissionDenied, "The approval request expired.", details: ["expired": "true"])
             }
             throw TaskFailure(.permissionDenied, "The request was declined: \(request.summary)")
-        }
-    }
-
-    private func beginPermissionWait(_ request: PermissionRequest, in session: SessionState) async {
-        let first = session.deadline.beginPermissionWait(for: request.taskID)
-        if first, session.tasks[request.taskID]?.state == .running {
-            await transition(request.taskID, to: .waitingForPermission(request.id), in: session)
-        } else {
-            updateDeadlineClock(session)
-        }
-    }
-
-    private func endPermissionWait(_ request: PermissionRequest, in session: SessionState) async {
-        let last = session.deadline.endPermissionWait(for: request.taskID)
-        if last, case .waitingForPermission? = session.tasks[request.taskID]?.state {
-            await transition(request.taskID, to: .running, in: session)
-        } else {
-            updateDeadlineClock(session)
         }
     }
 }

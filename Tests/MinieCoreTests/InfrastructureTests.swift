@@ -4,44 +4,34 @@ import Testing
 @testable import MinieCore
 
 @Suite struct SlotPoolTests {
-    @Test func interactiveWorkIsServedFirstButBackgroundIsNotStarved() async throws {
+    @Test func waitersAreServedInArrivalOrder() async throws {
         let pool = SlotPool(name: "t", capacity: 1)
-        try await pool.acquire(priority: .interactive)
+        try await pool.acquire()
         let order = OrderLog()
-        let background = Task {
-            try await pool.acquire(priority: .background)
-            await order.append("bg")
-            pool.release()
-        }
-        while pool.waitingCount < 1 { await Task.yield() }
-        var interactive: [Task<Void, any Error>] = []
-        for index in 0 ..< 6 {
-            interactive.append(Task {
-                try await pool.acquire(priority: .interactive)
-                await order.append("i\(index)")
+        var waiters: [Task<Void, any Error>] = []
+        for index in 0 ..< 4 {
+            waiters.append(Task {
+                try await pool.acquire()
+                await order.append("w\(index)")
                 pool.release()
             })
-            while pool.waitingCount < index + 2 { await Task.yield() }
+            while pool.waitingCount < index + 1 { await Task.yield() }
         }
         pool.release()
-        try await background.value
-        for task in interactive { try await task.value }
-        let log = await order.entries
-        let position = try #require(log.firstIndex(of: "bg"))
-        #expect(position <= SlotPool.agingThreshold, "background ran at \(position): \(log)")
-        #expect(log.first?.hasPrefix("i") == true)
+        for waiter in waiters { try await waiter.value }
+        #expect(await order.entries == ["w0", "w1", "w2", "w3"])
     }
 
     @Test func cancelledWaiterLeavesTheQueue() async throws {
         let pool = SlotPool(name: "t", capacity: 1)
-        try await pool.acquire(priority: .interactive)
-        let waiter = Task { try await pool.acquire(priority: .interactive) }
+        try await pool.acquire()
+        let waiter = Task { try await pool.acquire() }
         while pool.waitingCount < 1 { await Task.yield() }
         waiter.cancel()
         await #expect(throws: CancellationError.self) { try await waiter.value }
         #expect(pool.waitingCount == 0)
         pool.release()
-        try await pool.acquire(priority: .interactive)
+        try await pool.acquire()
     }
 }
 

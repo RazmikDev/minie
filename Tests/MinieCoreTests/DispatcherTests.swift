@@ -150,79 +150,38 @@ func makeRequest(_ kind: TaskKind, _ text: String = "request") -> SessionRequest
     }
 }
 
-@Suite struct DispatcherDependencyTests {
-    /// A03: multiple-file extraction as a validated DAG within counters; a failing child does not deadlock the parent.
-    @Test func dagRespectsDependenciesAndFailuresDoNotDeadlock() async throws {
-        let order = OrderLog()
+@Suite struct DispatcherChildrenTests {
+    /// A03: children run side by side within the session's counters; one failing child does not fail the others.
+    @Test func childrenRunTogetherAndAFailureStaysWithItsChild() async throws {
         let extract = ClosureHandler("extract") { context in
             let name = context.task.input.stringValue ?? "?"
-            await order.append(name)
             if name == "bad" { throw TaskFailure(.toolExecutionFailed, "unreadable") }
             return .completed(.text("facts:\(name)"))
         }
-        let synthesize = ClosureHandler("synthesize") { context in
-            await order.append("synthesize")
-            let facts = context.dependencyResults.values.compactMap { $0.value?.text }.sorted()
-            return .completed(.text(facts.joined(separator: ",")))
-        }
-        let strict = ClosureHandler("strict") { _ in .completed(.text("never")) }
         let root = ClosureHandler("root") { context in
             let results = try await context.runChildren([
                 TaskSpec(key: "a", kind: "extract", title: "a", input: "a"),
                 TaskSpec(key: "b", kind: "extract", title: "b", input: "b"),
                 TaskSpec(key: "bad", kind: "extract", title: "bad", input: "bad"),
-                TaskSpec(key: "syn", kind: "synthesize", title: "syn", dependsOn: ["a", "b", "bad"], optionalDependencies: ["bad"]),
-                TaskSpec(key: "strict", kind: "strict", title: "strict", dependsOn: ["bad"]),
             ])
-            return TaskResult(
-                status: .partial,
-                value: results["syn"]?.value,
-                warnings: results["syn"]?.warnings ?? [],
-                failures: results["strict"]?.failures ?? []
-            )
+            let facts = results.values.compactMap { $0.value?.text }.sorted()
+            return TaskResult(status: .partial, value: .text(facts.joined(separator: ",")), failures: results["bad"]?.failures ?? [])
         }
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, extract, synthesize, strict]))
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, extract]))
         let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
 
         #expect(result.output == .text("facts:a,facts:b"))
-        #expect(result.warnings.contains { $0.code == "missingInput" })
-        #expect(result.failures.first?.code == .dependencyFailed)
-        let log = await order.entries
-        #expect(log.last == "synthesize")
-        #expect(!log.contains("never"))
-        let tasks = await dispatcher.tasks(of: result.sessionID)
-        #expect(tasks.count == 6)
-        #expect(tasks.allSatisfy { $0.state.isTerminal })
+        #expect(result.failures.first?.code == .toolExecutionFailed)
+        #expect(result.usage.tasks == 4)
     }
 
-    @Test func acceptsPartialOnlyWhenDeclared() async throws {
-        let producer = ClosureHandler("producer") { _ in TaskResult(status: .partial, value: .text("half")) }
-        let consumer = ClosureHandler("consumer") { context in .completed(context.dependencyResults["p"]?.value) }
-        let root = ClosureHandler("root") { context in
-            let results = try await context.runChildren([
-                TaskSpec(key: "p", kind: "producer", title: "p"),
-                TaskSpec(key: "yes", kind: "consumer", title: "yes", dependsOn: ["p"], acceptsPartialFrom: ["p"]),
-                TaskSpec(key: "no", kind: "consumer", title: "no", dependsOn: ["p"]),
-            ])
-            return .completed(.structured([
-                "yes": .string(results["yes"]!.status.rawValue),
-                "no": .string(results["no"]!.status.rawValue),
-            ]))
-        }
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, producer, consumer]))
-        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
-        guard case .structured(let value) = result.output else { Issue.record("no output"); return }
-        #expect(value["yes"] == "completed")
-        #expect(value["no"] == "failed")
-    }
-
-    @Test func invalidPlanIsRejectedBeforeAnythingRuns() async throws {
+    @Test func invalidGroupIsRejectedBeforeAnythingRuns() async throws {
         let ran = Counter()
         let child = ClosureHandler("child") { _ in ran.increment(); return .completed(nil) }
         let root = ClosureHandler("root") { context in
             _ = try await context.runChildren([
-                TaskSpec(key: "a", kind: "child", title: "a", dependsOn: ["b"]),
-                TaskSpec(key: "b", kind: "child", title: "b", dependsOn: ["a"]),
+                TaskSpec(key: "a", kind: "child", title: "a"),
+                TaskSpec(key: "a", kind: "child", title: "a again"),
             ])
             return .completed(nil)
         }
@@ -241,7 +200,7 @@ actor OrderLog {
 @Suite struct UnlimitedBudgetTests {
     /// The standard budget bounds fan-out (tasks, tool calls) but neither model generations nor time.
     @Test func standardLimitsNeitherGenerationsNorTime() {
-        #expect(ExecutionBudget.standard.maxGenerations == nil && ExecutionBudget.standard.deadline == nil)
+        #expect(ExecutionBudget.standard.maxGenerations == nil)
     }
 
     @Test func manyGenerationsRunWithoutACap() async throws {
@@ -336,11 +295,5 @@ actor OrderLog {
         let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
         #expect(result.output == .text("answered"))
         #expect(ContinuousClock.now - started >= .milliseconds(900), "waited for the reset, not the 400 ms default")
-    }
-
-    @Test func budgetsSavedWithoutAGenerationTimeoutStillDecode() throws {
-        var json = try JSONValue.encode(ExecutionBudget.standard)
-        if case .object(var fields) = json { fields["generationTimeout"] = nil; json = .object(fields) }
-        #expect(try json.decode(ExecutionBudget.self).generationTimeout == .seconds(120))
     }
 }

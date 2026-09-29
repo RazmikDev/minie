@@ -1,15 +1,10 @@
 import Foundation
 import Synchronization
 
-/// A counting semaphore with interactive-first ordering and aging so background work is not starved (spec §11.1).
+/// A counting semaphore that serves waiters in arrival order (spec §11.1).
 final class SlotPool: Sendable {
-    /// After this many interactive grants overtake the oldest background waiter, it is served next.
-    static let agingThreshold = 4
-
     private struct Waiter {
         let id: UInt64
-        let priority: TaskPriority
-        var overtaken: Int
         let continuation: CheckedContinuation<Void, any Error>
     }
 
@@ -30,7 +25,7 @@ final class SlotPool: Sendable {
     }
 
     /// Waits for a slot. Throws `CancellationError` if the calling task is cancelled while waiting.
-    func acquire(priority: TaskPriority) async throws {
+    func acquire() async throws {
         try Task.checkCancellation()
         let id = state.withLock { state -> UInt64 in
             state.nextID += 1
@@ -45,7 +40,7 @@ final class SlotPool: Sendable {
                         state.available -= 1
                         return .resume
                     }
-                    state.waiters.append(Waiter(id: id, priority: priority, overtaken: 0, continuation: continuation))
+                    state.waiters.append(Waiter(id: id, continuation: continuation))
                     return .wait
                 }
                 switch action {
@@ -74,24 +69,15 @@ final class SlotPool: Sendable {
                 state.available += 1
                 return nil
             }
-            let index = Self.nextIndex(state.waiters)
-            for i in state.waiters.indices where i < index { state.waiters[i].overtaken += 1 }
-            return state.waiters.remove(at: index)
+            return state.waiters.removeFirst()
         }
         next?.continuation.resume()
     }
 
     var waitingCount: Int { state.withLock { $0.waiters.count } }
 
-    private static func nextIndex(_ waiters: [Waiter]) -> Int {
-        if let starving = waiters.firstIndex(where: { $0.priority == .background && $0.overtaken >= agingThreshold }) {
-            return starving
-        }
-        return waiters.firstIndex(where: { $0.priority == .interactive }) ?? 0
-    }
-
-    func withSlot<T: Sendable>(priority: TaskPriority, _ body: () async throws -> T) async throws -> T {
-        try await acquire(priority: priority)
+    func withSlot<T: Sendable>(_ body: () async throws -> T) async throws -> T {
+        try await acquire()
         defer { release() }
         return try await body()
     }

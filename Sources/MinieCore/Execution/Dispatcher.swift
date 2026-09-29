@@ -3,8 +3,8 @@ import Foundation
 /// Owns all asynchronous work of its sessions: ordering, ownership, permissions, budgets, retries,
 /// timeouts, cancellation and finalization (spec §11).
 ///
-/// Long work (model generation, tool execution) never runs while holding this actor's isolation. Children,
-/// permissions and the deadline live in their own extensions.
+/// Long work (model generation, tool execution) never runs while holding this actor's isolation. Children and
+/// permissions live in their own extensions.
 public actor Dispatcher {
     let environment: RuntimeEnvironment
     let engine = PermissionEngine()
@@ -14,8 +14,6 @@ public actor Dispatcher {
     /// One approval prompt at a time: parallel tool calls must not interleave questions to the user.
     nonisolated let approvalSlots = SlotPool(name: "approvals", capacity: 1)
     var sessions: [SessionID: SessionState] = [:]
-    /// Final task snapshots of recently finished sessions, for inspection and tests.
-    var finishedSnapshots: [(SessionID, [MinieTask])] = []
 
     public init(environment: RuntimeEnvironment) {
         self.environment = environment
@@ -35,18 +33,17 @@ public actor Dispatcher {
         sessionID: SessionID = SessionID(),
         sink: any EventSink = NullEventSink()
     ) async -> SessionResult {
-        let session = SessionState(id: sessionID, request: request, policy: policy, sink: sink)
+        let session = SessionState(id: sessionID, request: request, policy: policy, sink: sink, startedAt: clock.now())
         sessions[sessionID] = session
         await session.emitter.emit(payload: .sessionStarted(request: request.text, interface: request.interface))
 
-        let root = MinieTask(parentID: nil, depth: 0, kind: request.rootKind, title: request.text, input: request.input, priority: .interactive)
+        let root = MinieTask(parentID: nil, depth: 0, kind: request.rootKind, title: request.text, input: request.input)
         session.rootID = root.id
         session.tasks[root.id] = root
         try? session.ledger.reserveTasks(1)
         await emitState(root, in: session)
-        updateDeadlineClock(session)
 
-        let handle = Task { await self.execute(root.id, sessionID: sessionID, dependencyResults: [:], dependencyWarnings: []) }
+        let handle = Task { await self.execute(root.id, sessionID: sessionID) }
         session.rootHandle = handle
         if session.isCancelled { handle.cancel() }
 
@@ -57,8 +54,7 @@ public actor Dispatcher {
         }
 
         session.finished = true
-        session.watchdog?.cancel()
-        session.ledger.setElapsed(elapsed(session))
+        session.ledger.setElapsed(clock.now() - session.startedAt)
         let result = SessionResult(
             sessionID: sessionID,
             root: rootResult,
@@ -68,27 +64,19 @@ public actor Dispatcher {
         )
         await session.emitter.emit(payload: .sessionFinished(result: result))
         sessions[sessionID] = nil
-        finishedSnapshots.append((sessionID, Array(session.tasks.values)))
-        if finishedSnapshots.count > 16 { finishedSnapshots.removeFirst() }
         return result
     }
 
     /// Requests cancellation: stops admission, invalidates pending approvals and propagates to owned work.
     public func cancel(_ sessionID: SessionID) {
         guard let session = sessions[sessionID], !session.finished else { return }
-        if session.cancelReason == nil { session.cancelReason = .user }
+        session.isCancelled = true
         session.rootHandle?.cancel()
-    }
-
-    /// Current (or final, for recently finished sessions) task snapshot.
-    public func tasks(of sessionID: SessionID) -> [MinieTask] {
-        if let session = sessions[sessionID] { return Array(session.tasks.values) }
-        return finishedSnapshots.last(where: { $0.0 == sessionID })?.1 ?? []
     }
 
     // MARK: - Task execution
 
-    func execute(_ taskID: TaskID, sessionID: SessionID, dependencyResults: [String: TaskResult], dependencyWarnings: [TaskWarning]) async -> TaskResult {
+    func execute(_ taskID: TaskID, sessionID: SessionID) async -> TaskResult {
         guard let session = sessions[sessionID], let task = session.tasks[taskID] else {
             return .failed(TaskFailure(.invalidInput, "Unknown task."))
         }
@@ -109,7 +97,6 @@ public actor Dispatcher {
                 task: session.tasks[taskID]!,
                 request: session.request,
                 policy: session.policy,
-                dependencyResults: dependencyResults,
                 sessionID: sessionID,
                 dispatcher: self
             )
@@ -136,28 +123,8 @@ public actor Dispatcher {
                 break
             }
         }
-        result.warnings.insert(contentsOf: dependencyWarnings, at: 0)
-        result = normalizeForCancellation(result, in: session)
+        if session.isCancelled { result.status = .cancelled }
         await finish(taskID, result, in: session)
-        return result
-    }
-
-    /// User cancellation always yields `cancelled`; deadline expiry yields `partial` with useful output, else `failed`.
-    func normalizeForCancellation(_ result: TaskResult, in session: SessionState) -> TaskResult {
-        var result = result
-        switch session.cancelReason {
-        case .user?:
-            result.status = .cancelled
-        case .deadline?:
-            if result.status == .cancelled || result.status == .failed {
-                result.status = result.hasUsefulOutput ? .partial : .failed
-                if !result.failures.contains(where: { $0.code == .timeout }) {
-                    result.failures.append(TaskFailure(.timeout, "The session deadline was reached.", recovery: .permanent))
-                }
-            }
-        case nil:
-            break
-        }
         return result
     }
 
@@ -178,7 +145,6 @@ public actor Dispatcher {
             return
         }
         session.tasks[taskID]?.state = next
-        updateDeadlineClock(session)
         await emitState(session.tasks[taskID]!, in: session)
     }
 
@@ -198,13 +164,11 @@ public actor Dispatcher {
     }
 
     func reserveGeneration(sessionID: SessionID, taskID: TaskID) throws {
-        let (session, task) = try liveTask(sessionID: sessionID, taskID: taskID)
-        try session.ledger.reserveGeneration(for: task)
+        try liveTask(sessionID: sessionID, taskID: taskID).0.ledger.reserveGeneration()
     }
 
     func reserveToolCall(sessionID: SessionID, taskID: TaskID) throws {
-        let (session, task) = try liveTask(sessionID: sessionID, taskID: taskID)
-        try session.ledger.reserveToolCall(for: task)
+        try liveTask(sessionID: sessionID, taskID: taskID).0.ledger.reserveToolCall()
     }
 
     func recordTokens(sessionID: SessionID, input: Int, output: Int) {

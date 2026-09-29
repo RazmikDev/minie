@@ -118,7 +118,7 @@ actor EventRenderer: EventSink {
         }
         guard let actor = actors[id], let parent else { return }
         switch state {
-        case "pending", "waitingForPermission", "waitingForChildren":
+        case "pending":
             break
         case "running":
             if actor.started == nil {

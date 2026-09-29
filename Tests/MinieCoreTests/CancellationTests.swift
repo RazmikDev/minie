@@ -32,11 +32,10 @@ actor Gate {
             return .completed(.text(try await context.generateText(ModelRequest(templateID: "t", instructions: "", prompt: "p"), streamToUser: true)))
         }
         let middle = ClosureHandler("middle") { context in
-            let results = try await context.runChildren([
-                TaskSpec(key: "l1", kind: "leaf", title: "l1"),
-                TaskSpec(key: "l2", kind: "leaf", title: "l2", dependsOn: ["l1"]),
-            ])
-            return .completed(results["l2"]?.value)
+            // One leaf after the other: the second may only start if the first finished uncancelled.
+            _ = try await context.runChild(TaskSpec(key: "l1", kind: "leaf", title: "l1"))
+            let second = try await context.runChild(TaskSpec(key: "l2", kind: "leaf", title: "l2"))
+            return .completed(second.value)
         }
         let root = ClosureHandler("root") { context in
             let results = try await context.runChildren([TaskSpec(key: "m", kind: "middle", title: "m")])
@@ -55,9 +54,13 @@ actor Gate {
         let events = await recorder.events
         #expect(events.filter { $0.type == "sessionFinished" }.count == 1)
         #expect(events.last?.type == "sessionFinished")
-        let tasks = await dispatcher.tasks(of: sessionID)
-        #expect(tasks.allSatisfy { $0.state.isTerminal })
-        #expect(tasks.allSatisfy { $0.result?.status == .cancelled })
+        // Every task's last recorded state is cancelled: nothing was left running.
+        var last: [TaskID: String] = [:]
+        for event in events {
+            if let id = event.taskID, case .taskStateChanged(_, _, _, let state, _) = event.payload { last[id] = state }
+        }
+        #expect(last.count == 3, "root, middle and the first leaf")
+        #expect(last.values.allSatisfy { $0 == "cancelled" })
     }
 
     @Test func cancellingTheCallerCancelsTheSession() async throws {
@@ -73,37 +76,6 @@ actor Gate {
         run.cancel()
         let result = await run.value
         #expect(result.status == .cancelled)
-    }
-
-    @Test func deadlineWithUsefulOutputIsPartialOtherwiseFailed() async throws {
-        let clock = ManualClock()
-        let useful = ClosureHandler("useful") { _ in
-            do {
-                try await Task.sleep(for: .seconds(30))
-            } catch {}
-            return TaskResult(status: .cancelled, value: .text("draft"))
-        }
-        let useless = ClosureHandler("useless") { _ in
-            try await Task.sleep(for: .seconds(30))
-            return .completed(nil)
-        }
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [useful, useless], clock: clock))
-        let policy = SessionPolicy(budget: .capped)
-
-        let first = Task { await dispatcher.run(makeRequest("useful"), policy: policy) }
-        try await clock.waitForSleepers(1)
-        await clock.advance(by: .seconds(61))
-        let partial = await first.value
-        #expect(partial.status == .partial)
-        #expect(partial.output == .text("draft"))
-        #expect(partial.failures.contains { $0.code == .timeout })
-
-        let second = Task { await dispatcher.run(makeRequest("useless"), policy: policy) }
-        try await clock.waitForSleepers(1)
-        await clock.advance(by: .seconds(61))
-        let failed = await second.value
-        #expect(failed.status == .failed)
-        #expect(failed.failures.contains { $0.code == .timeout })
     }
 
     @Test func lateModelOutputIsDiscardedAfterCancellation() async throws {
@@ -188,21 +160,6 @@ actor Gate {
         #expect(prompter.requests.isEmpty)
     }
 
-    @Test func deadlinePausesWhileOnlyWaitingForPermission() async throws {
-        let clock = ManualClock()
-        let applied = Counter()
-        let prompter = SlowPrompter(clock: clock, wait: .seconds(120), decision: .allow(.once))
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [Self.writer(Self.writeTool(applied: applied))], clock: clock, prompter: prompter))
-        let run = Task { await dispatcher.run(makeRequest("write"), policy: SessionPolicy(budget: .capped)) }
-        // Watchdog stops while paused; only the prompter (and approval-timeout timer) sleep.
-        try await prompter.waitUntilAsked()
-        try await clock.waitForSleepers(2)
-        await clock.advance(by: .seconds(120))
-        let result = await run.value
-        #expect(result.status == .completed, "120 s of approval wait must not consume the 60 s Instant deadline")
-        #expect(applied.current == 1)
-    }
-
     @Test func pendingApprovalIsInvalidatedByCancellation() async throws {
         let applied = Counter()
         let prompter = ScriptedPrompter([.allow(.once)], hang: true)
@@ -220,30 +177,6 @@ actor Gate {
             return nil
         }
         #expect(resolved == [.deny])
-    }
-}
-
-/// Prompter that answers after `wait` on the injected clock.
-final class SlowPrompter: PermissionPrompter, Sendable {
-    let clock: ManualClock
-    let wait: Duration
-    let decision: PermissionDecision
-    let asked = Counter()
-
-    init(clock: ManualClock, wait: Duration, decision: PermissionDecision) {
-        self.clock = clock
-        self.wait = wait
-        self.decision = decision
-    }
-
-    func decide(_ request: PermissionRequest) async -> PermissionDecision {
-        asked.increment()
-        try? await clock.sleep(for: wait)
-        return decision
-    }
-
-    func waitUntilAsked() async throws {
-        while asked.current == 0 { try await Task.sleep(for: .milliseconds(1)) }
     }
 }
 
@@ -268,7 +201,7 @@ final class SlowPrompter: PermissionPrompter, Sendable {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [handler], clock: clock, prompter: prompter))
         let run = Task { await dispatcher.run(makeRequest("write"), policy: SessionPolicy()) }
         while attempts.current == 0 { try await Task.sleep(for: .milliseconds(1)) }
-        // Only the tool's timeout sleeps: sessions have no deadline watchdog by default.
+        // Only the tool's timeout sleeps.
         try await clock.waitForSleepers(1)
         await clock.advance(by: .seconds(6))
         let result = await run.value
@@ -289,7 +222,7 @@ final class SlowPrompter: PermissionPrompter, Sendable {
         }
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [handler], clock: clock))
         let run = Task { await dispatcher.run(makeRequest("read"), policy: SessionPolicy(workspaceRoots: ["/w"])) }
-        // Only the tool's timeout sleeps: sessions have no deadline watchdog by default.
+        // Only the tool's timeout sleeps.
         try await clock.waitForSleepers(1)
         await clock.advance(by: .seconds(2))
         let result = await run.value

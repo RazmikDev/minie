@@ -1,6 +1,6 @@
 import Foundation
 
-/// Monotonic time source injected into the runtime so deadline behavior is testable.
+/// Monotonic time source injected into the runtime so timeouts are testable.
 public protocol MonotonicClock: Sendable {
     /// Monotonic time since an arbitrary fixed origin.
     func now() -> Duration

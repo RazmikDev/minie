@@ -8,16 +8,13 @@ public struct TaskContext: Sendable {
     public let task: MinieTask
     public let request: SessionRequest
     public let policy: SessionPolicy
-    /// Results of dependencies keyed by the sibling key used when the group was proposed.
-    public let dependencyResults: [String: TaskResult]
     public let sessionID: SessionID
     let dispatcher: Dispatcher
 
-    init(task: MinieTask, request: SessionRequest, policy: SessionPolicy, dependencyResults: [String: TaskResult], sessionID: SessionID, dispatcher: Dispatcher) {
+    init(task: MinieTask, request: SessionRequest, policy: SessionPolicy, sessionID: SessionID, dispatcher: Dispatcher) {
         self.task = task
         self.request = request
         self.policy = policy
-        self.dependencyResults = dependencyResults
         self.sessionID = sessionID
         self.dispatcher = dispatcher
     }
@@ -43,11 +40,6 @@ public struct TaskContext: Sendable {
     /// Session counters left (shared by every task of the session).
     public func remainingBudget() async -> BudgetRemaining {
         await dispatcher.remainingBudget(sessionID: sessionID)
-    }
-
-    /// Time left before the session deadline; nil when the session has none (the default).
-    public func remainingTime() async -> Duration? {
-        await dispatcher.remainingTime(sessionID: sessionID)
     }
 
     // MARK: Model
@@ -156,15 +148,12 @@ public struct TaskContext: Sendable {
     private func attempts<T: Sendable>(_ model: any ModelClient, entered: SlotEntry, _ body: @escaping @Sendable (any ModelClient) async throws -> T) async throws -> T {
         let dispatcher = self.dispatcher
         let timeout = policy.budget.generationTimeout
-        let priority = task.priority
         var attempt = 0
         while true {
             do {
-                return try await withWork {
-                    try await dispatcher.modelSlots.withSlot(priority: priority) {
-                        entered.time.withLock { $0 = dispatcher.clock.now() }
-                        return try await raceWithTimeout(clock: dispatcher.clock, timeout: timeout) { try await body(model) }
-                    }
+                return try await dispatcher.modelSlots.withSlot {
+                    entered.time.withLock { $0 = dispatcher.clock.now() }
+                    return try await raceWithTimeout(clock: dispatcher.clock, timeout: timeout) { try await body(model) }
                 }
             } catch is OperationTimedOut {
                 throw TaskFailure(.timeout, "The local model did not answer within \(timeout.components.seconds) s; the request was abandoned.", recovery: .transient)
@@ -223,14 +212,11 @@ public struct TaskContext: Sendable {
 
         let pool = effects.effects.isReadOnly ? dispatcher.readSlots : dispatcher.mutationSlots
         let invocationID = ToolInvocationID()
-        let configured = tool.timeout(for: arguments) ?? policy.budget.defaultToolTimeout
+        let timeout = tool.timeout(for: arguments) ?? policy.budget.defaultToolTimeout
         let dispatcher = self.dispatcher
         let sessionID = self.sessionID
         let taskID = task.id
-        return try await withWork { try await pool.withSlot(priority: task.priority) {
-            let remaining = await dispatcher.remainingTime(sessionID: sessionID)
-            // A tool never outlives the session deadline when there is one; its own timeout always applies.
-            let timeout = remaining.map { min(configured, $0) } ?? configured
+        return try await pool.withSlot {
             let context = ToolExecutionContext(
                 sessionID: sessionID,
                 taskID: taskID,
@@ -270,20 +256,6 @@ public struct TaskContext: Sendable {
             } catch {
                 throw TaskFailure(.toolExecutionFailed, "\(descriptor.name) failed: \(error)", details: ["tool": descriptor.name])
             }
-        } }
-    }
-
-    /// Marks model or tool work in flight for the duration of `body`, so the session deadline never pauses while
-    /// something is actually running (spec §11.2).
-    private func withWork<T: Sendable>(_ body: () async throws -> T) async throws -> T {
-        await dispatcher.beginWork(sessionID: sessionID)
-        do {
-            let value = try await body()
-            await dispatcher.endWork(sessionID: sessionID)
-            return value
-        } catch {
-            await dispatcher.endWork(sessionID: sessionID)
-            throw error
         }
     }
 
@@ -294,8 +266,8 @@ public struct TaskContext: Sendable {
 
     // MARK: Children
 
-    /// Proposes, validates, admits and runs a group of children with sibling dependencies, then returns
-    /// every child's terminal result keyed by spec key. The parent waits without holding concurrency slots.
+    /// Validates, admits and runs a group of children concurrently, then returns every child's terminal result keyed
+    /// by spec key. The parent waits without holding concurrency slots.
     public func runChildren(_ specs: [TaskSpec]) async throws -> [String: TaskResult] {
         try await dispatcher.runChildren(specs, parentID: task.id, sessionID: sessionID)
     }
