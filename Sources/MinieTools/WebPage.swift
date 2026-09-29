@@ -129,7 +129,7 @@ public enum WebAddress {
         while let current = entry {
             var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             if getnameinfo(current.pointee.ai_addr, current.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 {
-                let address = String(cString: buffer).split(separator: "%").first.map(String.init) ?? ""
+                let address = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self).split(separator: "%").first.map(String.init) ?? ""
                 if isPrivateAddress(address) {
                     throw TaskFailure(.permissionDenied, "\(host) points to a local or private address (\(address)); Minie does not fetch local addresses.", details: ["policy": "privateNetwork"])
                 }

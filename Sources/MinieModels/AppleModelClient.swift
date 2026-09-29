@@ -45,7 +45,7 @@ public struct AppleModelClient: ModelClient {
         var options = GenerationOptions()
         options.maximumResponseTokens = request.maximumResponseTokens
         if request.temperature == 0 {
-            options.sampling = .greedy
+            options.samplingMode = .greedy
         } else {
             options.temperature = request.temperature
         }

@@ -19,7 +19,7 @@ public struct ToolsSelectHandler: TaskHandler {
 /// (`ToolGroup`); the groups the query plausibly needs are picked lexically, then each is matched by its own guided
 /// generation, all in parallel (the dispatcher's model slots bound how many run at once). A group sees only its own
 /// tools, so no prompt has to weigh all of them.
-final class ToolsSelector: LocalAgent {
+final class ToolsSelector: LocalAgent, @unchecked Sendable {
     /// Generations kept for what follows the selection (the caller's next step and the reply).
     static let reserve = 2
 

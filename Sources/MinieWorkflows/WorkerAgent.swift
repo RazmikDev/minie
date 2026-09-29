@@ -7,7 +7,7 @@ import MinieCore
 /// run in parallel, and otherwise does the work itself: deterministic grounding, then reason–act rounds whose calls
 /// cross the vetting gate and run in parallel through the dispatcher, with large outputs condensed by extraction
 /// subagents and a context monitor that hands the unresolved rest to fresh sub-workers.
-final class WorkerAgent: LocalAgent {
+final class WorkerAgent: LocalAgent, @unchecked Sendable {
     static let maxRounds = 5
     /// The harness plans subtasks once the scratchpad passes this share of its budget.
     static let pressureRatio = 0.7

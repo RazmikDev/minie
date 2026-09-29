@@ -24,7 +24,7 @@ public struct ThinkHandler: TaskHandler {
 /// acknowledgements); everything that may concern this Mac costs one guided decision (`think.decide`). For
 /// `tools` it asks the `ToolsSelector` for names, reviews them one by one when there are several (`think.review`),
 /// writes the calls (`think.calls`) and vets them; if none survive, the task goes to a worker.
-final class ThinkerAgent: LocalAgent {
+final class ThinkerAgent: LocalAgent, @unchecked Sendable {
     /// Reviews happen only when more tools than this were selected.
     static let reviewAbove = 2
 

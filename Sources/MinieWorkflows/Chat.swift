@@ -34,7 +34,7 @@ public struct ChatHandler: TaskHandler {
 /// returns one of three actions, and then the chat itself either responds right away, runs the few read-only calls
 /// the thinker prepared and responds from their results, or hands the task to a `WorkerAgent` and waits for its
 /// report. Raw tool output never enters the chat's context; it sees findings and reports only.
-final class ChatAgent: LocalAgent {
+final class ChatAgent: LocalAgent, @unchecked Sendable {
     init(_ context: TaskContext) {
         super.init(context, role: "Chat")
     }
