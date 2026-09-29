@@ -283,7 +283,7 @@
           <!-- Row 1: interface, chat, thinker, the thinker's own reads -->
           <rect class="node" x="20" y="40" width="160" height="90" rx="8"></rect>
           <text class="t-title" x="100" y="67" text-anchor="middle">Interface</text>
-          <text class="t-mono" x="100" y="86" text-anchor="middle">minie chat</text>
+          <text class="t-mono" x="100" y="86" text-anchor="middle">minie</text>
           <text class="t-mono" x="100" y="103" text-anchor="middle">minie "request"</text>
           <text class="t-sub" x="100" y="121" text-anchor="middle">keeps the ChatSession</text>
 
@@ -398,7 +398,7 @@
     <h2>How the thinker decides</h2>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 1000 265" role="img" aria-label="The thinker reads the facts, the folder's entries and Git root, the chat that fits, the results of earlier work and the latest message. One pass writes needs, known, missing, changes_mac, action, goal and think_more, in that order. While think_more is set, another pass sees the earlier ones, up to three more. The last pass decides: a change on the Mac or --agent means worker, no usable pass means respond. The result is respond, tools with up to three vetted calls, or worker with a work request and resolved dates.">
+        <svg viewBox="0 0 1000 265" role="img" aria-label="The thinker reads the facts, the folder's entries and Git root, the chat that fits, the results of earlier work and the latest message. One pass writes needs, known, missing, changes_mac, action, goal and think_more, in that order. While think_more is set, another pass sees the earlier ones, up to three more. The last pass decides: a change on the Mac means worker, no usable pass means respond. The result is respond, tools with up to three vetted calls, or worker with a work request and resolved dates.">
           <defs>
             <marker id="arrow-t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor"></path>
@@ -427,9 +427,8 @@
           <rect class="n-think" x="510" y="70" width="210" height="160" rx="8"></rect>
           <text class="t-title" x="615" y="98" text-anchor="middle">The last pass decides</text>
           <text class="t-sub" x="615" y="124" text-anchor="middle">a change on the Mac → worker</text>
-          <text class="t-sub" x="615" y="143" text-anchor="middle">--agent → worker</text>
-          <text class="t-sub" x="615" y="162" text-anchor="middle">no usable pass → respond</text>
-          <text class="t-sub" x="615" y="181" text-anchor="middle">otherwise, its action</text>
+          <text class="t-sub" x="615" y="143" text-anchor="middle">no usable pass → respond</text>
+          <text class="t-sub" x="615" y="162" text-anchor="middle">otherwise, its action</text>
 
           <line class="edge" x1="210" y1="150" x2="248" y2="150" marker-end="url(#arrow-t)"></line>
           <line class="edge" x1="470" y1="150" x2="508" y2="150" marker-end="url(#arrow-t)"></line>
@@ -539,8 +538,8 @@
       <table class="messages">
         <thead><tr><th>From → to</th><th>Message</th><th>Carries</th></tr></thead>
         <tbody>
-          <tr><td>Interface → chat</td><td class="mono nowrap">ChatHandler.Input</td><td>The whole chat as <code>ChatTurn</code>s, and <code>--agent</code></td></tr>
-          <tr><td>Chat → thinker</td><td class="mono nowrap">ThinkRequest</td><td>The chat, the facts, and whether to force a worker</td></tr>
+          <tr><td>Interface → chat</td><td class="mono nowrap">ChatHandler.Input</td><td>The whole chat as <code>ChatTurn</code>s</td></tr>
+          <tr><td>Chat → thinker</td><td class="mono nowrap">ThinkRequest</td><td>The chat and the facts</td></tr>
           <tr><td>Thinker → chat</td><td class="mono nowrap">Decision</td><td><code>respond</code>; <code>tools</code> with up to 3 vetted calls and the goal; or <code>worker</code> with a <code>WorkRequest</code></td></tr>
           <tr><td>Chat or worker → worker</td><td class="mono nowrap">WorkRequest</td><td>Goal, context lines (the user's words, resolved dates), change intent, selected tools, whether it is a subtask</td></tr>
           <tr><td>Worker ⇄ selector</td><td class="mono nowrap">ToolSelectRequest → ToolSelection</td><td>The goal and change intent; tool names back</td></tr>
@@ -639,7 +638,7 @@
         </tbody>
       </table>
     </div>
-    <p>Paths are in <code>Sources/MinieWorkflows</code> unless a module is named. The generation counts come from the code, not from measurement: the design of ADR-0011 has not been measured on the Mac yet. Generations and session time are unlimited by default (ADR-0009). A turn is bounded by tasks, tool calls, depth and fan-out: the Standard profile allows 32 tasks, 32 tool calls, 8 children per task and a tree 4 levels below the chat. The model serves one generation at a time, and a generation stuck for more than 120 s is abandoned so the queue keeps moving.</p>
+    <p>Paths are in <code>Sources/MinieWorkflows</code> unless a module is named. The generation counts come from the code, not from measurement: the design of ADR-0011 has not been measured on the Mac yet. Generations and session time are unlimited by default (ADR-0009). A turn is bounded by tasks, tool calls, depth and fan-out: one standard budget allows 32 tasks, 32 tool calls, 8 children per task and a tree 4 levels below the chat. The model serves one generation at a time, and a generation stuck for more than 120 s is abandoned so the queue keeps moving.</p>
   </section>
 </main>
 </html>
