@@ -243,3 +243,89 @@ actor OrderLog {
         #expect(result.output == .text("unlimited"))
     }
 }
+
+/// The model serves one generation at a time; these keep that single queue moving.
+@Suite struct ModelAccessTests {
+    static func request(_ id: String = "t") -> ModelRequest {
+        ModelRequest(templateID: id, templateVersion: 1, instructions: "", prompt: "p")
+    }
+
+    static let quickTimeout = ExecutionBudget(maxTasks: 8, maxToolCalls: 8, generationTimeout: .milliseconds(150))
+
+    /// A generation that never finishes is abandoned at its timeout and frees the slot for the next one.
+    @Test func aStuckGenerationTimesOutAndFreesTheSlot() async throws {
+        let calls = Counter()
+        let model = FakeModel { _ in calls.increment() == 1 ? .hang(after: []) : .text(["ok"]) }
+        let root = ClosureHandler("root") { context in
+            var first = "none"
+            do { _ = try await context.generateText(Self.request()) } catch let failure as TaskFailure { first = failure.code.rawValue }
+            let second = try await context.generateText(Self.request())
+            return .completed(.text("\(first) then \(second)"))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root], model: model))
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(budget: Self.quickTimeout))
+        #expect(result.output == .text("timeout then ok"))
+    }
+
+    /// Parallel requests queue for the one slot; a hanging one delays the others by its timeout, never forever.
+    @Test func parallelRequestsDoNotDeadlockBehindAHangingOne() async throws {
+        let model = FakeModel { request in request.templateID == "hang" ? .hang(after: []) : .structured(["ok": true]) }
+        let child = ClosureHandler("child") { context in
+            let id = (try? context.task.input.decode(String.self)) ?? "x"
+            do {
+                _ = try await context.generateStructured(Self.request(id), schema: .object(name: "R", properties: [.init("ok", .boolean())]))
+                return .completed(.text("done"))
+            } catch let failure as TaskFailure {
+                return .completed(.text(failure.code.rawValue))
+            }
+        }
+        let root = ClosureHandler("root") { context in
+            let ids = ["hang", "a", "b", "c"]
+            let results = try await context.runChildren(ids.map { TaskSpec(key: $0, kind: "child", title: $0, input: .string($0)) })
+            return .completed(.text(ids.map { results[$0]?.value?.text ?? "?" }.joined(separator: ",")))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, child], model: model))
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(budget: Self.quickTimeout))
+        #expect(result.output == .text("timeout,done,done,done"))
+    }
+
+    /// A busy model is asked again with backoff; the generation is charged once.
+    @Test func aBusyModelIsRetriedAndChargedOnce() async throws {
+        let calls = Counter()
+        let model = FakeModel { _ in
+            calls.increment() <= 2 ? .failure(TaskFailure(.modelBusy, "busy", recovery: .transient)) : .structured(["ok": true])
+        }
+        let root = ClosureHandler("root") { context in
+            _ = try await context.generateStructured(Self.request(), schema: .object(name: "R", properties: [.init("ok", .boolean())]))
+            return .completed(.text("answered"))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root], model: model))
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
+        #expect(result.output == .text("answered"))
+        #expect(calls.current == 3)
+        #expect(result.usage.generations == 1)
+    }
+
+    /// A rate limit that says when to retry is waited out, not hammered.
+    @Test func aRateLimitResetIsWaitedFor() async throws {
+        let calls = Counter()
+        let model = FakeModel { _ in
+            calls.increment() == 1 ? .failure(TaskFailure(.modelBusy, "busy", details: ["retryAfter": "0.9"], recovery: .transient)) : .structured(["ok": true])
+        }
+        let root = ClosureHandler("root") { context in
+            _ = try await context.generateStructured(Self.request(), schema: .object(name: "R", properties: [.init("ok", .boolean())]))
+            return .completed(.text("answered"))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root], model: model))
+        let started = ContinuousClock.now
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
+        #expect(result.output == .text("answered"))
+        #expect(ContinuousClock.now - started >= .milliseconds(900), "waited for the reset, not the 400 ms default")
+    }
+
+    @Test func budgetsSavedWithoutAGenerationTimeoutStillDecode() throws {
+        var json = try JSONValue.encode(ExecutionBudget.profile(.standard))
+        if case .object(var fields) = json { fields["generationTimeout"] = nil; json = .object(fields) }
+        #expect(try json.decode(ExecutionBudget.self).generationTimeout == .seconds(120))
+    }
+}

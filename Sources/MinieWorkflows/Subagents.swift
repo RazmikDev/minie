@@ -98,7 +98,7 @@ struct Subagents {
     func runSubtasks(_ subtasks: [String], parent: WorkRequest) async -> [Observation] {
         // Sub-workers inherit the parent's selected tools: their subtasks are narrower, and selecting again would
         // cost every sub-worker a generation.
-        let requests = subtasks.map { WorkRequest(goal: $0, context: ["part of: \(parent.goal.singleLine)"], mayChange: parent.mayChange, tools: parent.tools) }
+        let requests = subtasks.map { WorkRequest(goal: $0, context: ["part of: \(parent.goal.singleLine)"], mayChange: parent.mayChange, tools: parent.tools, isSubtask: true) }
         await context.progress("Queued \(requests.count) subtask\(requests.count == 1 ? "" : "s") for fresh workers", kind: .agent)
         let specs = requests.enumerated().map { index, request in
             TaskSpec(key: "sub\(index)", kind: WorkflowKind.worker, title: "Subtask: \(request.goal.singleLine)", input: (try? JSONValue.encode(request)) ?? .null)
@@ -109,10 +109,12 @@ struct Subagents {
             guard let report = results["sub\(index)"]?.value?.decoded(WorkReport.self) else {
                 return Observation(origin: .subtask(label: label), text: "Not available: the subtask did not finish.", failed: true)
             }
+            // The sub-worker's conclusion is its answer; it leads its facts so the merge keeps it.
+            let conclusion = report.conclusion.map(\.trimmed).flatMap { $0.isEmpty ? nil : Finding($0, source: "subtask: \(request.goal.singleLine)") }
             return Observation(
                 origin: .subtask(label: label),
                 text: report.rendered(limit: 1_000),
-                facts: report.findings,
+                facts: (conclusion.map { [$0] } ?? []) + report.findings,
                 blocked: report.status == .partial,
                 changes: report.changes,
                 problems: report.problems

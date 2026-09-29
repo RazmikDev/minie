@@ -68,6 +68,16 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
         "internet", "article", "blog", "docs", "documentation", "page", "pages", "www",
     ]
 
+    /// The non-file groups the text's own words point at ("changes in the repo" → git).
+    static func namedGroups(in text: String) -> Set<ToolGroup> {
+        let words = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+        var groups: Set<ToolGroup> = []
+        if !words.isDisjoint(with: gitTerms) { groups.insert(.git) }
+        if !words.isDisjoint(with: systemTerms) { groups.insert(.system) }
+        if !words.isDisjoint(with: commandTerms) { groups.insert(.commands) }
+        return groups
+    }
+
     /// A word that names a tool or belongs to a non-file group's vocabulary ("git_status", "Git", "date", "version"):
     /// it says how to answer, not what to search the files for.
     static func isToolVocabulary(_ term: String) -> Bool {

@@ -63,10 +63,21 @@ final class WorkerAgent: LocalAgent {
             }
             _ = await grounding.run(goal: goal, requireMatches: false, into: &scratchpad)
         }
-        let conclusion = try await reason()
+        let conclusion: String?
+        do {
+            conclusion = try await reason()
+        } catch let failure as TaskFailure {
+            // A model or tool failure ends the rounds, never the findings: what was gathered so far is reported.
+            scratchpad.stop(failure.message)
+            conclusion = nil
+        }
         let report = scratchpad.report(conclusion: conclusion, keepGrounding: RoutingRules.asksForListing(goal))
         return outcome(report)
     }
+
+    /// Only a worker that is not itself a subtask hands work to sub-workers. A sub-worker that split again
+    /// multiplied the work (three sub-workers, one of them splitting into three more, each re-reading the same files).
+    private var maySplit: Bool { !request.isSubtask }
 
     private func outcome(_ report: WorkReport) -> WorkOutcome {
         WorkOutcome(report: report, warnings: scratchpad.warnings, sources: scratchpad.sources.deduplicated())
@@ -98,7 +109,7 @@ final class WorkerAgent: LocalAgent {
     /// self-contained subtasks go to sub-workers. Nil when the task is one piece of work, the wording does not
     /// suggest parts, or the depth or budget cannot pay for sub-workers.
     private func splitUpFront() async -> [String]? {
-        guard Self.looksMultiPart(goal), await subagents.canSplit(count: 2), await affords(generations: 1, reserve: 5) else { return nil }
+        guard maySplit, Self.looksMultiPart(goal), await subagents.canSplit(count: 2), await affords(generations: 1, reserve: 5) else { return nil }
         let plan = await generate(Prompts.split(request), schema: PlanOutput.schema, as: PlanOutput.self)
         let subtasks = plan?.namedSubtasks ?? []
         guard subtasks.count >= 2, await subagents.canSplit(count: subtasks.count) else { return nil }
@@ -117,7 +128,7 @@ final class WorkerAgent: LocalAgent {
 
             // Context monitor: when working memory runs short, plan the unresolved rest as subtasks for fresh
             // workers instead of squeezing more into this context (once per worker).
-            if !planned, Double(scratchpad.usedBytes) > Double(observationBudget) * Self.pressureRatio, await subagents.canSplit(count: 1) {
+            if !planned, maySplit, Double(scratchpad.usedBytes) > Double(observationBudget) * Self.pressureRatio, await subagents.canSplit(count: 1) {
                 planned = true
                 await context.progress("Working memory \(scratchpad.usedBytes * 100 / max(1, observationBudget))% full; planning subtasks", kind: .agent)
                 if let subtasks = await subagents.plan(request, known: scratchpad.knownFacts(limit: 1_200)) {
@@ -133,7 +144,7 @@ final class WorkerAgent: LocalAgent {
 
             // Splitting mid-run follows the same rule as up front: only a task that looks like several parts. A
             // one-file create split three ways had its sub-workers race to write the same file.
-            let splittable = Self.looksMultiPart(goal) ? await subagents.canSplit(count: 1) : false
+            let splittable = maySplit && Self.looksMultiPart(goal) ? await subagents.canSplit(count: 1) : false
             guard let decision = try await decide(canSplit: splittable) else { break }
             switch decision.action {
             case .answer:
@@ -180,7 +191,9 @@ final class WorkerAgent: LocalAgent {
         let raw: JSONValue
         do {
             raw = try await context.generateStructured(prompt, schema: WorkerStep.schema(tools: offered, mayChange: request.mayChange))
-        } catch let failure as TaskFailure where failure.code == .invalidStructuredOutput || failure.code == .budgetExceeded {
+        } catch let failure as TaskFailure {
+            // Any model failure (invalid output, timeout, busy, budget) stops the rounds with a warning; the caller
+            // still reports what was found.
             scratchpad.stop(failure.message)
             return nil
         }

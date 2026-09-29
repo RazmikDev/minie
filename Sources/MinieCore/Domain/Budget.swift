@@ -21,6 +21,9 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
     public var maxChildrenPerTask: Int
     public var maxRetriesPerTask: Int
     public var defaultToolTimeout: Duration
+    /// Longest one model generation may hold the model slot. Not a session limit: a stuck generation must not
+    /// block every other agent queued behind the single slot, so it fails as a transient timeout and frees it.
+    public var generationTimeout: Duration
     public var shellTimeout: Duration
     public var approvalTimeout: Duration
 
@@ -33,6 +36,7 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
         maxChildrenPerTask: Int = 8,
         maxRetriesPerTask: Int = 2,
         defaultToolTimeout: Duration = .seconds(30),
+        generationTimeout: Duration = .seconds(120),
         shellTimeout: Duration = .seconds(60),
         approvalTimeout: Duration = .seconds(300)
     ) {
@@ -44,8 +48,32 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
         self.maxChildrenPerTask = maxChildrenPerTask
         self.maxRetriesPerTask = maxRetriesPerTask
         self.defaultToolTimeout = defaultToolTimeout
+        self.generationTimeout = generationTimeout
         self.shellTimeout = shellTimeout
         self.approvalTimeout = approvalTimeout
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case deadline, maxTasks, maxGenerations, maxToolCalls, maxDepth, maxChildrenPerTask, maxRetriesPerTask
+        case defaultToolTimeout, generationTimeout, shellTimeout, approvalTimeout
+    }
+
+    /// Budgets saved before `generationTimeout` existed decode with the default.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            deadline: try c.decodeIfPresent(Duration.self, forKey: .deadline),
+            maxTasks: try c.decode(Int.self, forKey: .maxTasks),
+            maxGenerations: try c.decodeIfPresent(Int.self, forKey: .maxGenerations),
+            maxToolCalls: try c.decode(Int.self, forKey: .maxToolCalls),
+            maxDepth: try c.decode(Int.self, forKey: .maxDepth),
+            maxChildrenPerTask: try c.decode(Int.self, forKey: .maxChildrenPerTask),
+            maxRetriesPerTask: try c.decode(Int.self, forKey: .maxRetriesPerTask),
+            defaultToolTimeout: try c.decode(Duration.self, forKey: .defaultToolTimeout),
+            generationTimeout: try c.decodeIfPresent(Duration.self, forKey: .generationTimeout) ?? .seconds(120),
+            shellTimeout: try c.decode(Duration.self, forKey: .shellTimeout),
+            approvalTimeout: try c.decode(Duration.self, forKey: .approvalTimeout)
+        )
     }
 
     public static func profile(_ profile: ExecutionProfile) -> ExecutionBudget {
@@ -68,6 +96,7 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
             maxChildrenPerTask: min(maxChildrenPerTask, other.maxChildrenPerTask),
             maxRetriesPerTask: min(maxRetriesPerTask, other.maxRetriesPerTask),
             defaultToolTimeout: min(defaultToolTimeout, other.defaultToolTimeout),
+            generationTimeout: min(generationTimeout, other.generationTimeout),
             shellTimeout: min(shellTimeout, other.shellTimeout),
             approvalTimeout: min(approvalTimeout, other.approvalTimeout)
         )

@@ -31,8 +31,12 @@ struct WorkerStep: Codable, Hashable, Sendable {
         Array(calls.elements.compactMap { $0.validated() }.prefix(Self.maxParallelCalls))
     }
 
-    var namedSubtasks: [String] {
-        Array(subtasks.map(\.trimmed).filter { !$0.isEmpty }.prefix(Self.maxSubtasks))
+    var namedSubtasks: [String] { Self.distinct(subtasks, limit: Self.maxSubtasks) }
+
+    /// Non-empty subtasks, each once (case-insensitively), in order: a repeated subtask would do the same work twice.
+    static func distinct(_ subtasks: [String], limit: Int) -> [String] {
+        var seen = Set<String>()
+        return Array(subtasks.map(\.trimmed).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.prefix(limit))
     }
 
     /// Only the offered tools are choices: the read-only variant omits the change tools and their fields, which
@@ -85,7 +89,7 @@ struct ThinkerVerdict: Codable, Hashable, Sendable {
         .init("thought", .string(), description: "One short sentence: what the user needs and how to get it."),
         .init("action", .string(choices: Decision.Kind.allCases.map(\.rawValue)), description: "respond to answer now, tools for a few read-only lookups, worker for everything else."),
         .init("goal", .string(), description: "For tools and worker: the self-contained task, with exact names and paths. Empty for respond."),
-        .init("changes_mac", .boolean(), description: "True if the user asks Minie to create, change, move, copy, delete or run something on this Mac."),
+        .init("changes_mac", .boolean(), description: "True only if the user asks Minie to make a change: create, edit, move, copy, delete or run something. Questions about changes that already happened (Git changes, what changed) are false."),
     ])
 }
 
@@ -142,9 +146,7 @@ struct ReviewVerdict: Codable, Hashable, Sendable {
 struct PlanOutput: Codable, Hashable, Sendable {
     @Default var subtasks: [String]
 
-    var namedSubtasks: [String] {
-        Array(subtasks.map(\.trimmed).filter { !$0.isEmpty }.prefix(WorkerStep.maxSubtasks))
-    }
+    var namedSubtasks: [String] { WorkerStep.distinct(subtasks, limit: WorkerStep.maxSubtasks) }
 
     static let schema = StructuredSchema.object(name: "Plan", properties: [
         .init("subtasks", .array(of: .string(), maxItems: WorkerStep.maxSubtasks), description: "Self-contained subtasks still to do; empty if none."),

@@ -95,8 +95,11 @@ final class ThinkerAgent: LocalAgent {
         // A change request: a change verb in wording about files ("create a new markdown file"), or the model's own
         // reading of the message in context ("add a hello world message there"). A change verb alone is not one:
         // "write a haiku" stays a direct answer.
-        let wantsChange = (mayChange && signal != .none) || verdict.changesMac
-        let changeIntent = mayChange || verdict.changesMac
+        // The model's reading counts only with a change verb in the message: it read "sum up the changes" as a
+        // request to change files, and the reply then said only that nothing was changed.
+        let modelSeesChange = verdict.changesMac && RoutingRules.mentionsChangeVerb(message)
+        let wantsChange = (mayChange && signal != .none) || modelSeesChange
+        let changeIntent = mayChange || modelSeesChange
         let action: Decision.Kind = wantsChange ? .worker : verdict.action
 
         switch action {
@@ -126,7 +129,7 @@ final class ThinkerAgent: LocalAgent {
         let selected = try? await delegate(WorkflowKind.selectTools, key: "select", title: "Select tools",
                                            input: ToolSelectRequest(query: goal, readOnly: true), as: ToolSelection.self)
         var tools = selected?.output?.tools ?? []
-        if tools.count > Self.reviewAbove { tools = await review(tools, task: goal) }
+        if tools.count > Self.reviewAbove { tools = await review(tools, task: goal, message: context.request.text) }
         guard !tools.isEmpty, await affords(generations: 1, reserve: 1) else { return [] }
 
         let prompt = Prompts.lookup(task: goal, tools: tools, workingDirectory: context.workingDirectory, entries: entries)
@@ -149,9 +152,18 @@ final class ThinkerAgent: LocalAgent {
     /// The thinker approves or rejects each selected tool in turn, seeing what it already approved. When the budget
     /// cannot pay for another review, the rest are dropped (never approved unseen); if nothing was approved yet, the
     /// first tool stands.
-    private func review(_ tools: [AgentTool], task: String) async -> [AgentTool] {
+    ///
+    /// Tools of a group the user's own words point at are kept without review: the review rejected git_status for
+    /// "sum up the changes in the repo", and the answer then said nothing had changed.
+    private func review(_ tools: [AgentTool], task: String, message: String) async -> [AgentTool] {
+        let named = ToolGroup.namedGroups(in: message)
         var approved: [AgentTool] = []
         for (index, tool) in tools.enumerated() {
+            if named.contains(ToolGroup.of(tool)) {
+                approved.append(tool)
+                await announce("keeps \(tool.rawValue): the request is about \(ToolGroup.of(tool).rawValue)")
+                continue
+            }
             guard await affords(generations: 1, reserve: 2) else {
                 var rest = Array(tools[index...])
                 if approved.isEmpty { approved.append(rest.removeFirst()) }

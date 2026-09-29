@@ -66,20 +66,28 @@ public struct TaskContext: Sendable {
 
     /// Streams one generation. Deltas are emitted as provisional output when `streamToUser` is set.
     public func generateText(_ request: ModelRequest, streamToUser: Bool = false) async throws -> String {
-        try await withGeneration { model in
+        let dispatcher = self.dispatcher
+        let sessionID = self.sessionID
+        let taskID = task.id
+        return try await withGeneration { model in
             var text = ""
-            for try await event in model.streamText(request) {
-                try Task.checkCancellation()
-                switch event {
-                case .snapshot(let snapshot):
-                    let delta = snapshot.hasPrefix(text) ? String(snapshot.dropFirst(text.count)) : snapshot
-                    text = snapshot
-                    if streamToUser, !delta.isEmpty {
-                        await dispatcher.emit(.outputDelta(text: delta, provisional: true), taskID: task.id, sessionID: sessionID)
+            do {
+                for try await event in model.streamText(request) {
+                    try Task.checkCancellation()
+                    switch event {
+                    case .snapshot(let snapshot):
+                        let delta = snapshot.hasPrefix(text) ? String(snapshot.dropFirst(text.count)) : snapshot
+                        text = snapshot
+                        if streamToUser, !delta.isEmpty {
+                            await dispatcher.emit(.outputDelta(text: delta, provisional: true), taskID: taskID, sessionID: sessionID)
+                        }
+                    case .usage(let input, let output):
+                        await dispatcher.recordTokens(sessionID: sessionID, input: input, output: output)
                     }
-                case .usage(let input, let output):
-                    await dispatcher.recordTokens(sessionID: sessionID, input: input, output: output)
                 }
+            } catch let failure as TaskFailure where !text.isEmpty && failure.recovery == .transient {
+                // Part of the answer already reached the user: a retry would repeat it, so this is final.
+                throw TaskFailure(failure.code, failure.message, details: failure.details, recovery: .permanent)
             }
             // Cancellation may end a framework stream without an error (Phase 0 finding 0.5).
             try Task.checkCancellation()
@@ -90,18 +98,51 @@ public struct TaskContext: Sendable {
 
     /// One guided generation into `schema`, returned as JSON for the caller to decode into its typed output.
     public func generateStructured(_ request: ModelRequest, schema: StructuredSchema) async throws -> JSONValue {
-        try await withGeneration { model in
+        return try await withGeneration { model in
             let value = try await model.generateStructured(request, schema: schema)
             try Task.checkCancellation()
             return value
         }
     }
 
-    /// Every generation: an available model, one reserved generation, the model slot, and the deadline running.
-    private func withGeneration<T: Sendable>(_ body: (any ModelClient) async throws -> T) async throws -> T {
+    /// Times a busy model is asked again, and the first wait (doubled each time).
+    static let busyRetries = 3
+    static let busyBackoff: Duration = .milliseconds(400)
+    /// Longest single wait for a busy model.
+    static let busyWaitCap: Duration = .seconds(10)
+
+    /// Every generation: an available model, one reserved generation, the model slot, and a time limit.
+    ///
+    /// The model serves one generation at a time (one model slot); every agent's request queues for it. Two rules
+    /// keep that queue moving: a generation that exceeds `generationTimeout` is abandoned and frees the slot (it
+    /// fails as a transient timeout), and a busy model (another session, the framework's own queue) is retried
+    /// with backoff outside the slot, so waiting never holds it. The budget is charged once per generation,
+    /// however many attempts it takes.
+    private func withGeneration<T: Sendable>(_ body: @escaping @Sendable (any ModelClient) async throws -> T) async throws -> T {
         let model = try await requireModel()
         try await dispatcher.reserveGeneration(sessionID: sessionID, taskID: task.id)
-        return try await withWork { try await dispatcher.modelSlots.withSlot(priority: task.priority) { try await body(model) } }
+        let dispatcher = self.dispatcher
+        let timeout = policy.budget.generationTimeout
+        let priority = task.priority
+        var attempt = 0
+        while true {
+            do {
+                return try await withWork {
+                    try await dispatcher.modelSlots.withSlot(priority: priority) {
+                        try await raceWithTimeout(clock: dispatcher.clock, timeout: timeout) { try await body(model) }
+                    }
+                }
+            } catch is OperationTimedOut {
+                throw TaskFailure(.timeout, "The local model did not answer within \(timeout.components.seconds) s; the request was abandoned.", recovery: .transient)
+            } catch let failure as TaskFailure where failure.code == .modelBusy && failure.recovery == .transient && attempt < Self.busyRetries {
+                attempt += 1
+                // Wait at least as long as the framework asked (its rate-limit reset date), capped so one busy spell
+                // cannot stall a turn indefinitely.
+                let backoff = Self.busyBackoff * (1 << (attempt - 1))
+                let asked = failure.details["retryAfter"].flatMap(Double.init).map { Duration.milliseconds(Int64($0 * 1000)) } ?? .zero
+                try await dispatcher.clock.sleep(for: min(max(backoff, asked), Self.busyWaitCap))
+            }
+        }
     }
 
     private func requireModel() async throws -> any ModelClient {

@@ -96,6 +96,12 @@ enum RoutingRules {
 
     private static let modalVerbs: Set<String> = ["can", "could", "would", "will"]
 
+    /// Whether the message uses a change verb at all, in any form of sentence. "Sum up the changes in the repo"
+    /// does not: "changes" there is a noun.
+    static func mentionsChangeVerb(_ message: String) -> Bool {
+        lowercasedWords(message).contains { changeVerbs.contains($0) }
+    }
+
     /// Whether the user asked for changes; the worker is told not to change anything otherwise. A question that
     /// merely mentions a change verb ("what does the build do?", "how do I run tests?") is not such a request,
     /// unless it is a polite imperative ("can you create …", "could you rename …").

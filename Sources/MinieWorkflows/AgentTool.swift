@@ -38,6 +38,17 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
     /// available in both modes because questions ("which Swift version is installed?") may need them.
     var changesFiles: Bool { isMutating && self != .runCommand }
 
+    /// Git status, diff and log: the whole repository answers, whichever folder inside it is named.
+    var isRepositoryWide: Bool {
+        self == .gitStatus || self == .gitDiff || self == .gitLog
+    }
+
+    /// Tools whose path must be a folder: listing, searching, and the repository-wide Git tools. Named with a
+    /// file, they use its folder ("search_file_names(./Package.swift, …)" failed with "is not a folder").
+    var takesFolder: Bool {
+        isRepositoryWide || self == .listDirectory || self == .searchNames || self == .searchContents
+    }
+
     /// Whether `path` is meaningful (and must be resolved and permission-checked).
     var takesPath: Bool {
         switch self {

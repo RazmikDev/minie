@@ -41,3 +41,18 @@ Measured with a throwaway probe program (since deleted; `minie doctor` and the t
 1. Xcode needed for app target, signed/notarized builds, `@Generable` (optional).
 2. Search provider choice and credentials.
 3. Lowest-supported test device not yet identified.
+
+## Model access check (2026-09-29)
+
+Re-checked against the macOS 27.0 SDK interface (`FoundationModels.swiftinterface`) and a probe on this Mac.
+
+| Question | Finding | Consequence |
+|---|---|---|
+| Model | `SystemLanguageModel.default`: available, `contextSize` 8192 | Unchanged |
+| Capabilities | vision, guidedGeneration, toolCalling = true; reasoning = false | `ContextOptions.reasoningLevel` has no effect on this model; not used |
+| Generation options | `sampling` (`.greedy`, `.random(top:seed:)`, `.random(probabilityThreshold:seed:)`), `temperature`, `maximumResponseTokens`, `toolCallingMode` | Temperature 0 now selects `.greedy` explicitly; the rest stays default |
+| Parallel sessions | 3 requests: 1.28 s sequential, 0.93 s in parallel (finishing at 0.40, 0.69, 0.93 s); 6 in parallel: 2.33 s, no errors, no rate limiting | The framework queues sessions itself; parallelism gains about 27 % at 3 and about 9 % at 6. Minie keeps one model slot so its own queue orders work (the reply before background work) |
+| Same session twice at once | The process traps; `concurrentRequests` is not thrown to the caller | Minie creates a fresh `LanguageModelSession` per request and must never share one |
+| Rate limiting | `LanguageModelError.rateLimited` carries an optional `resetDate` | The busy retry waits at least until the reset (capped at 10 s) |
+| Timeouts | `LanguageModelError.timeout` exists; Minie also abandons a generation after `generationTimeout` (120 s) so the slot is freed | Both map to a transient `timeout` failure |
+

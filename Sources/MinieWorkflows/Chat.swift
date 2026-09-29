@@ -141,14 +141,22 @@ final class ChatAgent: LocalAgent {
         let available = Self.promptBudget(contextTokens: contextTokens) - fixedTokens
         let (replyMemory, replyHistory) = ChatContext.fitReplyContext(memory: memory, history: Array(history.suffix(Prompts.recentTurns)), available: available)
         let request = Prompts.chatReply(message, history: replyHistory, memory: replyMemory, task: task, performer: performer, report: rendered, environment: environment.lines, missingChange: missingChange)
-        let text = try await generateText(request, streamToUser: true)
+        let text: String
+        var replyWarnings: [TaskWarning] = []
+        do {
+            text = try await generateText(request, streamToUser: true)
+        } catch let failure as TaskFailure {
+            // The work is done even if the reply cannot be written: show the report itself rather than lose it.
+            text = "I couldn't write a reply (\(failure.message)). This is what was found:\n" + report.forReply(limit: TokenEstimate.bytes(forTokens: contextTokens), changeAsked: task.mayChange)
+            replyWarnings.append(TaskWarning("replyFailed", "The reply could not be generated; the report is shown instead: \(failure.message)"))
+        }
         // What the chat keeps for later turns: the task and its compact report, never raw output. Memory is read by
         // the reply prompt (the human boundary), so it uses the labeled form the small model reads reliably.
         let remembered = "\(performer == .tools ? "Looked up" : "Asked worker"): \(task.goal.singleLine)\n" + report.forReply(limit: 600, changeAsked: task.mayChange)
         return TaskResult(
             status: report.status.completion,
             value: Reply(text, memory: remembered, report: report).value,
-            warnings: warnings + outcome.warnings,
+            warnings: warnings + outcome.warnings + replyWarnings,
             sources: (environment.sources + outcome.sources).deduplicated()
         )
     }

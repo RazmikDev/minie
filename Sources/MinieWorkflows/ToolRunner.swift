@@ -52,7 +52,8 @@ struct ToolRunner {
         if call.tool.changesFiles { return try await change(call) }
         if call.tool.readsWeb { return try await readWeb(call, limit: limit) }
         guard call.tool.takesPath else { return try await read(call.tool, path: workingDirectory, query: call.query, limit: limit) }
-        let (path, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+        var (path, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+        if call.tool.takesFolder { path = Self.folder(of: path) }
         if call.tool == .runCommand {
             return try await runCommand(call.command, in: path, limit: limit).noting(note)
         }
@@ -217,6 +218,13 @@ struct ToolRunner {
             }
         }
         throw TaskFailure(.invalidInput, "\(proposed) does not exist.")
+    }
+
+    /// The path itself when it is a folder, else the folder containing it.
+    static func folder(of path: String) -> String {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue else { return path }
+        return (path as NSString).deletingLastPathComponent
     }
 
     static func relative(_ path: String, to base: String) -> String {

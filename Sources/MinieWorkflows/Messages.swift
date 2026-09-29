@@ -137,13 +137,17 @@ public struct WorkRequest: Codable, Sendable, Hashable {
     /// Tools already selected for this task (a parent worker passes its own); empty means the worker asks the
     /// `ToolsSelector`. The file tools are always offered on top.
     @Default public var tools: [AgentTool]
+    /// Part of a parent worker's split. A subtask is done directly: it never splits again, so the work cannot
+    /// multiply (a sub-worker splitting into three more re-read the same files many times).
+    @Default public var isSubtask: Bool
 
-    public init(goal: String, context: [String] = [], mayChange: Bool = false, requireMatches: Bool = false, tools: [AgentTool] = []) {
+    public init(goal: String, context: [String] = [], mayChange: Bool = false, requireMatches: Bool = false, tools: [AgentTool] = [], isSubtask: Bool = false) {
         self.goal = goal
         self.context = context
         self.mayChange = mayChange
         self.requireMatches = requireMatches
         self.tools = tools
+        self.isSubtask = isSubtask
     }
 
     public var rendered: String {

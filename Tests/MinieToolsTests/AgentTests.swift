@@ -250,7 +250,7 @@ final class StepModel: Sendable {
         let result = await ask("What does the notes file say about launch?", in: workspace, model: model)
         #expect(result.status == .completed)
         let prompt = try #require(answerPrompt(model))
-        #expect(prompt.contains("- read_file(notes.md) → "))
+        #expect(prompt.contains("- read_file(./notes.md) → "), "the gate writes paths one way, relative to the folder")
         #expect(prompt.contains("Launch is on Friday."))
         #expect(result.sources.contains { $0.identity == notes && $0.kind == .file })
         #expect(result.effects.isEmpty, "the file assistant is read-only")

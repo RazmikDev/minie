@@ -36,10 +36,19 @@ public struct AppleModelClient: ModelClient {
     }
 
     /// A fresh session per request: Minie keeps its own bounded context, so nothing accumulates in the framework.
+    /// It is also what makes parallel agents safe: asking one `LanguageModelSession` for a second response while it
+    /// is still responding traps the process (measured on macOS 27; `concurrentRequests` is not thrown to the
+    /// caller), whereas separate sessions may run at once and the framework queues them.
+    ///
+    /// Temperature 0 selects greedy sampling explicitly, so guided decisions are deterministic.
     private func makeSession(for request: ModelRequest) -> (LanguageModelSession, GenerationOptions) {
         var options = GenerationOptions()
         options.maximumResponseTokens = request.maximumResponseTokens
-        options.temperature = request.temperature
+        if request.temperature == 0 {
+            options.sampling = .greedy
+        } else {
+            options.temperature = request.temperature
+        }
         return (LanguageModelSession(model: model, instructions: request.instructions), options)
     }
 
@@ -94,7 +103,10 @@ public struct AppleModelClient: ModelClient {
         if let error = error as? LanguageModelError {
             switch error {
             case .contextSizeExceeded: return TaskFailure(.contextTooLarge, "The request does not fit the model's context window.")
-            case .rateLimited: return TaskFailure(.modelBusy, "The local model is busy.", recovery: .transient)
+            case .rateLimited(let limit):
+                // The framework may say when to try again; the dispatcher's busy retry waits at least that long.
+                let details = limit.resetDate.map { ["retryAfter": String(max(0, $0.timeIntervalSinceNow))] } ?? [:]
+                return TaskFailure(.modelBusy, "The local model is busy.", details: details, recovery: .transient)
             case .guardrailViolation, .refusal: return TaskFailure(.modelRefused, "The model declined this request.")
             case .timeout: return TaskFailure(.timeout, "The model did not respond in time.", recovery: .transient)
             case .unsupportedLanguageOrLocale: return TaskFailure(.invalidInput, "The language or locale is not supported by the local model.")

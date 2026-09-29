@@ -34,7 +34,7 @@ struct CallVetting {
 
     /// The call, cleaned up, or why it may not run.
     func vet(_ call: ToolCall) -> Result<ToolCall, Rejection> {
-        guard let call = call.validated() else { return .failure(Rejection(call, "\(call.tool.rawValue) is missing an argument it needs")) }
+        guard var call = call.validated() else { return .failure(Rejection(call, "\(call.tool.rawValue) is missing an argument it needs")) }
         guard allowed.contains(call.tool) else { return .failure(Rejection(call, "\(call.tool.rawValue) is not available for this task")) }
 
         switch call.tool {
@@ -67,7 +67,9 @@ struct CallVetting {
             guard let (resolved, _) = try? ToolRunner.resolve(call.path, workingDirectory: workingDirectory) else {
                 return .failure(Rejection(call, "\(call.path) does not exist"))
             }
-            touched.append(resolved)
+            // Folder tools named with a file use its folder: Git describes the repository ("git_status(./minie-spec.md)"
+            // started Git in a file), and listing or searching a file failed with "is not a folder".
+            touched.append(call.tool.takesFolder ? ToolRunner.folder(of: resolved) : resolved)
         } else if call.tool.takesPath {
             touched.append(CanonicalPath.resolved(call.path, relativeTo: workingDirectory))
         }
@@ -77,6 +79,10 @@ struct CallVetting {
         if let outside = touched.first(where: { !isInsideRoots($0) && !isNamed($0) }) {
             return .failure(Rejection(call, "\(outside) is outside the current folder and the request does not name it"))
         }
+        // One spelling per place ("./minie-spec.md" for "minie-spec.md" and its absolute path), so the same call
+        // is recognized as a repeat however the model wrote it.
+        if call.tool.takesPath, let first = touched.first { call.path = ToolRunner.relative(first, to: workingDirectory) }
+        if call.tool == .moveItem || call.tool == .copyItem, touched.count > 1 { call.destination = ToolRunner.relative(touched[1], to: workingDirectory) }
         return .success(call)
     }
 

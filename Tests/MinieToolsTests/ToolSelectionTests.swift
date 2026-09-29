@@ -110,6 +110,19 @@ import Testing
         #expect(decision.calls.map(\.tool) == [.listDirectory, .readFile, .fileInfo])
     }
 
+    /// The user's own words name Git, so git_status survives the review whatever the model says of it.
+    @Test func toolsTheRequestNamesAreNotReviewedAway() async throws {
+        let workspace = try Workspace()
+        let model = StepModel([], decide: Self.decide("tools", goal: "Summarize the changes", calls: [
+            StepModel.call("list_directory", "."), StepModel.call("file_info", "."), StepModel.call("read_file", "x"), StepModel.call("git_status", "."),
+        ]), approve: { _ in false })
+        let (_, requests) = try await think("sum up the changes in the repo", in: workspace, model: model)
+        let reviewed = requests.filter { $0.templateID == "think.review" }.map(\.prompt)
+        #expect(!reviewed.contains { $0.contains("Selected tool: git_status") }, "git_status is kept without review")
+        let lookup = try #require(requests.first { $0.templateID == "think.calls" })
+        #expect(lookup.prompt.contains("git_status(path)"))
+    }
+
     /// The thinker's calls cross the vetting gate: a vague search never reaches the chat.
     @Test func vettedOutCallsNeverReachTheChat() async throws {
         let workspace = try Workspace()
