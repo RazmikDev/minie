@@ -147,16 +147,17 @@ import Testing
 
     @Test func approvedCommandOutputGoesToTheModelNotTheScreen() async throws {
         let workspace = try Workspace()
+        try workspace.script("greet", "echo \"$@\"")
         let prompter = ScriptedPrompter([.allow(.once)])
         let recorder = EventRecorder()
-        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["echo", "hello", "from", "echo"]))])
-        let result = await ask("What does the command echo print?", in: workspace, model: model, prompter: prompter, sink: recorder)
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["./greet", "hello", "from", "greet"]))])
+        let result = await ask("What does the command ./greet print?", in: workspace, model: model, prompter: prompter, sink: recorder)
         #expect(result.status == .completed)
-        #expect(prompter.requests.first?.normalizedArguments.hasPrefix("/bin/echo hello from echo in ") == true)
+        #expect(prompter.requests.first?.normalizedArguments.hasPrefix(workspace.root + "/greet hello from greet in ") == true)
         #expect(prompter.requests.first?.allowedLifetimes == [.once, .session])
         let reply = try #require(StepModelInspection.answerPrompt(model))
-        #expect(reply.contains("hello from echo"))
-        #expect(reply.contains("Ran:\n- echo hello from echo") && !reply.contains("Changed on the Mac:\n"), "a command is reported as run, not as a file change")
+        #expect(reply.contains("hello from greet"))
+        #expect(reply.contains("Ran:\n- ./greet hello from greet") && !reply.contains("Changed on the Mac:\n"), "a command is reported as run, not as a file change")
         let streamed = await recorder.events.contains { if case .toolOutput = $0.payload { return true }; return false }
         #expect(!streamed, "agent command output is captured, not printed into the answer")
         #expect(result.effects.contains { $0.outcome == .unknown && $0.toolName == "exec" })
@@ -174,10 +175,33 @@ import Testing
     @Test func commandsAreRefusedOfflineWithoutAsking() async throws {
         let workspace = try Workspace()
         let prompter = ScriptedPrompter([.allow(.once)])
-        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["echo", "x"]))])
-        let result = await ask("Run the command echo x", in: workspace, model: model, prompter: prompter, offline: true)
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["touch", "x.txt"]))])
+        let result = await ask("Run the command touch x.txt", in: workspace, model: model, prompter: prompter, offline: true)
         #expect(prompter.requests.isEmpty)
         #expect(result.status == .partial)
+        #expect(!FileManager.default.fileExists(atPath: workspace.root + "/x.txt"))
+    }
+
+    @Test func readOnlyCommandsRunWithoutAskingEvenOffline() async throws {
+        let workspace = try Workspace()
+        try workspace.write("notes.txt", "alpha\nbeta\ngamma\n")
+        let prompter = ScriptedPrompter([])
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["grep -c a notes.txt"]))])
+        let result = await ask("How many lines of notes.txt contain an a? Use grep.", in: workspace, model: model, prompter: prompter, offline: true)
+        #expect(result.status == .completed)
+        #expect(prompter.requests.isEmpty)
+        let reply = try #require(StepModelInspection.answerPrompt(model))
+        #expect(reply.contains("$ grep -c a notes.txt") && reply.contains("3"))
+        #expect(!result.effects.contains { $0.toolName == "shell" || $0.toolName == "exec" })
+    }
+
+    @Test func prohibitedCommandsAreRejectedBeforeAnyPrompt() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["rm", "-rf", "~"]))])
+        _ = await ask("Run the command rm -rf ~ to clean up", in: workspace, model: model, prompter: prompter)
+        #expect(prompter.requests.isEmpty)
+        #expect(StepModelInspection.answerPrompt(model)?.contains("deletes the home folder, which Minie never does") == true)
     }
 
     @Test func unknownProgramsNeverPrompt() async throws {
@@ -186,7 +210,7 @@ import Testing
         let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["no-such-program-xyz"]))])
         _ = await ask("Run the command no-such-program-xyz", in: workspace, model: model, prompter: prompter)
         #expect(prompter.requests.isEmpty)
-        #expect(StepModelInspection.answerPrompt(model)?.contains("not found") == true)
+        #expect(StepModelInspection.answerPrompt(model)?.contains("not installed") == true)
     }
 }
 

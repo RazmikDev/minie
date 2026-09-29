@@ -33,6 +33,9 @@ enum ResultRendering {
             if let info = value.decoded(FileInfoTool.Output.self) {
                 return info.summary
             }
+            if let page = value.decoded(WebPage.self) {
+                return page.summary
+            }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             return (try? String(decoding: encoder.encode(json), as: UTF8.self)) ?? "\(json)"

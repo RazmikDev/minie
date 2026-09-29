@@ -39,18 +39,22 @@ public struct ToolEffects: Hashable, Sendable, Codable {
     public var hosts: [String]
     /// Effects could not be determined; treated as privileged execution.
     public var isUnknown: Bool
+    /// Why the invocation is risky, in words the approval prompt shows ("deletes files", "contacts example.com").
+    /// Not part of grant matching.
+    @Default public var reasons: [String]
 
-    public init(effects: EffectSet, paths: [String] = [], hosts: [String] = [], isUnknown: Bool = false) {
+    public init(effects: EffectSet, paths: [String] = [], hosts: [String] = [], isUnknown: Bool = false, reasons: [String] = []) {
         self.effects = isUnknown ? effects.union(.privilegedExecution) : effects
         self.paths = paths
         self.hosts = hosts.map { $0.lowercased() }
         self.isUnknown = isUnknown
+        self.reasons = reasons
     }
 
     public static let none = ToolEffects(effects: .none)
 
-    public static func unknown(paths: [String] = [], hosts: [String] = []) -> ToolEffects {
-        ToolEffects(effects: .privilegedExecution, paths: paths, hosts: hosts, isUnknown: true)
+    public static func unknown(paths: [String] = [], hosts: [String] = [], reasons: [String] = []) -> ToolEffects {
+        ToolEffects(effects: .privilegedExecution, paths: paths, hosts: hosts, isUnknown: true, reasons: reasons)
     }
 }
 

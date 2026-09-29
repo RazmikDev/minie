@@ -70,7 +70,17 @@ case .gitStatus:
 case .review:
     runtime.exit(with: await runtime.run("Review changes", kind: WorkflowKind.review))
 
-case .exec(let program, let arguments):
-    let input = ExecTool.Arguments(program: program, arguments: arguments, workingDirectory: runtime.workingDirectory)
+case .exec(let program, let arguments, let timeout):
+    let input = ExecTool.Arguments(program: program, arguments: arguments, workingDirectory: runtime.workingDirectory, timeoutSeconds: timeout)
     runtime.exit(with: try await runtime.run("exec \(program)", kind: WorkflowKind.exec, input: input))
+
+case .shell(let line, let timeout):
+    let input = ShellTool.Arguments(line: line, workingDirectory: runtime.workingDirectory, timeoutSeconds: timeout)
+    runtime.exit(with: try await runtime.run("shell \(line)", kind: WorkflowKind.shell, input: input))
+
+case .fetch(let url, let browser):
+    if browser {
+        runtime.exit(with: try await runtime.run("Open \(url) in Safari", kind: WorkflowKind.browse, input: BrowserPageTool.Arguments(url: url)))
+    }
+    runtime.exit(with: try await runtime.run("Fetch \(url)", kind: WorkflowKind.fetch, input: FetchURLTool.Arguments(url: url)))
 }

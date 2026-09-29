@@ -47,6 +47,11 @@ enum RoutingRules {
             || request.range(of: fileExtensionPattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
+    /// A web address ("https://example.com/page", "www.example.com").
+    static func namesWebAddress(_ request: String) -> Bool {
+        request.range(of: #"(?i)\bhttps?://[^\s]+|\bwww\.[a-z0-9-]+\.[a-z]{2,}"#, options: .regularExpression) != nil
+    }
+
     static let acknowledgements: Set<String> = [
         "thanks", "thank", "you", "ok", "okay", "great", "cool", "nice", "good", "perfect", "awesome", "fine", "sure",
         "yes", "yep", "bye", "got", "it", "that", "helps", "helped", "all", "a", "lot", "very", "much", "so",

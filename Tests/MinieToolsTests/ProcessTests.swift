@@ -126,14 +126,16 @@ struct TemporaryRepository {
 @Suite struct ExecTests {
     @Test func approvedExecStreamsOutputAndRecordsUnknownEffects() async throws {
         let workspace = try Workspace()
+        let greet = try workspace.script("greet", "echo \"$@\"")
         let prompter = ScriptedPrompter([.allow(.once)])
         let recorder = EventRecorder()
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), prompter: prompter))
-        let input = try JSONValue.encode(ExecTool.Arguments(program: "echo", arguments: ["hello", "minie"], workingDirectory: workspace.root))
+        let input = try JSONValue.encode(ExecTool.Arguments(program: greet, arguments: ["hello", "minie"], workingDirectory: workspace.root))
         let result = await dispatcher.run(SessionRequest(text: "exec", rootKind: WorkflowKind.exec, input: input, interface: .test), policy: workspace.policy, sink: recorder)
         #expect(result.status == .completed)
         let request = try #require(prompter.requests.first)
-        #expect(request.normalizedArguments.hasPrefix("/bin/echo hello minie in "))
+        #expect(request.normalizedArguments.hasPrefix("\(greet) hello minie in "))
+        #expect(request.effects.reasons.contains { $0.contains("can read, change or send anything") })
         #expect(request.allowedLifetimes == [.once, .session], "arbitrary execution must never offer 'always'")
         #expect(result.effects.first?.outcome == .unknown)
         let streamed = await recorder.events.compactMap { event -> String? in
@@ -152,18 +154,54 @@ struct TemporaryRepository {
         #expect(result.failures.first?.details["childExitStatus"] == "1")
     }
 
-    /// A11: offline + read-only + thorough — typed reads work, arbitrary execution cannot bypass either restriction.
-    @Test func strictModesBlockExecButAllowTypedReads() async throws {
+    /// A11: offline + read-only + thorough — typed reads and sandboxed read-only commands work; unconfined
+    /// execution cannot bypass either restriction.
+    @Test func strictModesBlockUnconfinedExecButAllowSandboxedReads() async throws {
         let workspace = try Workspace()
         try workspace.write("a.txt", "x\n")
         var policy = SessionPolicy(profile: .thorough, offline: true, readOnly: true, workspaceRoots: [workspace.root])
         policy.interactive = true
         let prompter = ScriptedPrompter([.allow(.once), .allow(.once)])
-        let exec = await run(WorkflowKind.exec, input: try JSONValue.encode(ExecTool.Arguments(program: "echo", arguments: ["x"], workingDirectory: workspace.root)), policy: policy, prompter: prompter)
+        let exec = await run(WorkflowKind.exec, input: try JSONValue.encode(ExecTool.Arguments(program: "touch", arguments: ["b.txt"], workingDirectory: workspace.root)), policy: policy, prompter: prompter)
         #expect(exec.failures.first?.code == .permissionDenied)
+        #expect(prompter.requests.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: workspace.root + "/b.txt"))
+        let cat = await run(WorkflowKind.exec, input: try JSONValue.encode(ExecTool.Arguments(program: "cat", arguments: ["a.txt"], workingDirectory: workspace.root)), policy: policy, prompter: prompter)
+        #expect(cat.status == .completed)
         #expect(prompter.requests.isEmpty)
         let listing = await run(WorkflowKind.listFiles, input: try JSONValue.encode(ListDirectoryTool.Arguments(path: workspace.root)), policy: policy)
         #expect(listing.status == .completed)
+    }
+
+    @Test func readOnlyCommandsRunSandboxedWithoutAsking() async throws {
+        let workspace = try Workspace()
+        try workspace.write("a.txt", "one\ntwo\n")
+        let prompter = ScriptedPrompter([])
+        let recorder = EventRecorder()
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), prompter: prompter))
+        let input = try JSONValue.encode(ShellTool.Arguments(line: "cat a.txt | wc -l", workingDirectory: workspace.root))
+        let result = await dispatcher.run(SessionRequest(text: "shell", rootKind: WorkflowKind.shell, input: input, interface: .test), policy: workspace.policy, sink: recorder)
+        #expect(result.status == .completed)
+        #expect(prompter.requests.isEmpty)
+        #expect(result.effects.isEmpty, "a sandboxed command cannot have changed anything")
+        let streamed = await recorder.events.compactMap { event -> String? in
+            if case .toolOutput(_, .stdout, let text) = event.payload { return text }
+            return nil
+        }
+        #expect(streamed.joined().trimmingCharacters(in: .whitespaces) == "2\n")
+    }
+
+    @Test func aShellLineThatWritesAsksWithTheReason() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let input = try JSONValue.encode(ShellTool.Arguments(line: "echo hi > out.txt", workingDirectory: workspace.root))
+        let result = await run(WorkflowKind.shell, input: input, policy: workspace.policy, prompter: prompter)
+        #expect(result.status == .completed)
+        let request = try #require(prompter.requests.first)
+        #expect(request.toolName == "shell")
+        #expect(request.effects.reasons == ["writes out.txt"])
+        #expect(request.effects.effects.contains(.localMutation))
+        #expect(try workspace.read("out.txt") == "hi\n")
     }
 
     @Test func unknownProgramIsInvalidInput() async throws {

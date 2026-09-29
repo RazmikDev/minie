@@ -85,9 +85,10 @@ public struct ToolCall: Codable, Sendable, Hashable {
     public var tool: AgentTool
     /// File or folder path; `.` is the current folder.
     @Default public var path: String
-    /// Search text, date phrase, "staged" for git_diff, "from line N" for read_file, text to find for replace_text.
+    /// Search text, date phrase, "staged" for git_diff, "from line N" for read_file, text to find for replace_text,
+    /// the web address for fetch_url and open_page.
     @Default public var query: String
-    /// Program and arguments, for `run_command` only.
+    /// Program and arguments, or one shell command line, for `run_command` only.
     @Default public var command: [String]
     /// Target for move/copy.
     @Default public var destination: String
@@ -113,6 +114,7 @@ public struct ToolCall: Codable, Sendable, Hashable {
         call.command = command.filter { !$0.isEmpty }
         switch tool {
         case .runCommand where call.command.isEmpty: return nil
+        case .fetchURL where call.query.isEmpty, .openPage where call.query.isEmpty: return nil
         case .moveItem where call.destination.isEmpty, .copyItem where call.destination.isEmpty: return nil
         case .createFile where call.path.isEmpty, .createFolder where call.path.isEmpty, .replaceText where call.query.isEmpty: return nil
         case .appendText where call.path.isEmpty || call.content.isEmpty: return nil

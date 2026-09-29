@@ -17,6 +17,8 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
     case computerInfo = "computer_info"
     case localeInfo = "locale_info"
     case runCommand = "run_command"
+    case fetchURL = "fetch_url"
+    case openPage = "open_page"
     case createFile = "create_file"
     case createFolder = "create_folder"
     case moveItem = "move"
@@ -39,10 +41,13 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
     /// Whether `path` is meaningful (and must be resolved and permission-checked).
     var takesPath: Bool {
         switch self {
-        case .currentTime, .resolveDates, .computerInfo, .localeInfo: false
+        case .currentTime, .resolveDates, .computerInfo, .localeInfo, .fetchURL, .openPage: false
         default: true
         }
     }
+
+    /// Reads the web; `query` is the page's address.
+    var readsWeb: Bool { self == .fetchURL || self == .openPage }
 
     /// Tools of the chat's tools path, as listed in the thinker's decision prompt: reads only, so nothing needs
     /// approval or ordering.
@@ -59,7 +64,7 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
         case .listDirectory, .fileInfo, .gitStatus, .gitLog, .createFolder: "\(rawValue)(path)"
         case .readFile, .searchNames, .searchContents, .gitDiff: "\(rawValue)(path, query)"
         case .currentTime, .computerInfo, .localeInfo: "\(rawValue)()"
-        case .resolveDates: "\(rawValue)(query)"
+        case .resolveDates, .fetchURL, .openPage: "\(rawValue)(query)"
         case .runCommand: "\(rawValue)(path, command)"
         case .createFile, .appendText: "\(rawValue)(path, content)"
         case .moveItem, .copyItem: "\(rawValue)(path, destination)"
@@ -82,7 +87,9 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
         case .resolveDates: "exact dates for phrases like \"in 10 days\" or \"next Friday\""
         case .computerInfo: "this Mac's model, chip, memory, storage, power"
         case .localeInfo: "language, region, currency, units"
-        case .runCommand: "run a command-line program in folder path, with command = [program, arguments...]; the user approves it first"
+        case .runCommand: "run a command-line program in folder path: command = [program, arguments...], or [one shell command line] when it needs pipes, redirects or &&; read-only programs run at once, others after the user approves"
+        case .fetchURL: "read a web page as text; query = its address (https://…); the user approves each site first"
+        case .openPage: "open a web page in Safari and read it, only for pages that need JavaScript (fetch_url says so); query = its address; the user approves first"
         case .createFile: "create a new text file (never overwrites); leave content empty to write it in a separate step; the user approves it first"
         case .createFolder: "create a folder; the user approves it first"
         case .moveItem: "move or rename a file or folder (never overwrites); the user approves it first"
@@ -100,6 +107,8 @@ extension ToolCall {
         switch tool {
         case .runCommand:
             return "run_command(\(path), \(command.map(\.debugDescription).joined(separator: " ")))"
+        case .fetchURL, .openPage:
+            return "\(tool.rawValue)(\(query))"
         case .moveItem, .copyItem:
             return "\(tool.rawValue)(\(path) → \(destination))"
         case .createFile:
@@ -131,6 +140,8 @@ extension ToolCall {
         case .computerInfo: "Checking this Mac"
         case .localeInfo: "Checking language and region"
         case .runCommand: "Running `\(command.joined(separator: " "))`"
+        case .fetchURL: "Reading \(query)"
+        case .openPage: "Opening \(query) in Safari"
         case .createFile: "Creating \(path)"
         case .createFolder: "Creating folder \(path)"
         case .moveItem: "Moving \(path) to \(destination)"

@@ -28,6 +28,9 @@ public enum WorkflowKind {
     public static let review: TaskKind = "review"
     public static let reviewDiff: TaskKind = "review.diff"
     public static let exec: TaskKind = "exec"
+    public static let shell: TaskKind = "shell"
+    public static let fetch: TaskKind = "web.fetch"
+    public static let browse: TaskKind = "web.browser"
 }
 
 /// Every handler the runtime ships with.
@@ -40,7 +43,9 @@ public enum Workflows {
             ToolHandler(WorkflowKind.searchFiles, SearchFilesTool()) { $0.incomplete ? .partial : .completed },
             ToolHandler(WorkflowKind.fileInfo, FileInfoTool()),
             ReplaceTextHandler(),
-            GitStatusHandler(), ReviewHandler(), ReviewDiffHandler(), ExecHandler(),
+            GitStatusHandler(), ReviewHandler(), ReviewDiffHandler(), ExecHandler(), ShellHandler(),
+            ToolHandler(WorkflowKind.fetch, FetchURLTool()),
+            ToolHandler(WorkflowKind.browse, BrowserPageTool()),
         ]
     }
 }

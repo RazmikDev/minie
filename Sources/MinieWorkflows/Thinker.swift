@@ -41,6 +41,11 @@ final class ThinkerAgent: LocalAgent {
         }
         // Questions about Minie's own session are answered from the constants, without tools.
         if RoutingRules.asksAboutSession(message) { return .respond("session question") }
+        // A web address is something to read, and only a worker reads the web.
+        if RoutingRules.namesWebAddress(message) {
+            await announce("names a web address, handing it to a worker")
+            return .worker(WorkRequest(goal: message, mayChange: mayChange), reason: "names a web address")
+        }
 
         let signal = RoutingRules.signal(in: message)
         let namesIdentifiers = SearchTerms.extract(message).contains { $0.isFileName || $0.text.contains(where: \.isUppercase) }

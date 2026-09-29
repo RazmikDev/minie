@@ -45,8 +45,8 @@ struct WorkerStep: Codable, Hashable, Sendable {
         var call: [StructuredSchema.Property] = [
             .init("tool", .string(choices: tools.map(\.rawValue)), description: "Tool to run."),
             .init("path", .string(), description: "File or folder path (. is the current folder, ~ the home folder). Empty for tools without a path."),
-            .init("query", .string(), description: "Search text, date phrase, 'staged' for git_diff, or 'from line N' to continue a truncated read_file. Empty if not needed."),
-            .init("command", .array(of: .string(), maxItems: 12), description: "For run_command only: the program and its arguments as separate items, e.g. [\"swift\", \"--version\"]. Empty otherwise."),
+            .init("query", .string(), description: "Search text, date phrase, 'staged' for git_diff, 'from line N' to continue a truncated read_file, or the web address for fetch_url and open_page. Empty if not needed."),
+            .init("command", .array(of: .string(), maxItems: 12), description: "For run_command only: the program and its arguments as separate items, e.g. [\"swift\", \"--version\"], or one item with a whole shell command line when it needs pipes, redirects or &&, e.g. [\"ls Sources | wc -l\"]. Empty otherwise."),
         ]
         if mayChange {
             call += [

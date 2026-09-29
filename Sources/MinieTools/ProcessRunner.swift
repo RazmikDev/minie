@@ -49,10 +49,11 @@ public enum ProcessEnvironment {
         return environment.merging(overrides) { _, new in new }
     }
 
-    /// Resolves a bare program name against PATH. Returns nil if not found or not executable.
-    public static func resolve(_ program: String, path: String? = nil) -> String? {
+    /// Resolves a bare program name against PATH, and a path ("./build.sh") against `directory`. Returns nil if
+    /// not found or not executable.
+    public static func resolve(_ program: String, path: String? = nil, relativeTo directory: String = FileManager.default.currentDirectoryPath) -> String? {
         if program.contains("/") {
-            let absolute = CanonicalPath.resolved(program)
+            let absolute = CanonicalPath.resolved(program, relativeTo: directory)
             return FileManager.default.isExecutableFile(atPath: absolute) ? absolute : nil
         }
         let search = path ?? ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"

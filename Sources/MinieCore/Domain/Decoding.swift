@@ -7,6 +7,7 @@ public protocol DefaultValue {
 
 extension Bool: DefaultValue { public static var defaultValue: Bool { false } }
 extension String: DefaultValue { public static var defaultValue: String { "" } }
+extension Int: DefaultValue { public static var defaultValue: Int { 0 } }
 extension Array: DefaultValue { public static var defaultValue: [Element] { [] } }
 extension Dictionary: DefaultValue { public static var defaultValue: [Key: Value] { [:] } }
 

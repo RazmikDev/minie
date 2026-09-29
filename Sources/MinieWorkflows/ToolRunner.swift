@@ -50,6 +50,7 @@ struct ToolRunner {
 
     func perform(_ call: ToolCall, limit: Int) async throws -> Observed {
         if call.tool.changesFiles { return try await change(call) }
+        if call.tool.readsWeb { return try await readWeb(call, limit: limit) }
         guard call.tool.takesPath else { return try await read(call.tool, path: workingDirectory, query: call.query, limit: limit) }
         let (path, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
         if call.tool == .runCommand {
@@ -64,6 +65,8 @@ struct ToolRunner {
         var observed = observed
         if let file = observed.sources.first(where: { $0.kind == .file || $0.kind == .git }) {
             observed.source = Self.relative(file.identity, to: workingDirectory)
+        } else if let page = observed.sources.first(where: { $0.kind == .http }) {
+            observed.source = page.identity
         } else {
             observed.source = call.tool.rawValue
         }
@@ -116,8 +119,8 @@ struct ToolRunner {
         case .localeInfo:
             let outcome = try await context.invoke(LocaleInfoTool(), .init())
             return Observed(text: outcome.value.summary, sources: outcome.sources)
-        case .runCommand, .createFile, .createFolder, .moveItem, .copyItem, .replaceText, .appendText:
-            throw TaskFailure(.invalidInput, "\(tool.rawValue) is not a read-only tool.")
+        case .runCommand, .fetchURL, .openPage, .createFile, .createFolder, .moveItem, .copyItem, .replaceText, .appendText:
+            throw TaskFailure(.invalidInput, "\(tool.rawValue) is not a local read-only tool.")
         }
     }
 
@@ -156,13 +159,35 @@ struct ToolRunner {
         }
     }
 
-    /// Runs a model-proposed program through `ExecTool`: argument array only (never a shell string), explicit
-    /// approval of the exact command, blocked in offline/read-only mode, output captured rather than streamed.
+    /// Runs a model-proposed command, output captured rather than streamed. An argument array goes to `ExecTool`
+    /// as given; a single item that is a whole command line ("ls Sources | wc -l") goes to `ShellTool`, the line
+    /// exactly as the model wrote it. Either way the classifier decides: read-only commands run sandboxed at once,
+    /// others after approval, and none in offline/read-only mode unless sandboxed.
     private func runCommand(_ command: [String], in directory: String, limit: Int) async throws -> Observed {
         guard let program = command.first else { throw TaskFailure(.invalidInput, "run_command needs a command.") }
+        if let line = Self.shellLine(command) {
+            let outcome = try await context.invoke(ShellTool(), .init(line: line, workingDirectory: directory, quiet: true))
+            return Observed(text: ObservationText.command(line: line, in: directory, output: outcome.value).clipped(to: limit), sources: outcome.sources)
+        }
         let arguments = ExecTool.Arguments(program: program, arguments: Array(command.dropFirst()), workingDirectory: directory, quiet: true)
         let outcome = try await context.invoke(ExecTool(), arguments)
         return Observed(text: ObservationText.command(command, in: directory, output: outcome.value).clipped(to: limit), sources: outcome.sources)
+    }
+
+    /// The command line when `command` is one item holding a whole line rather than a program name.
+    static func shellLine(_ command: [String]) -> String? {
+        guard command.count == 1, let line = command.first?.trimmed, line.contains(where: \.isWhitespace) else { return nil }
+        return line
+    }
+
+    // MARK: Web
+
+    /// Reads a page: over HTTP (`fetch_url`) or rendered in Safari (`open_page`). Each site is approved first.
+    private func readWeb(_ call: ToolCall, limit: Int) async throws -> Observed {
+        let outcome = call.tool == .openPage
+            ? try await context.invoke(BrowserPageTool(), .init(url: call.query))
+            : try await context.invoke(FetchURLTool(), .init(url: call.query))
+        return Observed(text: ObservationText.page(outcome.value, limit: limit), sources: outcome.sources)
     }
 
     // MARK: Paths

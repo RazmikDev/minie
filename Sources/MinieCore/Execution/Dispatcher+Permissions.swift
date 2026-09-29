@@ -14,10 +14,13 @@ extension Dispatcher {
             break
         }
         guard session.policy.interactive, let prompter = environment.prompter else {
+            let reasons = request.effects.reasons
+            var details = ["tool": request.toolName, "effects": request.effects.effects.names.joined(separator: ",")]
+            if !reasons.isEmpty { details["reasons"] = reasons.joined(separator: "; ") }
             throw TaskFailure(
                 .permissionRequired,
-                "Approval required: \(request.summary)",
-                details: ["tool": request.toolName, "effects": request.effects.effects.names.joined(separator: ",")]
+                "Approval required: \(request.summary)" + (reasons.isEmpty ? "" : " (\(reasons.joined(separator: "; ")))"),
+                details: details
             )
         }
         // One prompt at a time. The slot is held until the grant is recorded, so a sibling that was waiting

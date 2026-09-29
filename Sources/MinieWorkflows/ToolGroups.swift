@@ -10,8 +10,10 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
     case git
     /// Date and time, this Mac, language and region.
     case system
-    /// Command-line programs (the user approves each).
+    /// Command-line programs (read-only ones run at once; the user approves the others).
     case commands
+    /// Web pages at a known address (the user approves each site).
+    case web
     /// Creating, moving, copying and editing files (the user approves each; only with change intent).
     case changes
 
@@ -21,6 +23,7 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
         case .git: [.gitStatus, .gitDiff, .gitLog]
         case .system: [.currentTime, .resolveDates, .computerInfo, .localeInfo]
         case .commands: [.runCommand]
+        case .web: [.fetchURL, .openPage]
         case .changes: [.createFile, .createFolder, .moveItem, .copyItem, .replaceText, .appendText]
         }
     }
@@ -32,12 +35,13 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
         case .git: "the Git repository here: branch, changed files, diffs, commit history"
         case .system: "the date and time, date arithmetic, this Mac's hardware, language and region settings"
         case .commands: "running a command-line program, e.g. to check a tool's version, build or run tests"
+        case .web: "reading a web page or online document at a known address (URL), e.g. documentation or an article"
         case .changes: "creating files and folders, moving, copying or renaming them, replacing text in files and adding text at the end of a file"
         }
     }
 
-    /// Groups whose tools only read, so they may serve the chat's tools path.
-    var isReadOnly: Bool { self != .commands && self != .changes }
+    /// Groups whose tools only read locally without approval, so they may serve the chat's tools path.
+    var isReadOnly: Bool { self != .commands && self != .changes && self != .web }
 
     static func of(_ tool: AgentTool) -> ToolGroup {
         allCases.first { $0.tools.contains(tool) } ?? .files
@@ -59,11 +63,16 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
         "test", "tests", "terminal", "shell", "cli", "swift", "npm", "brew", "python", "node", "make", "xcodebuild",
     ]
 
+    private static let webTerms: Set<String> = [
+        "web", "website", "websites", "webpage", "site", "url", "urls", "link", "links", "http", "https", "online",
+        "internet", "article", "blog", "docs", "documentation", "page", "pages", "www",
+    ]
+
     /// A word that names a tool or belongs to a non-file group's vocabulary ("git_status", "Git", "date", "version"):
     /// it says how to answer, not what to search the files for.
     static func isToolVocabulary(_ term: String) -> Bool {
         let word = term.lowercased()
-        return AgentTool(rawValue: word) != nil || gitTerms.contains(word) || systemTerms.contains(word) || commandTerms.contains(word)
+        return AgentTool(rawValue: word) != nil || gitTerms.contains(word) || systemTerms.contains(word) || commandTerms.contains(word) || webTerms.contains(word)
     }
 
     /// The groups a task plausibly needs, cheapest signal first: each costs a matcher generation, so only groups
@@ -75,6 +84,7 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
         if !words.isDisjoint(with: gitTerms) { groups.append(.git) }
         if !words.isDisjoint(with: systemTerms) { groups.append(.system) }
         if !readOnly, !words.isDisjoint(with: commandTerms) { groups.append(.commands) }
+        if !readOnly, !words.isDisjoint(with: webTerms) || RoutingRules.namesWebAddress(task) { groups.append(.web) }
         if !readOnly, mayChange { groups.append(.changes) }
         // File wording that no other group explains: "branch" is Git's, "installed" is a command's.
         let fileWords = words.intersection(RoutingRules.strongFileTerms.union(RoutingRules.weakFileTerms)).subtracting(gitTerms).subtracting(commandTerms)

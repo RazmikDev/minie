@@ -106,10 +106,14 @@ public struct PermissionGrant: Hashable, Sendable, Codable {
     }
 
     /// Builds the grant a decision creates. Pure reads approved beyond "once" cover reading the folder
-    /// (see `readScope`) by any read-only tool; everything else stays bound to the exact tool and arguments.
+    /// (see `readScope`) by any read-only tool; pure retrieval covers the same tool on those hosts (see
+    /// `hostScope`); everything else stays bound to the exact tool and arguments.
     public static func covering(_ request: PermissionRequest, lifetime: GrantLifetime) -> PermissionGrant {
         if lifetime != .once, let folders = readScope(request) {
             return PermissionGrant(toolName: "*", effects: .localRead, pathScopes: folders, lifetime: lifetime)
+        }
+        if lifetime != .once, let hosts = hostScope(request) {
+            return PermissionGrant(toolName: request.toolName, effects: .externalRetrieval, hostScopes: hosts, lifetime: lifetime)
         }
         return PermissionGrant(
             toolName: request.toolName,
@@ -130,6 +134,13 @@ public struct PermissionGrant: Hashable, Sendable, Codable {
             let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
             return exists && isDirectory.boolValue ? path : (path as NSString).deletingLastPathComponent
         }
+    }
+
+    /// For a request whose only effect is retrieval from known hosts (fetching a page): the hosts a session or
+    /// persistent grant covers, so reading a second page of the same site does not ask again. Nil otherwise.
+    public static func hostScope(_ request: PermissionRequest) -> [String]? {
+        guard request.effects.effects == .externalRetrieval, !request.effects.isUnknown, !request.effects.hosts.isEmpty else { return nil }
+        return request.effects.hosts
     }
 
     func covers(_ request: PermissionRequest) -> Bool {

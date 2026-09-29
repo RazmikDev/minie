@@ -28,7 +28,9 @@ enum Command {
     case textReplace(path: String, find: String, replacement: String)
     case gitStatus
     case review
-    case exec(program: String, arguments: [String])
+    case exec(program: String, arguments: [String], timeout: Int)
+    case shell(line: String, timeout: Int)
+    case fetch(url: String, browser: Bool)
     case doctor
 
     /// Which surface the runtime records for this command's sessions.
@@ -77,7 +79,9 @@ enum ArgumentParser {
                 switches.insert("all")
             case "--names":
                 switches.insert("names")
-            case "--format", "--profile", "--find", "--with", "--focus":
+            case "--browser":
+                switches.insert("browser")
+            case "--format", "--profile", "--find", "--with", "--focus", "--timeout":
                 guard index < arguments.count else { throw UsageError(description: "\(argument) requires a value") }
                 let value = arguments[index]
                 index += 1
@@ -141,14 +145,28 @@ enum ArgumentParser {
             return (options, .review)
         case "exec":
             guard passthrough, let program = rest.first else {
-                throw UsageError(description: "usage: minie exec -- PROGRAM [ARG...]")
+                throw UsageError(description: "usage: minie exec [--timeout SECONDS] -- PROGRAM [ARG...]")
             }
-            return (options, .exec(program: program, arguments: Array(rest.dropFirst())))
+            return (options, .exec(program: program, arguments: Array(rest.dropFirst()), timeout: try timeout(flags)))
+        case "shell":
+            guard rest.count == 1 else {
+                throw UsageError(description: "usage: minie shell [--timeout SECONDS] \"COMMAND LINE\" (quote the whole line)")
+            }
+            return (options, .shell(line: rest[0], timeout: try timeout(flags)))
+        case "fetch":
+            guard rest.count == 1 else { throw UsageError(description: "usage: minie fetch URL [--browser]") }
+            return (options, .fetch(url: rest[0], browser: switches.contains("browser")))
         case "inspect", "search":
             throw UsageError(description: "'\(head)' is not implemented yet in this build")
         default:
             return (options, .request(positional.joined(separator: " ")))
         }
+    }
+
+    private static func timeout(_ flags: [String: String]) throws(UsageError) -> Int {
+        guard let value = flags["timeout"] else { return 0 }
+        guard let seconds = Int(value), seconds > 0 else { throw UsageError(description: "--timeout must be a positive number of seconds") }
+        return seconds
     }
 
     static let help = """
@@ -170,7 +188,14 @@ enum ArgumentParser {
                                           Exact replacement with approval and conflict checks (no model)
       minie git status                    Repository status (no model)
       minie review                        Review staged and unstaged changes separately (read-only)
-      minie exec -- PROGRAM [ARG...]      Run a program after explicit approval (blocked in --offline/--read-only)
+      minie exec -- PROGRAM [ARG...]      Run a program. Read-only system programs (ls, cat, grep, git log, …)
+                                          run at once in a sandbox without writes or network; others ask first
+                                          and say why (blocked in --offline/--read-only)
+      minie shell "COMMAND LINE"          Run a shell command line with /bin/sh (pipes, redirects, &&); same rules
+                                          --timeout SECONDS for exec and shell (default 2 min read-only, 10 min
+                                          otherwise)
+      minie fetch URL [--browser]         Read a web page as text (asks before contacting each site); --browser
+                                          renders it in Safari for pages that need JavaScript
       minie doctor                        Capability and configuration diagnostics
 
     OPTIONS

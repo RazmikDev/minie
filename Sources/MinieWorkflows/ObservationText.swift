@@ -140,11 +140,28 @@ enum ObservationText {
 
     /// "$ program args   (in folder, exit status N)", then the captured output.
     static func command(_ command: [String], in directory: String, output: ProcessOutput) -> String {
+        self.command(line: ShellQuoting.render(command), in: directory, output: output)
+    }
+
+    /// The same for a shell command line, shown as written.
+    static func command(line: String, in directory: String, output: ProcessOutput) -> String {
         let status = output.exitStatus.map { "exit status \($0)" } ?? "terminated by signal \(output.terminatingSignal ?? 0)"
-        var text = "$ \(ShellQuoting.render(command))   (in \(directory), \(status))\n"
+        var text = "$ \(line)   (in \(directory), \(status))\n"
         text += output.stdout.isEmpty ? "[no output]\n" : output.stdout
         if !output.stderr.isEmpty { text += "\n[stderr]\n" + output.stderr }
         if output.stdoutTruncated || output.stderrTruncated { text += "\n[output truncated]" }
         return text
+    }
+
+    /// Title, address and text of a web page, then its links; the text is clipped first so the links survive.
+    static func page(_ page: WebPage, limit: Int) -> String {
+        var header = page.title.map { "\($0)\n" } ?? ""
+        header += page.url + (page.status.map { $0 == 200 ? "" : " (HTTP \($0))" } ?? "") + "\n"
+        if page.needsJavaScript { header += "(This page needs JavaScript for its content; open_page reads it in Safari.)\n" }
+        let links = page.links.prefix(15).map { "- \($0.text) → \($0.url)" }.joined(separator: "\n")
+        let footer = links.isEmpty ? "" : "\n\nLinks:\n" + links
+        let room = max(limit - header.utf8.count - footer.utf8.count, limit / 2)
+        let body = page.text.isEmpty ? "[no text]" : page.text.clipped(to: room)
+        return header + "\n" + body + (page.truncated ? "\n[page truncated]" : "") + footer
     }
 }

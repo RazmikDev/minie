@@ -67,6 +67,21 @@ public struct GitTool: MinieTool {
         "-c", "color.ui=false",
     ]
 
+    /// `hardening` as environment variables, for Git run as a command (`minie exec`, `run_command`): the user's
+    /// arguments stay as typed, and the same configuration-triggered programs stay off.
+    static let configEnvironment: [String: String] = {
+        let settings = [
+            ("core.pager", "cat"), ("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"), ("diff.external", ""),
+            ("credential.helper", ""), ("protocol.allow", "never"),
+        ]
+        var environment = ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "GIT_PAGER": "cat", "GIT_CONFIG_COUNT": String(settings.count)]
+        for (index, (key, value)) in settings.enumerated() {
+            environment["GIT_CONFIG_KEY_\(index)"] = key
+            environment["GIT_CONFIG_VALUE_\(index)"] = value
+        }
+        return environment
+    }()
+
     static let environment: [String: String] = [
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_NOSYSTEM": "1",

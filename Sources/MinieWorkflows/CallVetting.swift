@@ -51,6 +51,10 @@ struct CallVetting {
             if let reason = newItemProblem(call.destination, isFolder: false, label: "destination", intoFolderAllowed: true) { return .failure(Rejection(call, reason)) }
         case .replaceText:
             if call.query == call.content { return .failure(Rejection(call, "the replacement is the same as the text to find")) }
+        case .runCommand:
+            if let reason = commandProblem(call) { return .failure(Rejection(call, reason)) }
+        case .fetchURL, .openPage:
+            do { _ = try WebAddress.parse(call.query) } catch { return .failure(Rejection(call, error.message.trimmingCharacters(in: CharacterSet(charactersIn: ".")))) }
         default:
             break
         }
@@ -74,6 +78,28 @@ struct CallVetting {
             return .failure(Rejection(call, "\(outside) is outside the current folder and the request does not name it"))
         }
         return .success(call)
+    }
+
+    /// What the command classifier finds wrong with a command before anyone is asked: a program that is not
+    /// installed, a command Minie never runs (prohibited), or a path outside the roots the request does not name.
+    private func commandProblem(_ call: ToolCall) -> String? {
+        let directory = (try? ToolRunner.resolve(call.path, workingDirectory: workingDirectory))?.path ?? CanonicalPath.resolved(call.path, relativeTo: workingDirectory)
+        let assessment: CommandAssessment
+        if let line = ToolRunner.shellLine(call.command) {
+            assessment = CommandClassifier.assess(shellLine: line, workingDirectory: directory)
+        } else {
+            guard let program = call.command.first, let executable = ProcessEnvironment.resolve(program, relativeTo: directory) else {
+                return "\(call.command.first ?? "the program") is not installed on this Mac"
+            }
+            assessment = CommandClassifier.assess(executable: executable, arguments: Array(call.command.dropFirst()), workingDirectory: directory)
+        }
+        if assessment.level == .prohibited {
+            return "it \(assessment.reasons.first ?? "is not allowed"), which Minie never does"
+        }
+        if let outside = assessment.effects.paths.first(where: { !isInsideRoots($0) && !isNamed($0) }) {
+            return "it touches \(outside), outside the current folder, and the request does not name it"
+        }
+        return nil
     }
 
     private var effectiveRoots: [String] {

@@ -26,6 +26,14 @@ struct Workspace {
         try String(contentsOfFile: (root as NSString).appendingPathComponent(name), encoding: .utf8)
     }
 
+    /// A shell script the tests run as a program that is not one macOS ships, so the classifier cannot vouch for it.
+    @discardableResult
+    func script(_ name: String, _ body: String) throws -> String {
+        let path = try write(name, "#!/bin/sh\n\(body)\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        return path
+    }
+
     var policy: SessionPolicy { SessionPolicy(workspaceRoots: [root]) }
 }
 

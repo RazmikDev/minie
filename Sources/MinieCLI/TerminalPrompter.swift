@@ -14,7 +14,7 @@ struct TerminalPrompter: PermissionPrompter {
 
     func decide(_ request: PermissionRequest) async -> PermissionDecision {
         let effects = request.effects.effects.names.joined(separator: ", ")
-        var text = "\n" + Style.bold("Minie wants to run \(request.toolName)") + "\n"
+        var text = "\n" + Style.bold(Self.headline(request.toolName)) + "\n"
         text += "  \(request.normalizedArguments)\n"
         if let preview = request.preview, !preview.isEmpty {
             // The user approves the exact text that will be written, not a one-line excerpt of it.
@@ -22,14 +22,20 @@ struct TerminalPrompter: PermissionPrompter {
             text += preview.split(separator: "\n", omittingEmptySubsequences: false).map { "  │ \($0)" }.joined(separator: "\n") + "\n"
             text += Style.dim("  └") + "\n"
         }
-        text += Style.dim("  effects: \(effects)") + "\n"
-        if request.effects.isUnknown {
-            text += Style.yellow("  This runs a script or another command; what it does cannot be checked in advance.") + "\n"
-        } else if request.effects.effects.contains(.privilegedExecution) {
-            text += Style.yellow("  The program's effects are not confined to the working directory.") + "\n"
+        // Why it asks, from the command classifier or the tool: "deletes a.txt", "contacts example.com".
+        for reason in request.effects.reasons {
+            text += Style.yellow("  • \(reason)") + "\n"
         }
-        let folders = PermissionGrant.readScope(request)
-        let scope = folders.map { " (reads in \($0.joined(separator: ", ")))" }
+        text += Style.dim("  effects: \(effects)") + "\n"
+        if request.effects.reasons.isEmpty {
+            if request.effects.isUnknown {
+                text += Style.yellow("  This runs a script or another command; what it does cannot be checked in advance.") + "\n"
+            } else if request.effects.effects.contains(.privilegedExecution) {
+                text += Style.yellow("  The program's effects are not confined to the working directory.") + "\n"
+            }
+        }
+        let scope = PermissionGrant.readScope(request).map { " (reads in \($0.joined(separator: ", ")))" }
+            ?? PermissionGrant.hostScope(request).map { " (pages on \($0.joined(separator: ", ")))" }
             ?? (request.effects.effects.contains(.privilegedExecution) ? " (this exact command)" : "")
         let choices = request.allowedLifetimes.map { lifetime -> String in
             switch lifetime {
@@ -45,6 +51,15 @@ struct TerminalPrompter: PermissionPrompter {
         case "s" where request.allowedLifetimes.contains(.session): return .allow(.session)
         case "a" where request.allowedLifetimes.contains(.persistent): return .allow(.persistent)
         default: return .deny
+        }
+    }
+
+    static func headline(_ toolName: String) -> String {
+        switch toolName {
+        case "exec", "shell": "Minie wants to run a command"
+        case "web.fetch": "Minie wants to read a web page"
+        case "web.browser": "Minie wants to open a web page in Safari"
+        default: "Minie wants to run \(toolName)"
         }
     }
 

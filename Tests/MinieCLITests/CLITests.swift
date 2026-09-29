@@ -25,10 +25,26 @@ import Testing
     }
 
     @Test func execRequiresDoubleDashAndKeepsDashedArguments() throws {
-        guard case .exec(let program, let arguments) = try parse("exec", "--", "ls", "-la", "--color") .1 else { Issue.record("expected exec"); return }
+        guard case .exec(let program, let arguments, let timeout) = try parse("exec", "--", "ls", "-la", "--color") .1 else { Issue.record("expected exec"); return }
         #expect(program == "ls")
         #expect(arguments == ["-la", "--color"])
+        #expect(timeout == 0)
         #expect(throws: UsageError.self) { try parse("exec", "ls") }
+    }
+
+    @Test func shellTakesOneQuotedLineAndATimeout() throws {
+        guard case .shell(let line, let timeout) = try parse("shell", "--timeout", "90", "ls | wc -l").1 else { Issue.record("expected shell"); return }
+        #expect(line == "ls | wc -l")
+        #expect(timeout == 90)
+        #expect(throws: UsageError.self) { try parse("shell", "ls", "|", "wc") }
+        #expect(throws: UsageError.self) { try parse("shell", "--timeout", "0", "ls") }
+    }
+
+    @Test func fetchTakesOneAddressAndOptionallyTheBrowser() throws {
+        guard case .fetch(let url, let browser) = try parse("fetch", "https://example.com", "--browser").1 else { Issue.record("expected fetch"); return }
+        #expect(url == "https://example.com")
+        #expect(browser)
+        #expect(throws: UsageError.self) { try parse("fetch") }
     }
 
     @Test func textReplaceNeedsFindAndWith() throws {

@@ -148,12 +148,12 @@ public struct TaskContext: Sendable {
 
         let pool = effects.effects.isReadOnly ? dispatcher.readSlots : dispatcher.mutationSlots
         let invocationID = ToolInvocationID()
+        let configured = tool.timeout(for: arguments) ?? policy.budget.defaultToolTimeout
         let dispatcher = self.dispatcher
         let sessionID = self.sessionID
         let taskID = task.id
         return try await withWork { try await pool.withSlot(priority: task.priority) {
             let remaining = await dispatcher.remainingTime(sessionID: sessionID)
-            let configured = descriptor.timeout ?? policy.budget.defaultToolTimeout
             // A tool never outlives the session deadline when there is one; its own timeout always applies.
             let timeout = remaining.map { min(configured, $0) } ?? configured
             let context = ToolExecutionContext(
@@ -162,6 +162,7 @@ public struct TaskContext: Sendable {
                 invocationID: invocationID,
                 policy: policy,
                 timeout: timeout,
+                effects: effects,
                 emitOutput: { stream, text in
                     await dispatcher.emit(.toolOutput(toolName: descriptor.name, stream: stream, text: text), taskID: taskID, toolInvocationID: invocationID, sessionID: sessionID)
                 }

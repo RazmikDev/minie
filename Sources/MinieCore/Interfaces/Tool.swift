@@ -8,7 +8,8 @@ public struct ToolDescriptor: Hashable, Sendable {
     public var maximumRisk: ToolRisk
     public var retrySafety: RetrySafety
     public var reversible: Bool
-    /// Default timeout; the effective timeout is the lesser of this and the remaining session time.
+    /// Default timeout (`MinieTool.timeout(for:)` may pick another per call); the effective timeout is the lesser
+    /// of that and the remaining session time.
     public var timeout: Duration?
     /// Captured-output ceiling in bytes.
     public var outputLimit: Int
@@ -56,15 +57,19 @@ public struct ToolExecutionContext: Sendable {
     public var policy: SessionPolicy
     /// Effective timeout for this invocation.
     public var timeout: Duration
+    /// The effects the dispatcher authorized. A tool whose risk depends on how it runs keeps within them (a
+    /// command authorized without privileged execution runs sandboxed).
+    public var effects: ToolEffects
     /// Streams incremental child-process output as events.
     public var emitOutput: @Sendable (_ stream: ProcessStream, _ text: String) async -> Void
 
-    public init(sessionID: SessionID, taskID: TaskID, invocationID: ToolInvocationID, policy: SessionPolicy, timeout: Duration, emitOutput: @escaping @Sendable (ProcessStream, String) async -> Void) {
+    public init(sessionID: SessionID, taskID: TaskID, invocationID: ToolInvocationID, policy: SessionPolicy, timeout: Duration, effects: ToolEffects = .none, emitOutput: @escaping @Sendable (ProcessStream, String) async -> Void) {
         self.sessionID = sessionID
         self.taskID = taskID
         self.invocationID = invocationID
         self.policy = policy
         self.timeout = timeout
+        self.effects = effects
         self.emitOutput = emitOutput
     }
 }
@@ -106,6 +111,9 @@ public protocol MinieTool: Sendable {
     /// Not part of grant matching.
     func preview(_ arguments: Arguments) -> String?
 
+    /// Timeout of this invocation; defaults to the descriptor's (a command may ask for longer).
+    func timeout(for arguments: Arguments) -> Duration?
+
     func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<Output>
 }
 
@@ -113,6 +121,8 @@ extension MinieTool {
     public func availability() async -> CapabilityState { .available }
 
     public func preview(_ arguments: Arguments) -> String? { nil }
+
+    public func timeout(for arguments: Arguments) -> Duration? { descriptor.timeout }
 
     public func describe(_ arguments: Arguments) -> String {
         let encoder = JSONEncoder()
