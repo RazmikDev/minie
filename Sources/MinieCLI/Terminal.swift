@@ -49,6 +49,8 @@ enum Style {
     static func yellow(_ text: String) -> String { wrap(text, "33") }
     static func red(_ text: String) -> String { wrap(text, "31") }
     static func cyan(_ text: String) -> String { wrap(text, "36") }
+    /// Only for what really happened: an approval given, a change applied.
+    static func green(_ text: String) -> String { wrap(text, "32") }
     static func magenta(_ text: String) -> String { wrap(text, "35") }
     static func italic(_ text: String) -> String { wrap(text, "3", "23") }
 }

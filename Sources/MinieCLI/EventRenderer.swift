@@ -57,7 +57,7 @@ actor EventRenderer: EventSink {
                 standardError.write(text)
             }
         case .permissionResolved(_, let decision):
-            standardError.write(Style.dim(decision == .deny ? "  ✗ denied\n" : "  ✓ approved\n"))
+            standardError.write(decision == .deny ? Style.dim("  ✗ denied") + "\n" : Style.green("  ✓ approved") + "\n")
         default:
             break
         }

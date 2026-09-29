@@ -48,8 +48,9 @@ enum ResultRendering {
             standardError.write(Style.red("error [\(failure.code.rawValue)]: \(failure.message)") + "\n")
         }
         for effect in result.effects where effect.outcome != .notApplied {
-            let mark = effect.outcome == .applied ? "changed" : "effects not tracked"
-            standardError.write(Style.dim("\(mark): \(effect.summary)") + "\n")
+            // Green only for a change that was applied and verified; an untracked effect stays dim.
+            let line = effect.outcome == .applied ? Style.green("changed: \(effect.summary)") : Style.dim("effects not tracked: \(effect.summary)")
+            standardError.write(line + "\n")
         }
         let fileSources = result.sources.filter { $0.kind == .file }
         if !fileSources.isEmpty {
