@@ -340,7 +340,7 @@ Old turns and large raw outputs SHOULD be replaced in model context by structure
 
 ### 10.2 Event contract
 
-Every event contains `schemaVersion`, `sessionID`, a monotonically increasing per-session `sequence`, timestamp, type, optional task/tool IDs, and a typed payload. Required event types: session started, task state changed, progress, output delta, tool output, permission requested/resolved, artifact available, warning, and session finished. Permission payloads include a request ID, proposed effects, exact scope, and allowed grant lifetimes.
+Every event contains `schemaVersion`, `sessionID`, a monotonically increasing per-session `sequence`, timestamp, type, optional task/tool IDs, and a typed payload. Required event types: session started, task state changed, progress, output delta, permission requested/resolved, artifact available, warning, and session finished. Permission payloads include a request ID, proposed effects, exact scope, and allowed grant lifetimes.
 
 Emit exactly one terminal session result after managed work has stopped or been reported as unresolved. Mark streamed model text as provisional until final validation; interrupted output is never presented as validated completion. The final result contains canonical output, sources, artifacts, warnings, failures, budget usage, and effect records. UI/CLI progress is a summary of work, never hidden chain-of-thought.
 

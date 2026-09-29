@@ -92,8 +92,7 @@ struct TemporaryRepository {
         let workspace = try Workspace()
         let greet = try workspace.script("greet", "echo \"$@\"")
         let prompter = ScriptedPrompter([.allow(.once)])
-        let recorder = EventRecorder()
-        let result = await runTool(ExecTool(), .init(program: greet, arguments: ["hello", "minie"], workingDirectory: workspace.root), policy: workspace.policy, prompter: prompter, sink: recorder)
+        let result = await runTool(ExecTool(), .init(program: greet, arguments: ["hello", "minie"], workingDirectory: workspace.root), policy: workspace.policy, prompter: prompter)
         #expect(result.status == .completed)
         let request = try #require(prompter.requests.first)
         #expect(request.normalizedArguments.hasPrefix("\(greet) hello minie in "))
@@ -101,8 +100,6 @@ struct TemporaryRepository {
         #expect(request.allowedLifetimes == [.once, .session], "arbitrary execution must never offer 'always'")
         #expect(result.effects.first?.outcome == .unknown)
         #expect(output(result)?.stdout == "hello minie\n")
-        let streamed = await recorder.events.contains { if case .toolOutput = $0.payload { return true }; return false }
-        #expect(!streamed, "command output is for the model, not the screen")
     }
 
     /// A11: offline + read-only — typed reads and sandboxed read-only commands work; unconfined

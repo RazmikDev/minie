@@ -54,15 +54,14 @@ func runTool<Tool: MinieTool>(
     _ tool: Tool,
     _ arguments: Tool.Arguments,
     policy: SessionPolicy,
-    prompter: (any PermissionPrompter)? = nil,
-    sink: any EventSink = NullEventSink()
+    prompter: (any PermissionPrompter)? = nil
 ) async -> SessionResult {
     let handler = ClosureHandler("tool", retrySafety: .requiresReconciliation) { context in
         let outcome = try await context.invoke(tool, arguments)
         return TaskResult(status: .completed, value: .structured(try JSONValue.encode(outcome.value)), warnings: outcome.warnings, sources: outcome.sources, effects: outcome.effects)
     }
     let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [handler], prompter: prompter))
-    return await dispatcher.run(SessionRequest(text: "tool", rootKind: "tool", interface: .test), policy: policy, sink: sink)
+    return await dispatcher.run(SessionRequest(text: "tool", rootKind: "tool", interface: .test), policy: policy)
 }
 
 final class EditingPrompter: PermissionPrompter, Sendable {
@@ -75,7 +74,7 @@ final class EditingPrompter: PermissionPrompter, Sendable {
 }
 
 @Suite struct ReadFileToolTests {
-    let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5), emitOutput: { _, _ in })
+    let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5))
 
     @Test func boundedReadReportsTruncationAndContinuation() async throws {
         let workspace = try Workspace()

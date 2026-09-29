@@ -65,15 +65,12 @@ public enum ProcessEnvironment {
     }
 }
 
-/// Spawns a child in its own process group, streams bounded output, and on cancellation sends SIGTERM to the
+/// Spawns a child in its own process group, captures bounded output, and on cancellation sends SIGTERM to the
 /// group, waits a grace period, then SIGKILL. Never signals processes outside the group it created (spec §11.3).
 public enum ProcessRunner {
     public static let terminationGrace: Duration = .seconds(2)
 
-    public static func run(
-        _ spec: ProcessSpec,
-        onOutput: @escaping @Sendable (_ stream: ProcessStream, _ text: String) async -> Void = { _, _ in }
-    ) async throws -> ProcessOutput {
+    public static func run(_ spec: ProcessSpec) async throws -> ProcessOutput {
         let stdoutPipe = try Pipe()
         let stderrPipe = try Pipe()
         let pid = try spawn(spec, stdout: stdoutPipe.write, stderr: stderrPipe.write)
@@ -81,11 +78,10 @@ public enum ProcessRunner {
         close(stderrPipe.write)
 
         let exited = Flag()
-        let (events, continuation) = AsyncStream<(ProcessStream, String)>.makeStream(bufferingPolicy: .bufferingNewest(256))
         let stdoutCapture = Capture(limit: spec.captureLimit)
         let stderrCapture = Capture(limit: spec.captureLimit)
         let readers = DispatchGroup()
-        for (fd, capture, stream) in [(stdoutPipe.read, stdoutCapture, ProcessStream.stdout), (stderrPipe.read, stderrCapture, .stderr)] {
+        for (fd, capture) in [(stdoutPipe.read, stdoutCapture), (stderrPipe.read, stderrCapture)] {
             readers.enter()
             Thread.detachNewThread {
                 defer { close(fd); readers.leave() }
@@ -94,16 +90,10 @@ public enum ProcessRunner {
                     let count = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
                     if count < 0, errno == EINTR { continue }
                     guard count > 0 else { break }
-                    let chunk = Array(buffer[0 ..< count])
-                    capture.append(chunk)
-                    continuation.yield((stream, String(decoding: chunk, as: UTF8.self)))
+                    capture.append(Array(buffer[0 ..< count]))
                 }
             }
         }
-        let forwarder = Task {
-            for await (stream, text) in events { await onOutput(stream, text) }
-        }
-
         let status: Int32 = await withTaskCancellationHandler {
             await withCheckedContinuation { (resume: CheckedContinuation<Int32, Never>) in
                 Thread.detachNewThread {
@@ -126,8 +116,6 @@ public enum ProcessRunner {
                 resume.resume(returning: result == .success)
             }
         }
-        continuation.finish()
-        await forwarder.value
         try Task.checkCancellation()
 
         let exitCode: Int32? = (status & 0x7F) == 0 ? (status >> 8) & 0xFF : nil

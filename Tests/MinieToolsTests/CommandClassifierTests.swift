@@ -216,7 +216,7 @@ import Testing
         let target = (caches as NSString).appendingPathComponent("minie-sandbox-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(atPath: target) }
         // As if the dispatcher had authorized only a read: the run stays inside the sandbox even for `touch`.
-        let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5), effects: ToolEffects(effects: .localRead), emitOutput: { _, _ in })
+        let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5), effects: ToolEffects(effects: .localRead))
         let outcome = try await ExecTool().execute(.init(program: "touch", arguments: [target], workingDirectory: NSTemporaryDirectory()), context: context)
         #expect(outcome.value.exitStatus != 0)
         #expect(!FileManager.default.fileExists(atPath: target))

@@ -242,10 +242,7 @@ public struct TaskContext: Sendable {
                 invocationID: invocationID,
                 policy: policy,
                 timeout: timeout,
-                effects: effects,
-                emitOutput: { stream, text in
-                    await dispatcher.emit(.toolOutput(toolName: descriptor.name, stream: stream, text: text), taskID: taskID, toolInvocationID: invocationID, sessionID: sessionID)
-                }
+                effects: effects
             )
             let unknownEffect = EffectRecord(
                 summary: "\(descriptor.name) may have been applied: \(description)",

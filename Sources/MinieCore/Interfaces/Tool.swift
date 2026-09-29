@@ -60,17 +60,14 @@ public struct ToolExecutionContext: Sendable {
     /// The effects the dispatcher authorized. A tool whose risk depends on how it runs keeps within them (a
     /// command authorized without privileged execution runs sandboxed).
     public var effects: ToolEffects
-    /// Streams incremental child-process output as events.
-    public var emitOutput: @Sendable (_ stream: ProcessStream, _ text: String) async -> Void
 
-    public init(sessionID: SessionID, taskID: TaskID, invocationID: ToolInvocationID, policy: SessionPolicy, timeout: Duration, effects: ToolEffects = .none, emitOutput: @escaping @Sendable (ProcessStream, String) async -> Void) {
+    public init(sessionID: SessionID, taskID: TaskID, invocationID: ToolInvocationID, policy: SessionPolicy, timeout: Duration, effects: ToolEffects = .none) {
         self.sessionID = sessionID
         self.taskID = taskID
         self.invocationID = invocationID
         self.policy = policy
         self.timeout = timeout
         self.effects = effects
-        self.emitOutput = emitOutput
     }
 }
 

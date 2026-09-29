@@ -92,7 +92,7 @@ final class FakeTransport: HTTPTransport, Sendable {
 }
 
 @Suite struct FetchURLToolTests {
-    let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5), effects: ToolEffects(effects: .externalRetrieval), emitOutput: { _, _ in })
+    let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5), effects: ToolEffects(effects: .externalRetrieval))
 
     static func html(_ url: URL, _ body: String, status: Int = 200, type: String = "text/html; charset=utf-8") -> HTTPResponse {
         HTTPResponse(url: url, status: status, headers: ["Content-Type": type], body: Data(body.utf8), truncated: false)
@@ -194,7 +194,7 @@ final class FakeTransport: HTTPTransport, Sendable {
     @Test func safariRefusesUnderANarrowNetworkScope() async throws {
         var policy = SessionPolicy()
         policy.network = .approvedDomainsOnly(["example.com"])
-        let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: policy, timeout: .seconds(5), effects: ToolEffects(effects: .externalRetrieval), emitOutput: { _, _ in })
+        let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: policy, timeout: .seconds(5), effects: ToolEffects(effects: .externalRetrieval))
         await #expect(throws: TaskFailure.self) { try await BrowserPageTool().execute(.init(url: "https://example.com"), context: context) }
     }
 }

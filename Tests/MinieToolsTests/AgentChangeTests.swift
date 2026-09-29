@@ -149,17 +149,14 @@ import Testing
         let workspace = try Workspace()
         try workspace.script("greet", "echo \"$@\"")
         let prompter = ScriptedPrompter([.allow(.once)])
-        let recorder = EventRecorder()
         let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["./greet", "hello", "from", "greet"]))])
-        let result = await ask("What does the command ./greet print?", in: workspace, model: model, prompter: prompter, sink: recorder)
+        let result = await ask("What does the command ./greet print?", in: workspace, model: model, prompter: prompter)
         #expect(result.status == .completed)
         #expect(prompter.requests.first?.normalizedArguments.hasPrefix(workspace.root + "/greet hello from greet in ") == true)
         #expect(prompter.requests.first?.allowedLifetimes == [.once, .session])
         let reply = try #require(StepModelInspection.answerPrompt(model))
         #expect(reply.contains("hello from greet"))
         #expect(reply.contains("Ran:\n- ./greet hello from greet") && !reply.contains("Changed on the Mac:\n"), "a command is reported as run, not as a file change")
-        let streamed = await recorder.events.contains { if case .toolOutput = $0.payload { return true }; return false }
-        #expect(!streamed, "agent command output is captured, not printed into the answer")
         #expect(result.effects.contains { $0.outcome == .unknown && $0.toolName == "exec" })
     }
 

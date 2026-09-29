@@ -7,7 +7,7 @@ import Testing
 @testable import MinieWorkflows
 
 @Suite struct SearchFilesToolTests {
-    let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5), emitOutput: { _, _ in })
+    let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5))
 
     func tree() throws -> Workspace {
         let workspace = try Workspace()
