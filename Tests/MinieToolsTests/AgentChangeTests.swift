@@ -60,7 +60,7 @@ import Testing
         let step = try #require(model.model.requests.first { $0.templateID == "agent.step" })
         #expect(!step.prompt.contains("create_file(") && step.prompt.contains("run_command("))
         #expect(step.prompt.contains("did not ask for changes"))
-        let change = StepModel([])
+        let change = StepModel([], mayChange: true)
         _ = await ask("Create the file b.txt", in: workspace, model: change, prompter: nil)
         #expect(change.model.requests.first { $0.templateID == "agent.step" }?.prompt.contains("create_file(") == true)
     }

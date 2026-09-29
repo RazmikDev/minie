@@ -1,12 +1,12 @@
 import Foundation
 import MinieCore
 
-/// The worker (ADR-0004, ADR-0005, ADR-0008): takes a task and solves it, with sub-workers when the task has
-/// independent parts. Its context is only the `WorkRequest`, never the conversation. It asks the `ToolsSelector`
-/// which tools the task needs (a parent's selection is inherited), splits a multi-part task into sub-workers that
-/// run in parallel, and otherwise does the work itself: deterministic grounding, then reason–act rounds whose calls
-/// cross the vetting gate and run in parallel through the dispatcher, with large outputs condensed by extraction
-/// subagents and a context monitor that hands the unresolved rest to fresh sub-workers.
+/// The worker (ADR-0004, ADR-0005, ADR-0008, ADR-0011): takes a task and solves it, the same way whatever the
+/// task is about. Its context is only the `WorkRequest`, never the conversation. It asks the `ToolsSelector` which
+/// tools the task needs (a parent's selection is inherited), grounds itself deterministically, then reasons in
+/// rounds whose calls cross the vetting gate and run in parallel through the dispatcher. The model may hand
+/// independent parts to sub-workers (`split`); large outputs are condensed by extraction subagents, and a context
+/// monitor hands the unresolved rest to fresh sub-workers when working memory runs short.
 final class WorkerAgent: LocalAgent, @unchecked Sendable {
     static let maxRounds = 5
     /// The harness plans subtasks once the scratchpad passes this share of its budget.
@@ -47,22 +47,8 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
     private var goal: String { request.goal }
 
     func run() async throws -> WorkOutcome {
-        // Routed only by an identifier: first check deterministically whether this folder defines it, before any
-        // generation is spent on tools ("What is SwiftUI?" with SwiftUI only mentioned in the docs ends here).
-        if request.requireMatches {
-            guard await grounding.run(goal: goal, requireMatches: true, into: &scratchpad) else {
-                return WorkOutcome(report: WorkReport(status: .notApplicable))
-            }
-            await selectTools()
-        } else {
-            await selectTools()
-            if let subtasks = await splitUpFront() {
-                // Independent parts go to sub-workers in parallel; their reports are merged into this one.
-                scratchpad.append(contentsOf: await subagents.runSubtasks(subtasks, parent: request))
-                return outcome(scratchpad.report(conclusion: nil, keepGrounding: false))
-            }
-            _ = await grounding.run(goal: goal, requireMatches: false, into: &scratchpad)
-        }
+        await selectTools()
+        await grounding.run(goal: goal, into: &scratchpad)
         let conclusion: String?
         do {
             conclusion = try await reason()
@@ -71,7 +57,9 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
             scratchpad.stop(failure.message)
             conclusion = nil
         }
-        let report = scratchpad.report(conclusion: conclusion, keepGrounding: RoutingRules.asksForListing(goal))
+        // The orientation listing reaches the report only when nothing else was found: the model's own conclusion
+        // carries what it read from the listing, and reciting the folder on top of real findings confused replies.
+        let report = scratchpad.report(conclusion: conclusion, keepGrounding: false)
         return outcome(report)
     }
 
@@ -83,7 +71,7 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
         WorkOutcome(report: report, warnings: scratchpad.warnings, sources: scratchpad.sources.deduplicated())
     }
 
-    // MARK: Tools and planning
+    // MARK: Tools
 
     /// Asks the `ToolsSelector` which tools this task needs, unless a parent already selected them or the budget
     /// cannot pay for it (then every tool the change intent allows is offered, as before).
@@ -95,26 +83,6 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
         request.tools = tools
         offered = AgentTool.offered(for: request)
         vetting = Self.vetting(context, request: request, offered: offered)
-    }
-
-    /// Words that suggest a task has independent parts; only then is a planning generation spent.
-    private static let partMarkers = [" and ", ", ", "; ", " then ", " both ", " each ", " compare", " also "]
-
-    static func looksMultiPart(_ goal: String) -> Bool {
-        let text = " " + goal.lowercased() + " "
-        return partMarkers.contains(where: text.contains)
-    }
-
-    /// For a task that looks like several parts, one guided generation decides whether to split it; two or three
-    /// self-contained subtasks go to sub-workers. Nil when the task is one piece of work, the wording does not
-    /// suggest parts, or the depth or budget cannot pay for sub-workers.
-    private func splitUpFront() async -> [String]? {
-        guard maySplit, Self.looksMultiPart(goal), await subagents.canSplit(count: 2), await affords(generations: 1, reserve: 5) else { return nil }
-        let plan = await generate(Prompts.split(request), schema: PlanOutput.schema, as: PlanOutput.self)
-        let subtasks = plan?.namedSubtasks ?? []
-        guard subtasks.count >= 2, await subagents.canSplit(count: subtasks.count) else { return nil }
-        await announce("splitting the task for \(subtasks.count) sub-workers")
-        return subtasks
     }
 
     // MARK: Reason–act rounds
@@ -142,9 +110,9 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
             let remaining = observationBudget - scratchpad.usedBytes
             guard remaining > 400 else { scratchpad.stop("working memory is full."); break }
 
-            // Splitting mid-run follows the same rule as up front: only a task that looks like several parts. A
-            // one-file create split three ways had its sub-workers race to write the same file.
-            let splittable = maySplit && Self.looksMultiPart(goal) ? await subagents.canSplit(count: 1) : false
+            // The model may hand independent parts to sub-workers whenever the tree and budget allow it; the step
+            // prompt tells it never to split one lookup or work on a single file.
+            let splittable = maySplit ? await subagents.canSplit(count: 1) : false
             guard let decision = try await decide(canSplit: splittable) else { break }
             switch decision.action {
             case .answer:
@@ -173,7 +141,9 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
                 }
                 if !decision.thoughtText.isEmpty { await context.progress(decision.thoughtText, kind: .thought) }
                 let share = await subagents.rawLimit(share: max(400, remaining / calls.count))
-                if calls.contains(where: { $0.tool.isMutating }) {
+                // Order matters only when something may change; read-only commands (git status and git log
+                // together) run in parallel like any other read.
+                if calls.contains(where: { $0.tool.isMutating && !vetting.isReadOnlyCommand($0) }) {
                     try await runInOrder(calls, share: share, thought: decision.thoughtText)
                 } else {
                     try await runInParallel(calls, share: share, thought: decision.thoughtText)

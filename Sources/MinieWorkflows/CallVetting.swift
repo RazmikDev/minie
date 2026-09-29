@@ -15,6 +15,9 @@ struct CallVetting {
     /// What the user and the thinker asked for. A path outside the roots passes only when this names it ("my
     /// Downloads folder" → ~/Downloads), so a model cannot wander into the parent folder or the home folder.
     var request: String = ""
+    /// The chat's tools path: nothing may need approval, so a command passes only if the classifier finds it
+    /// read-only (`git log`, `ls`), never one the user would have to approve.
+    var readOnly = false
 
     /// Search text that matches nearly everything and answers nothing ("search for files named file").
     static let vagueQueries: Set<String> = [
@@ -23,13 +26,19 @@ struct CallVetting {
         "that", "here", "item", "items", "data", "info", "information",
     ]
 
-    /// Tools a task may use at all: read-only paths (the chat's tools path) never mutate; file changes need
-    /// change intent.
+    /// Tools a task may use at all: read-only paths (the chat's tools path) never mutate, and their commands must be
+    /// read-only (`readOnly` vetting checks each); file changes need change intent.
     static func allowed(mayChange: Bool, readOnly: Bool) -> Set<AgentTool> {
         Set(AgentTool.allCases.filter { tool in
-            if readOnly, tool.isMutating { return false }
+            if readOnly, tool.isMutating, tool != .runCommand { return false }
             return mayChange || !tool.changesFiles
         })
+    }
+
+    /// Whether the call is a command the classifier finds read-only: it changes nothing, so it needs neither
+    /// approval nor its place in an ordered round.
+    func isReadOnlyCommand(_ call: ToolCall) -> Bool {
+        call.tool == .runCommand && (try? assessment(of: call).get())?.level == .readOnly
     }
 
     /// The call, cleaned up, or why it may not run.
@@ -52,6 +61,7 @@ struct CallVetting {
         case .replaceText:
             if call.query == call.content { return .failure(Rejection(call, "the replacement is the same as the text to find")) }
         case .runCommand:
+            if call.gitSubcommand != nil { call.command = Self.gitDaysFromMidnight(call.command) }
             if let reason = commandProblem(call) { return .failure(Rejection(call, reason)) }
         case .fetchURL, .openPage:
             do { _ = try WebAddress.parse(call.query) } catch { return .failure(Rejection(call, error.message.trimmingCharacters(in: CharacterSet(charactersIn: ".")))) }
@@ -67,8 +77,8 @@ struct CallVetting {
             guard let (resolved, _) = try? ToolRunner.resolve(call.path, workingDirectory: workingDirectory) else {
                 return .failure(Rejection(call, "\(call.path) does not exist"))
             }
-            // Folder tools named with a file use its folder: Git describes the repository ("git_status(./minie-spec.md)"
-            // started Git in a file), and listing or searching a file failed with "is not a folder".
+            // Folder tools named with a file use its folder: a command runs in a folder (Git started in a file when a
+            // status was asked for "./minie-spec.md"), and listing or searching a file failed with "is not a folder".
             touched.append(call.tool.takesFolder ? ToolRunner.folder(of: resolved) : resolved)
         } else if call.tool.takesPath {
             touched.append(CanonicalPath.resolved(call.path, relativeTo: workingDirectory))
@@ -87,25 +97,58 @@ struct CallVetting {
     }
 
     /// What the command classifier finds wrong with a command before anyone is asked: a program that is not
-    /// installed, a command Minie never runs (prohibited), or a path outside the roots the request does not name.
+    /// installed, a command Minie never runs (prohibited), one that is not read-only on a read-only path, or a path
+    /// outside the roots the request does not name.
     private func commandProblem(_ call: ToolCall) -> String? {
-        let directory = (try? ToolRunner.resolve(call.path, workingDirectory: workingDirectory))?.path ?? CanonicalPath.resolved(call.path, relativeTo: workingDirectory)
-        let assessment: CommandAssessment
-        if let line = ToolRunner.shellLine(call.command) {
-            assessment = CommandClassifier.assess(shellLine: line, workingDirectory: directory)
-        } else {
-            guard let program = call.command.first, let executable = ProcessEnvironment.resolve(program, relativeTo: directory) else {
-                return "\(call.command.first ?? "the program") is not installed on this Mac"
-            }
-            assessment = CommandClassifier.assess(executable: executable, arguments: Array(call.command.dropFirst()), workingDirectory: directory)
+        let reading: CommandAssessment
+        switch assessment(of: call) {
+        case .success(let found): reading = found
+        case .failure(let rejection): return rejection.reason
         }
-        if assessment.level == .prohibited {
-            return "it \(assessment.reasons.first ?? "is not allowed"), which Minie never does"
+        if reading.level == .prohibited {
+            return "it \(reading.reasons.first ?? "is not allowed"), which Minie never does"
         }
-        if let outside = assessment.effects.paths.first(where: { !isInsideRoots($0) && !isNamed($0) }) {
+        if readOnly, reading.level != .readOnly {
+            return "only read-only commands run in a quick lookup, and this one \(reading.reasons.first ?? "may change something")"
+        }
+        if let outside = reading.effects.paths.first(where: { !isInsideRoots($0) && !isNamed($0) }) {
             return "it touches \(outside), outside the current folder, and the request does not name it"
         }
         return nil
+    }
+
+    /// Git reads a bare date in `--since`/`--until` at the current time of day: run at 18:12,
+    /// `git log --since=2026-09-28 --until=2026-09-29` listed the commits of the 29th, not the 28th. A bare date
+    /// here means the day, so it starts at midnight.
+    static func gitDaysFromMidnight(_ command: [String]) -> [String] {
+        let flags = "since|after|until|before"
+        if let line = ToolRunner.shellLine(command) {
+            return [line.replacingOccurrences(of: #"(--(?:\#(flags))[= ])(\d{4}-\d{2}-\d{2})(?=\s|$)"#, with: "$1\"$2 00:00\"", options: .regularExpression)]
+        }
+        var fixed = command
+        for index in fixed.indices {
+            let item = fixed[index]
+            if item.range(of: #"^--(\#(flags))=\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+                fixed[index] = item + " 00:00"
+            } else if index > 0, fixed[index - 1].range(of: #"^--(\#(flags))$"#, options: .regularExpression) != nil,
+                      item.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+                fixed[index] = item + " 00:00"
+            }
+        }
+        return fixed
+    }
+
+    /// The classifier's reading of a command, in the folder it runs in (a file's folder when a file is named).
+    private func assessment(of call: ToolCall) -> Result<CommandAssessment, Rejection> {
+        let named = (try? ToolRunner.resolve(call.path, workingDirectory: workingDirectory))?.path ?? CanonicalPath.resolved(call.path, relativeTo: workingDirectory)
+        let directory = ToolRunner.folder(of: named)
+        if let line = ToolRunner.shellLine(call.command) {
+            return .success(CommandClassifier.assess(shellLine: line, workingDirectory: directory))
+        }
+        guard let program = call.command.first, let executable = ProcessEnvironment.resolve(program, relativeTo: directory) else {
+            return .failure(Rejection(call, "\(call.command.first ?? "the program") is not installed on this Mac"))
+        }
+        return .success(CommandClassifier.assess(executable: executable, arguments: Array(call.command.dropFirst()), workingDirectory: directory))
     }
 
     private var effectiveRoots: [String] {

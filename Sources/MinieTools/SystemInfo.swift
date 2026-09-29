@@ -506,6 +506,8 @@ public struct DateResolverTool: MinieTool {
 
         let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).year().month(.wide).day().weekday(.wide)
         let iso = Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day()
+        // Each phrase once: a text that repeats a request ("… yesterday. The user wrote: … yesterday") names it twice.
+        var seen = Set<String>()
         let resolved = found.map { phrase, date in
             Resolved(
                 phrase: phrase,
@@ -513,7 +515,7 @@ public struct DateResolverTool: MinieTool {
                 iso8601Date: date.formatted(iso),
                 daysFromToday: calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day ?? 0
             )
-        }
+        }.filter { seen.insert($0.phrase.lowercased() + " " + $0.iso8601Date).inserted }
         let summary = resolved.map { item in
             let relative = switch item.daysFromToday {
             case 0: "today"
@@ -522,7 +524,8 @@ public struct DateResolverTool: MinieTool {
             case let days where days > 0: "\(days) days from today"
             case let days: "\(-days) days ago"
             }
-            return "\"\(item.phrase)\" is \(item.date) (\(relative))"
+            // The ISO form is how Git logs and file dates write it, so the model can match "yesterday" to a log line.
+            return "\"\(item.phrase)\" is \(item.date) (\(item.iso8601Date), \(relative))"
         }.joined(separator: "; ")
         return Output(dates: resolved, summary: summary)
     }

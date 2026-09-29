@@ -97,17 +97,6 @@ struct ToolRunner {
         case .fileInfo:
             let outcome = try await context.invoke(FileInfoTool(), .init(path: path))
             return Observed(text: outcome.value.summary, sources: outcome.sources)
-        case .gitStatus:
-            let outcome = try await context.invoke(GitTool(), .init(.status, directory: path))
-            guard let status = outcome.value.status else { throw TaskFailure(.toolExecutionFailed, "Could not parse git status.") }
-            return Observed(text: ObservationText.gitStatus(status, repository: outcome.value.repository).clipped(to: max(limit, 4_000)), sources: outcome.sources)
-        case .gitDiff:
-            let staged = ToolCall.wantsStagedDiff(query)
-            let outcome = try await context.invoke(GitTool(), .init(staged ? .diffStaged : .diffUnstaged, directory: path))
-            return Observed(text: ObservationText.gitDiff(outcome.value, staged: staged).clipped(to: limit), sources: outcome.sources)
-        case .gitLog:
-            let outcome = try await context.invoke(GitTool(), .init(.log, directory: path, limit: 15))
-            return Observed(text: ObservationText.gitLog(outcome.value).clipped(to: limit), sources: outcome.sources)
         case .currentTime:
             let outcome = try await context.invoke(ClockTool(), .init())
             return Observed(text: outcome.value.summary, sources: outcome.sources)
@@ -165,14 +154,33 @@ struct ToolRunner {
     /// exactly as the model wrote it. Either way the classifier decides: read-only commands run sandboxed at once,
     /// others after approval, and none in offline/read-only mode unless sandboxed.
     private func runCommand(_ command: [String], in directory: String, limit: Int) async throws -> Observed {
-        guard let program = command.first else { throw TaskFailure(.invalidInput, "run_command needs a command.") }
-        if let line = Self.shellLine(command) {
+        let run = Self.builtInDiffs(command)
+        guard let program = run.first else { throw TaskFailure(.invalidInput, "run_command needs a command.") }
+        if let line = Self.shellLine(run), let written = Self.shellLine(command) {
             let outcome = try await context.invoke(ShellTool(), .init(line: line, workingDirectory: directory, quiet: true))
-            return Observed(text: ObservationText.command(line: line, in: directory, output: outcome.value).clipped(to: limit), sources: outcome.sources)
+            return Observed(text: ObservationText.command(line: written, in: directory, output: outcome.value).clipped(to: limit), sources: outcome.sources)
         }
-        let arguments = ExecTool.Arguments(program: program, arguments: Array(command.dropFirst()), workingDirectory: directory, quiet: true)
+        let arguments = ExecTool.Arguments(program: program, arguments: Array(run.dropFirst()), workingDirectory: directory, quiet: true)
         let outcome = try await context.invoke(ExecTool(), arguments)
         return Observed(text: ObservationText.command(command, in: directory, output: outcome.value).clipped(to: limit), sources: outcome.sources)
+    }
+
+    /// Git with its own diff, never a program from the configuration. The command environment switches external
+    /// diffs off by setting `diff.external` empty, which `git diff` then tries to run ("cannot run : No such file or
+    /// directory", "external diff died"); `--no-ext-diff` switches them off per command, and `--no-textconv` does the
+    /// same for conversion filters, as `GitTool` does. The observation shows the command as the model wrote it.
+    static func builtInDiffs(_ command: [String]) -> [String] {
+        let diffing = ["diff", "show", "log", "whatchanged"]
+        if let line = shellLine(command) {
+            let pattern = #"(^|[;&|(]\s*)(\S*\bgit(?:\s+-C\s+\S+)?\s+)("# + diffing.joined(separator: "|") + #")(?=\s|$)"#
+            return [line.replacingOccurrences(of: pattern, with: "$1$2$3 --no-ext-diff --no-textconv", options: .regularExpression)]
+        }
+        guard let program = command.first, (program as NSString).lastPathComponent == "git",
+              let subcommand = GitWords.subcommand(Array(command.dropFirst())), diffing.contains(subcommand),
+              let index = command.dropFirst().firstIndex(of: subcommand) else { return command }
+        var hardened = command
+        hardened.insert(contentsOf: ["--no-ext-diff", "--no-textconv"], at: index + 1)
+        return hardened
     }
 
     /// The command line when `command` is one item holding a whole line rather than a program name.

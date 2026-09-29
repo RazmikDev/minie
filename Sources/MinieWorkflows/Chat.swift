@@ -61,7 +61,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
         let memory = ChatContext.boundedMemory(input.memory, bytes: TokenEstimate.bytes(forTokens: contextTokens / 5))
         let environment = await EnvironmentContext.gather(context, message: message, history: history)
 
-        let decision = try await think(history: history, memory: memory, forceAct: input.forceAgent)
+        let decision = try await think(history: history, memory: memory, environment: environment.lines, forceAct: input.forceAgent)
         switch decision.kind {
         case .respond:
             break
@@ -71,10 +71,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
         case .worker:
             guard let work = decision.work else { break }
             let outcome = try await runWorker(work)
-            // The worker found the request does not concern this folder: answer directly after all.
-            if outcome.report.status != .notApplicable {
-                return try await reply(history: history, memory: memory, environment: environment, task: work, performer: .worker, outcome: outcome, warnings: trimmed)
-            }
+            return try await reply(history: history, memory: memory, environment: environment, task: work, performer: .worker, outcome: outcome, warnings: trimmed)
         }
         let text = try await generateText(Prompts.respond(message, history: history, memory: memory, environment: environment.lines), streamToUser: true)
         return .completed(Reply(text).value, sources: environment.sources, warnings: trimmed)
@@ -82,10 +79,11 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
 
     // MARK: The three actions
 
-    /// Asks the thinker. Without a decision the safe default is to answer; nothing is looked up or changed.
-    private func think(history: [ChatTurn], memory: [String], forceAct: Bool) async throws -> Decision {
+    /// Asks the thinker, with everything the chat itself sees: the whole trimmed history, memory and the environment
+    /// facts. Without a decision the safe default is to answer; nothing is looked up or changed.
+    private func think(history: [ChatTurn], memory: [String], environment: [String], forceAct: Bool) async throws -> Decision {
         let (decision, _) = try await delegate(WorkflowKind.think, key: "think", title: "Thinking",
-                                               input: ThinkRequest(history: history, memory: memory, forceAct: forceAct), as: Decision.self)
+                                               input: ThinkRequest(history: history, memory: memory, environment: environment, forceAct: forceAct), as: Decision.self)
         return decision ?? .respond("the thinker did not return a decision")
     }
 
@@ -97,7 +95,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
         let runner = ToolRunner(context)
         let subagents = Subagents(context: context, extractCapacity: TokenEstimate.bytes(forTokens: contextTokens / 2))
         let vetting = CallVetting(workingDirectory: context.workingDirectory, allowed: CallVetting.allowed(mayChange: false, readOnly: true),
-                                  roots: context.policy.workspaceRoots, request: message + "\n" + goal)
+                                  roots: context.policy.workspaceRoots, request: message + "\n" + goal, readOnly: true)
         var scratchpad = Scratchpad()
         var calls: [ToolCall] = []
         for call in proposed.prefix(LookupCalls.maxCalls) {
@@ -118,9 +116,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
 
     /// Hands the task to a worker (its own task and context) and waits for the report.
     private func runWorker(_ work: WorkRequest) async throws -> WorkOutcome {
-        // When routed only by an identifier, the worker first checks deterministically whether this folder defines
-        // it; announcing a worker for what may be a general question confused users.
-        if !work.requireMatches { await announce("waiting for a worker: \(work.goal.singleLine)") }
+        await announce("waiting for a worker: \(work.goal.singleLine)")
         let (report, result) = try await delegate(WorkflowKind.worker, key: "work", title: "Worker: \(work.goal.singleLine)", input: work, as: WorkReport.self)
         return WorkOutcome(report: report ?? WorkReport(status: .failed, problems: result.failures.map(\.message)), warnings: result.warnings, sources: result.sources)
     }
@@ -139,7 +135,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
         let fixed = Prompts.chatReply(message, history: [], memory: [], task: task, performer: performer, report: rendered, environment: environment.lines, missingChange: missingChange)
         let fixedTokens = TokenEstimate.tokens(fixed.instructions) + TokenEstimate.tokens(fixed.prompt)
         let available = Self.promptBudget(contextTokens: contextTokens) - fixedTokens
-        let (replyMemory, replyHistory) = ChatContext.fitReplyContext(memory: memory, history: Array(history.suffix(Prompts.recentTurns)), available: available)
+        let (replyMemory, replyHistory) = ChatContext.fit(memory: memory, history: Array(history.suffix(Prompts.recentTurns)), available: available)
         let request = Prompts.chatReply(message, history: replyHistory, memory: replyMemory, task: task, performer: performer, report: rendered, environment: environment.lines, missingChange: missingChange)
         let text: String
         var replyWarnings: [TaskWarning] = []
@@ -194,8 +190,8 @@ enum ChatContext {
     }
 
     /// Trims memory (oldest first, down to a floor of two entries), then history (oldest first), then the rest of
-    /// memory, until both fit `available` tokens.
-    static func fitReplyContext(memory: [String], history: [ChatTurn], available: Int) -> ([String], [ChatTurn]) {
+    /// memory, until both fit `available` tokens. The reply and the thinker's decision fit theirs this way.
+    static func fit(memory: [String], history: [ChatTurn], available: Int) -> ([String], [ChatTurn]) {
         var memory = memory
         var history = history
         func cost() -> Int {

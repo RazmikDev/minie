@@ -44,10 +44,11 @@ struct Observation {
         facts == nil && call != nil && !failed && !isStructured && text.utf8.count > Scratchpad.condenseThreshold
     }
 
-    /// Output that is already a compact, exact rendering (Git status): a paraphrase could only lose its meaning,
-    /// so it is kept whole rather than condensed into loose facts.
+    /// Output that is already a compact, exact rendering (`git status`, which names each change in words): a
+    /// paraphrase could only lose its meaning, so it is kept whole rather than condensed into loose facts. A
+    /// condensed status once turned deleted and renamed files into "created" ones.
     var isStructured: Bool {
-        call?.tool == .gitStatus
+        call?.gitSubcommand == "status"
     }
 }
 
@@ -176,7 +177,7 @@ struct Scratchpad {
             if let facts = observation.facts, !facts.isEmpty {
                 // Facts from reading content outrank facts condensed from search hits and listings.
                 switch call.tool {
-                case .readFile, .runCommand, .gitDiff, .gitLog: distilled = facts + distilled
+                case .readFile, .runCommand: distilled = facts + distilled
                 default: distilled += facts
                 }
             } else {

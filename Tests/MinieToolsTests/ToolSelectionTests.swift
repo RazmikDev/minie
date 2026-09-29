@@ -6,19 +6,9 @@ import Testing
 @testable import MinieWorkflows
 
 @Suite struct ToolGroupTests {
-    @Test func onlyPlausibleGroupsAreMatched() {
-        #expect(ToolGroup.candidates(for: "what files are in Sources?", mayChange: false, readOnly: true) == [.files])
-        #expect(ToolGroup.candidates(for: "show the last commits on this branch", mayChange: false, readOnly: true) == [.git])
-        #expect(ToolGroup.candidates(for: "what date is it in 10 days?", mayChange: false, readOnly: true) == [.system])
-        #expect(ToolGroup.candidates(for: "which swift version is installed?", mayChange: false, readOnly: false) == [.commands])
-        #expect(!ToolGroup.candidates(for: "which swift version is installed?", mayChange: false, readOnly: true).contains(.commands), "quick lookups never run commands")
-        #expect(ToolGroup.candidates(for: "create notes.md", mayChange: true, readOnly: false) == [.files, .changes])
-        #expect(!ToolGroup.candidates(for: "create notes.md", mayChange: false, readOnly: false).contains(.changes), "no change tools without change intent")
-    }
-
     @Test func workersAreOfferedTheMatchedGroupsAndTheFileTools() {
-        let offered = AgentTool.offered(for: WorkRequest(goal: "g", tools: ToolGroup.git.tools))
-        #expect(offered == ToolGroup.files.tools + ToolGroup.git.tools)
+        let offered = AgentTool.offered(for: WorkRequest(goal: "g", tools: ToolGroup.system.tools))
+        #expect(offered == ToolGroup.files.tools + ToolGroup.system.tools)
         #expect(AgentTool.offered(for: WorkRequest(goal: "g", tools: ToolGroup.changes.tools)).allSatisfy { !$0.changesFiles }, "change intent still gates file changes")
         #expect(AgentTool.offered(for: WorkRequest(goal: "g")).count == AgentTool.offered(mayChange: false).count, "nothing matched: every allowed tool")
     }
@@ -26,7 +16,7 @@ import Testing
 
 @Suite struct CallVettingTests {
     func vetting(_ workspace: Workspace, mayChange: Bool = true, readOnly: Bool = false) -> CallVetting {
-        CallVetting(workingDirectory: workspace.root, allowed: CallVetting.allowed(mayChange: mayChange, readOnly: readOnly))
+        CallVetting(workingDirectory: workspace.root, allowed: CallVetting.allowed(mayChange: mayChange, readOnly: readOnly), readOnly: readOnly)
     }
 
     func reason(_ result: Result<ToolCall, CallVetting.Rejection>) -> String? {
@@ -45,7 +35,7 @@ import Testing
     @Test func missingPathsAndDisallowedToolsAreRejected() throws {
         let workspace = try Workspace()
         #expect(reason(vetting(workspace).vet(ToolCall(tool: .readFile, path: "Nope.swift")))?.contains("does not exist") == true)
-        #expect(reason(vetting(workspace, readOnly: true).vet(ToolCall(tool: .runCommand, command: ["ls"])))?.contains("not available") == true)
+        #expect(reason(vetting(workspace, readOnly: true).vet(ToolCall(tool: .createFolder, path: "x")))?.contains("not available") == true)
         #expect(reason(vetting(workspace, mayChange: false).vet(ToolCall(tool: .createFolder, path: "x"))) != nil)
     }
 
@@ -75,52 +65,23 @@ import Testing
     }
 
     static func decide(_ action: String, goal: String, calls: [JSONValue], changes: Bool = false) -> JSONValue {
-        ["thought": "", "action": .string(action), "goal": .string(goal), "changes_mac": .bool(changes), "calls": .array(calls)]
+        ["action": .string(action), "goal": .string(goal), "changes_mac": .bool(changes), "calls": .array(calls)]
     }
 
-    /// The selector returns names only; each plausible group gets its own pick, which sees only its own tools.
-    @Test func theSelectorReturnsToolNamesFromOnePickPerGroup() async throws {
+    /// The selector returns names only, from one pick that sees every tool the task may use, listed in groups.
+    @Test func theSelectorReturnsToolNamesFromOnePick() async throws {
         let workspace = try Workspace()
-        let model = StepModel([], decide: Self.decide("tools", goal: "", calls: [StepModel.call("read_file", "README.md"), StepModel.call("git_log", ".")]))
-        let result = await run(WorkflowKind.selectTools, "q", input: ToolSelectRequest(query: "show README.md and the latest commits", readOnly: true), in: workspace, model: model)
-        #expect(result.output?.decoded(ToolSelection.self)?.tools == [.readFile, .gitLog])
-        let picks = model.model.requests.filter { $0.templateID == "tools.pick" }
-        #expect(Set(picks.compactMap(ScriptedMatch.group(of:))) == [.files, .git])
-        let files = try #require(picks.first { ScriptedMatch.group(of: $0) == .files })
-        #expect(files.prompt.contains("- read_file:") && !files.prompt.contains("git_log"), "a group sees only its own tools")
-    }
-
-    /// More than two selected tools: the thinker reviews each in turn, seeing what it already approved, and writes
-    /// calls only for the approved ones.
-    @Test func manySelectedToolsAreReviewedOneByOne() async throws {
-        let workspace = try Workspace()
-        try workspace.write("README.md", "hi\n")
-        let model = StepModel([], decide: Self.decide("tools", goal: "What is in README.md?", calls: [
-            StepModel.call("list_directory", "."), StepModel.call("read_file", "README.md"),
-            StepModel.call("search_file_names", ".", "README"), StepModel.call("file_info", "README.md"),
-        ]), approve: { $0 != "search_file_names" })
-        let (decision, requests) = try await think("what is in README.md?", in: workspace, model: model)
-        let reviews = requests.filter { $0.templateID == "think.review" }
-        #expect(reviews.count == 4)
-        #expect(reviews[0].prompt.contains("Approved so far: none"))
-        #expect(reviews[3].prompt.contains("Approved so far: list_directory, read_file"))
-        let lookup = try #require(requests.first { $0.templateID == "think.calls" })
-        #expect(!lookup.prompt.contains("search_file_names"), "calls are written only for approved tools")
-        #expect(decision.kind == .tools)
-        #expect(decision.calls.map(\.tool) == [.listDirectory, .readFile, .fileInfo])
-    }
-
-    /// The user's own words name Git, so git_status survives the review whatever the model says of it.
-    @Test func toolsTheRequestNamesAreNotReviewedAway() async throws {
-        let workspace = try Workspace()
-        let model = StepModel([], decide: Self.decide("tools", goal: "Summarize the changes", calls: [
-            StepModel.call("list_directory", "."), StepModel.call("file_info", "."), StepModel.call("read_file", "x"), StepModel.call("git_status", "."),
-        ]), approve: { _ in false })
-        let (_, requests) = try await think("sum up the changes in the repo", in: workspace, model: model)
-        let reviewed = requests.filter { $0.templateID == "think.review" }.map(\.prompt)
-        #expect(!reviewed.contains { $0.contains("Selected tool: git_status") }, "git_status is kept without review")
-        let lookup = try #require(requests.first { $0.templateID == "think.calls" })
-        #expect(lookup.prompt.contains("git_status(path)"))
+        let model = StepModel([], decide: Self.decide("tools", goal: "", calls: [StepModel.call("read_file", "README.md"), StepModel.call("run_command", ".")]))
+        let result = await run(WorkflowKind.selectTools, "q", input: ToolSelectRequest(query: "show README.md and the latest commits"), in: workspace, model: model)
+        #expect(result.output?.decoded(ToolSelection.self)?.tools == [.readFile, .runCommand])
+        let picks = model.model.requests.filter { $0.templateID == "tools.select" }
+        #expect(picks.count == 1)
+        let prompt = try #require(picks.first?.prompt)
+        #expect(prompt.contains("files (") && prompt.contains("commands (running a command-line program: Git") && prompt.contains("- run_command:"), "tools are listed by group")
+        #expect(!prompt.contains("create_file"), "no change tools without change intent")
+        let changing = StepModel([], decide: Self.decide("tools", goal: "", calls: []))
+        _ = await run(WorkflowKind.selectTools, "q", input: ToolSelectRequest(query: "create notes.md", mayChange: true), in: workspace, model: changing)
+        #expect(changing.model.requests.first?.prompt.contains("- create_file:") == true)
     }
 
     /// The thinker's calls cross the vetting gate: a vague search never reaches the chat.
@@ -131,26 +92,29 @@ import Testing
             StepModel.call("search_file_names", ".", "file"), StepModel.call("list_directory", "."),
         ]))
         let (decision, requests) = try await think("What file type do you see?", in: workspace, model: model)
-        #expect(requests.filter { $0.templateID == "think.review" }.isEmpty, "two tools need no review")
+        #expect(requests.map(\.templateID) == ["think.decide", "think.calls"], "no selector and no review on the tools path")
         #expect(decision.calls.map(\.tool) == [.listDirectory])
     }
 
-    /// Git status describes the whole repository: calls that differ only by the folder inside it are one call.
-    @Test func repositoryWideCallsAreNotRepeatedPerFolder() async throws {
+    /// The tools path runs read-only commands (Git among them) and refuses any other: nothing there may need
+    /// approval.
+    @Test func lookupsRunOnlyReadOnlyCommands() async throws {
         let workspace = try Workspace()
-        try FileManager.default.createDirectory(atPath: workspace.root + "/Documentation", withIntermediateDirectories: true)
-        let model = StepModel([], decide: Self.decide("tools", goal: "Inspect the Git status", calls: [
-            StepModel.call("git_status", "."), StepModel.call("git_status", "Documentation"),
+        let command: ([String]) -> JSONValue = { ["tool": "run_command", "path": ".", "query": "", "command": .array($0.map { .string($0) })] }
+        let model = StepModel([], decide: Self.decide("tools", goal: "Show the latest commits", calls: [
+            command(["git", "log", "-n", "5"]), command(["git", "commit", "-m", "x"]),
         ]))
-        let (decision, _) = try await think("inspect git status", in: workspace, model: model)
-        #expect(decision.calls == [ToolCall(tool: .gitStatus, path: ".")])
+        let (decision, _) = try await think("show the latest commits", in: workspace, model: model)
+        #expect(decision.calls == [ToolCall(tool: .runCommand, path: ".", command: ["git", "log", "-n", "5"])])
     }
 
-    @Test func instantSkipsSelection() async throws {
+    /// Two generations pay for one reading and the reply, not for writing calls: the task goes to a worker.
+    @Test func aCappedBudgetThinksOnceAndKeepsTheReply() async throws {
         let workspace = try Workspace()
         let model = StepModel([], decide: Self.decide("tools", goal: "list", calls: [StepModel.call("list_directory", ".")]))
-        let (_, requests) = try await think("list the files here", in: workspace, model: model, budget: .capped)
-        #expect(!requests.contains { $0.templateID == "tools.pick" })
+        let (decision, requests) = try await think("list the files here", in: workspace, model: model, budget: .capped)
+        #expect(requests.map(\.templateID) == ["think.decide"])
+        #expect(decision.kind == .worker && decision.reason == "no lookup fits")
     }
 }
 
@@ -164,48 +128,42 @@ import Testing
     /// A worker asks the selector for its tools and is offered those plus the file tools.
     @Test func aWorkerIsOfferedTheToolsItsTaskNeeds() async throws {
         let workspace = try Workspace()
-        let model = StepModel([], decide: ["calls": [StepModel.call("git_log", ".")]])
+        let model = StepModel([], decide: ["calls": [StepModel.call("run_command", ".")]])
         _ = await work(WorkRequest(goal: "Show the latest commits"), in: workspace, model: model)
-        #expect(model.model.requests.contains { $0.templateID == "tools.pick" })
+        #expect(model.model.requests.filter { $0.templateID == "tools.select" }.count == 1)
         let step = try #require(model.model.requests.first { $0.templateID == "agent.step" })
-        #expect(step.prompt.contains("git_log(path)") && step.prompt.contains("read_file(path, query)"))
+        #expect(step.prompt.contains("run_command(path, command)") && step.prompt.contains("read_file(path, query)"))
         #expect(!step.prompt.contains("current_time()"), "tools the task does not need are not offered")
     }
 
-    /// A task with independent parts is split: sub-workers run in parallel, inherit the parent's tools (no second
-    /// selection), and their reports are merged.
-    @Test func aMultiPartTaskIsSplitIntoSubWorkers() async throws {
+    /// The model may split a task with independent parts: sub-workers run in parallel, inherit the parent's tools
+    /// (no second selection), and their reports are merged.
+    @Test func theModelMaySplitATaskIntoSubWorkers() async throws {
         let workspace = try Workspace()
         try workspace.write("A.md", "alpha\n")
         try workspace.write("B.md", "beta\n")
-        let model = StepModel([], decide: ["calls": [StepModel.call("read_file", "A.md")]], split: ["Read A.md", "Read B.md"])
+        let split: JSONValue = ["thought": "Two files, two parts.", "action": "split", "calls": [], "subtasks": ["Read A.md", "Read B.md"]]
+        let model = StepModel([split], decide: ["calls": [StepModel.call("read_file", "A.md")]])
         let result = await work(WorkRequest(goal: "Compare A.md and B.md"), in: workspace, model: model)
         let templates = model.model.requests.map(\.templateID)
-        #expect(templates.filter { $0 == "worker.split" }.count == 1, "only the parent plans: \(templates)")
-        #expect(templates.filter { $0 == "tools.pick" }.count == 1, "sub-workers inherit the selection")
+        #expect(templates.filter { $0 == "tools.select" }.count == 1, "sub-workers inherit the selection: \(templates)")
         let steps = model.model.requests.filter { $0.templateID == "agent.step" }
+        #expect(steps.first?.prompt.contains("choose split") == true, "the parent is offered a split without any wording rule")
         #expect(steps.contains { $0.prompt.contains("G Read A.md") } && steps.contains { $0.prompt.contains("G Read B.md") })
         let report = try #require(result.output?.decoded(WorkReport.self))
         #expect(report.status != .failed)
         #expect(result.taskCount >= 4, "worker, selector and two sub-workers")
     }
 
-    @Test func oneTaskIsNotSplit() async throws {
-        let workspace = try Workspace()
-        let model = StepModel([], split: ["x", "y"])
-        _ = await work(WorkRequest(goal: "What is the package name?"), in: workspace, model: model)
-        #expect(!model.model.requests.contains { $0.templateID == "worker.split" }, "no part markers, no planning generation")
-    }
-
     /// Orientation searches skip tool names and other groups' words: a Git question does not search the files for
-    /// "Git" and "git_status".
+    /// "Git" and "run_command".
     @Test func orientationDoesNotSearchForToolVocabulary() async throws {
         let workspace = try Workspace()
-        try workspace.write("notes.md", "Git is mentioned here, and git_status too.\n")
+        try workspace.write("notes.md", "Git is mentioned here, and run_command too.\n")
         let model = StepModel([])
-        _ = await work(WorkRequest(goal: "Inspect Git status using git_status"), in: workspace, model: model)
+        _ = await work(WorkRequest(goal: "Inspect Git status using run_command"), in: workspace, model: model)
         let step = try #require(model.model.requests.first { $0.templateID == "agent.step" })
-        #expect(!step.prompt.contains("search_file_contents(., \"Git\")") && !step.prompt.contains("\"git_status\""))
+        #expect(!step.prompt.contains("search_file_contents(., \"Git\")") && !step.prompt.contains("\"run_command\""))
     }
 }
 
@@ -301,34 +259,54 @@ import Testing
         #expect((try? vet.vet(ToolCall(tool: .fileInfo, path: workspace.root)).get()) != nil)
     }
 
-    @Test func splittingIsOfferedOnlyForMultiPartTasks() {
-        #expect(!WorkerAgent.looksMultiPart("Create a new file at /tmp/x/new_file.md with markdown content."))
-        #expect(WorkerAgent.looksMultiPart("Compare A.md and B.md"))
-    }
-
     @Test func fileContentKnowsTheKindOfFile() {
         let prompt = Prompts.fileContent(WorkRequest(goal: "Create notes.md"), path: "/p/notes.md", known: []).prompt
         #expect(prompt.contains("The file is a Markdown document"))
     }
 }
 
-@Suite struct GitStatusRenderingTests {
-    @Test func statusIsInWordsAndGroupedByChange() {
-        let status = GitStatus(branch: "main", upstream: nil, ahead: 0, behind: 0, entries: [
-            .init(path: "Root.swift", staged: "D", unstaged: "."),
-            .init(path: "Respond.swift", staged: "D", unstaged: "."),
-            .init(path: "WorkerAgent.swift", staged: "R", unstaged: "."),
-            .init(path: "Chat.swift", staged: ".", unstaged: "M"),
-        ], untracked: ["LocalAgent.swift"], conflicted: [])
-        let text = ObservationText.gitStatus(status, repository: "/r/minie")
-        #expect(text.contains("Staged, deleted (2): Root.swift, Respond.swift"))
-        #expect(text.contains("Staged, renamed (1): WorkerAgent.swift"))
-        #expect(text.contains("Not staged, modified (1): Chat.swift"))
-        #expect(text.contains("Untracked, new and not added (1): LocalAgent.swift"))
+@Suite struct GitCommandTests {
+    /// `git status` names each change in words; condensing it once turned deleted files into "created" ones. Other
+    /// Git output (a long log) is condensed like any command's.
+    @Test func statusIsNeverCondensed() {
+        let text = String(repeating: "x", count: 3_000)
+        for command in [["git", "status"], ["git", "-C", ".", "status", "--branch"], ["git status | head -50"]] {
+            #expect(!Observation(origin: .call(ToolCall(tool: .runCommand, command: command)), text: text).needsCondensing, "\(command)")
+        }
+        #expect(Observation(origin: .call(ToolCall(tool: .runCommand, command: ["git", "log"])), text: text).needsCondensing)
+        #expect(ToolCall(tool: .runCommand, command: ["/usr/bin/git", "show", "HEAD"]).gitSubcommand == "show")
+        #expect(ToolCall(tool: .runCommand, command: ["ls", "status"]).gitSubcommand == nil)
     }
 
-    @Test func statusIsNeverCondensed() {
-        let observation = Observation(origin: .call(ToolCall(tool: .gitStatus)), text: String(repeating: "x", count: 3_000))
-        #expect(!observation.needsCondensing)
+    /// Git reads a bare date at the current time of day, which lists the wrong day's commits; a day starts at
+    /// midnight. Dates with a time and other programs are left alone.
+    @Test func bareDatesInGitFiltersStartAtMidnight() {
+        #expect(CallVetting.gitDaysFromMidnight(["git", "log", "--since=2026-09-28", "--until=2026-09-29"])
+            == ["git", "log", "--since=2026-09-28 00:00", "--until=2026-09-29 00:00"])
+        #expect(CallVetting.gitDaysFromMidnight(["git", "log", "--after", "2026-09-28"]) == ["git", "log", "--after", "2026-09-28 00:00"])
+        #expect(CallVetting.gitDaysFromMidnight(["git", "log", "--since=2026-09-28 10:00"]) == ["git", "log", "--since=2026-09-28 10:00"])
+        #expect(CallVetting.gitDaysFromMidnight(["git log --since=2026-09-28 --until=2026-09-29 | head"])
+            == ["git log --since=\"2026-09-28 00:00\" --until=\"2026-09-29 00:00\" | head"])
+    }
+
+    /// External diff programs and conversion filters stay off per command: the environment's empty
+    /// `diff.external` made a plain `git diff` fail.
+    @Test func diffsAreGitsOwn() {
+        #expect(ToolRunner.builtInDiffs(["git", "diff", "--cached"]) == ["git", "diff", "--no-ext-diff", "--no-textconv", "--cached"])
+        #expect(ToolRunner.builtInDiffs(["/usr/bin/git", "-C", ".", "show", "HEAD"]) == ["/usr/bin/git", "-C", ".", "show", "--no-ext-diff", "--no-textconv", "HEAD"])
+        #expect(ToolRunner.builtInDiffs(["git diff --stat | head"]) == ["git diff --no-ext-diff --no-textconv --stat | head"])
+        #expect(ToolRunner.builtInDiffs(["cd Sources && git log -p"]) == ["cd Sources && git log --no-ext-diff --no-textconv -p"])
+        #expect(ToolRunner.builtInDiffs(["git", "status"]) == ["git", "status"])
+        #expect(ToolRunner.builtInDiffs(["ls", "diff"]) == ["ls", "diff"])
+    }
+
+    @Test func vettingFixesTheDatesAndKnowsWhatIsReadOnly() throws {
+        let workspace = try Workspace()
+        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root])
+        let log = try vet.vet(ToolCall(tool: .runCommand, command: ["git", "log", "--since=2026-09-28"])).get()
+        #expect(log.command == ["git", "log", "--since=2026-09-28 00:00"])
+        #expect(vet.isReadOnlyCommand(log))
+        #expect(!vet.isReadOnlyCommand(ToolCall(tool: .runCommand, command: ["git", "commit", "-m", "x"])))
+        #expect(!vet.isReadOnlyCommand(ToolCall(tool: .listDirectory)), "only commands are commands")
     }
 }

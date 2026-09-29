@@ -20,7 +20,7 @@ import Testing
     }
 
     static func verdict(_ action: String, changesMac: Bool = false) -> JSONValue {
-        ["thought": "", "action": .string(action), "calls": [], "goal": "", "changes_mac": .bool(changesMac)]
+        ["needs": "", "known": "", "missing": "", "action": .string(action), "calls": [], "goal": "", "changes_mac": .bool(changesMac)]
     }
 
     static let workedBefore = try! JSONValue.encode(ThinkRequest(
@@ -28,9 +28,10 @@ import Testing
         memory: ["Asked worker: size of .\nStatus: done\nFound:\n- 964 MB in total (.)"]
     ))
 
+    /// The model read a change request but chose to answer: a direct answer cannot make one, so a worker gets it.
     @Test func aChangeRequestIsDelegatedEvenWhenTheModelSaysRespond() async throws {
         let workspace = try Workspace()
-        let model = StepModel([], decide: Self.verdict("respond"))
+        let model = StepModel([], decide: Self.verdict("respond", changesMac: true))
         let decided = try decision(await run(WorkflowKind.think, "Create a new markdown file", in: workspace, model: model.model, input: Self.workedBefore))
         #expect(decided.kind == .worker)
         #expect(decided.work?.mayChange == true)
@@ -39,14 +40,14 @@ import Testing
 
     @Test func aChangeRequestIsNeverAQuickLookup() async throws {
         let workspace = try Workspace()
-        let quick: JSONValue = ["thought": "", "action": "tools", "calls": [["tool": "list_directory", "path": ".", "query": ""]], "goal": "", "changes_mac": false]
+        let quick: JSONValue = ["action": "tools", "calls": [["tool": "list_directory", "path": ".", "query": ""]], "goal": "", "changes_mac": true]
         let model = StepModel([], decide: quick)
         let decided = try decision(await run(WorkflowKind.think, "Create a notes folder", in: workspace, model: model.model, input: Self.workedBefore))
         #expect(decided.kind == .worker)
     }
 
-    /// No file wording, so only the model's reading of the conversation can tell this is a change request.
-    @Test func theModelsChangeReadingCatchesWhatTheRulesMiss() async throws {
+    /// Only the model's reading of the conversation tells that this is a change request.
+    @Test func theModelsChangeReadingIsTheChangeIntent() async throws {
         let workspace = try Workspace()
         let model = StepModel([], decide: Self.verdict("respond", changesMac: true))
         let decided = try decision(await run(WorkflowKind.think, "I need you add a hello world message there", in: workspace, model: model.model, input: Self.workedBefore))
@@ -85,7 +86,7 @@ import Testing
         var session = ChatSession()
         let direct = await run(WorkflowKind.chat, "hi", in: workspace, model: FakeModel(reply: "Hello!"))
         session.record(message: "hi", result: direct)
-        let quick: JSONValue = ["thought": "", "action": "tools", "calls": [["tool": "read_file", "path": "a.txt", "query": ""]], "goal": "", "changes_mac": false]
+        let quick: JSONValue = ["action": "tools", "calls": [["tool": "read_file", "path": "a.txt", "query": ""]], "goal": "", "changes_mac": false]
         let worked = await run(WorkflowKind.chat, "what is in a.txt?", in: workspace, model: StepModel([], decide: quick).model, input: try JSONValue.encode(session.input()))
         session.record(message: "what is in a.txt?", result: worked)
         #expect(session.history.filter { $0.role == .assistant }.map(\.checked) == [false, true])
@@ -113,7 +114,7 @@ import Testing
     /// the reply prompt says outright that the requested change did not happen.
     @Test func aRefusedChangeIsReportedAsNotMade() async throws {
         let workspace = try Workspace()
-        let decide: JSONValue = ["thought": "", "action": "worker", "calls": [], "goal": "Create notes.md", "changes_mac": true]
+        let decide: JSONValue = ["action": "worker", "calls": [], "goal": "Create notes.md", "changes_mac": true]
         let model = StepModel([StepModel.round(AgentChangeTests.call("create_file", "notes.md", content: "# Notes\n"))], decide: decide)
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
         let request = SessionRequest(text: "Create a new markdown file", rootKind: WorkflowKind.chat, interface: .test, workingDirectory: workspace.root)

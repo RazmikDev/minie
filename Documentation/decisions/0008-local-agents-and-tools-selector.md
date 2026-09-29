@@ -3,6 +3,10 @@
 **Status:** Accepted (Phase 2, 2026-09-29). Supersedes the headless root and the thinker's own tool calls of
 ADR-0006; refines ADR-0005.
 
+**Superseded in part by ADR-0011:** the thinker's wording rules, the per-group picks with lexical group candidates,
+the tool review, the up-front split and the identifier check are gone. The thinker decides every message with the
+model, in passes, the selector is one pick, and the worker's model chooses to split.
+
 ## Context
 ADR-0006 split the roles but left two entry points (`chat` interactively, `respond` headless) and let the thinker
 both decide and choose tools in one prompt. Replays showed a small model choosing among eighteen tools at once

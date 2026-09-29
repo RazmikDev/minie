@@ -27,7 +27,7 @@ import Testing
             switch request.templateID {
             case "agent.step":
                 steps.increment() == 1 ? .structured(StepModel.step("read_file", "notes.md")) : .failure(TaskFailure(.timeout, "The local model did not answer.", recovery: .transient))
-            case "tools.pick": .structured(["tools": []])
+            case "tools.select": .structured(["tools": []])
             default: .text(["x"])
             }
         }
@@ -37,18 +37,19 @@ import Testing
         #expect(result.warnings.contains { $0.message.contains("did not answer") })
     }
 
-    /// Each sub-worker's conclusion reaches the parent report, and sub-workers never split again.
+    /// Each sub-worker's conclusion reaches the parent report, and sub-workers are never offered a split again.
     @Test func subWorkerConclusionsReachTheParent() async throws {
         let workspace = try Workspace()
         try workspace.write("A.md", "alpha\n")
         try workspace.write("B.md", "beta\n")
-        let model = StepModel([Self.answer("A.md says alpha."), Self.answer("B.md says beta.")], decide: ["calls": [StepModel.call("read_file", "A.md")]],
-                              split: ["Read A.md and summarize it", "Read B.md and summarize it"])
+        let split: JSONValue = ["thought": "Two parts.", "action": "split", "calls": [], "subtasks": ["Read A.md and summarize it", "Read B.md and summarize it"]]
+        let model = StepModel([split, Self.answer("A.md says alpha."), Self.answer("B.md says beta.")], decide: ["calls": [StepModel.call("read_file", "A.md")]])
         let result = await run(WorkflowKind.worker, "Compare A.md and B.md", input: WorkRequest(goal: "Compare A.md and B.md"), in: workspace, model: model.model)
         let report = try #require(result.output?.decoded(WorkReport.self))
         let texts = report.findings.map(\.text)
         #expect(texts.contains("A.md says alpha.") && texts.contains("B.md says beta."), "\(texts)")
-        #expect(model.model.requests.filter { $0.templateID == "worker.split" }.count == 1, "sub-worker goals with \"and\" do not split again")
+        let subSteps = model.model.requests.filter { $0.templateID == "agent.step" && $0.prompt.contains("W part of:") }
+        #expect(subSteps.count == 2 && !subSteps.contains { $0.prompt.contains("choose split") }, "sub-workers are never offered a split")
     }
 
     /// When the reply cannot be written, the chat shows the report instead of failing the turn.
@@ -58,9 +59,9 @@ import Testing
         let steps = Counter()
         let model = FakeModel { request in
             switch request.templateID {
-            case "think.decide": .structured(["thought": "", "action": "worker", "goal": "Read notes.md", "changes_mac": false])
+            case "think.decide": .structured(["action": "worker", "goal": "Read notes.md", "changes_mac": false])
             case "agent.step": steps.increment() == 1 ? .structured(StepModel.step("read_file", "notes.md")) : .structured(Self.answer("Launch is on Friday."))
-            case "tools.pick": .structured(["tools": []])
+            case "tools.select": .structured(["tools": []])
             case "chat.reply": .failure(TaskFailure(.contextTooLarge, "The request does not fit the model's context window."))
             default: .text(["x"])
             }
@@ -72,11 +73,12 @@ import Testing
         #expect(result.warnings.contains { $0.code == "replyFailed" })
     }
 
-    /// "Sum up the changes" asks about Git changes; it is not a request to change files, even if the model says so.
-    @Test func aQuestionAboutChangesIsNotAChangeRequest() async throws {
+    /// "Sum up the changes" asks about Git changes. Whether that is a request to change files is the model's reading
+    /// (the schema tells it that changes that already happened are not), and the worker gets it as is.
+    @Test func theModelsReadingOfChangeIntentReachesTheWorker() async throws {
         let workspace = try Workspace()
         let model = FakeModel { request in
-            request.templateID == "think.decide" ? .structured(["thought": "", "action": "worker", "goal": "Summarize the changes in the repository", "changes_mac": true]) : .text(["x"])
+            request.templateID == "think.decide" ? .structured(["action": "worker", "goal": "Summarize the changes in the repository", "changes_mac": false]) : .text(["x"])
         }
         let result = await run(WorkflowKind.think, "sum up the changes in the repo", input: ThinkRequest(), in: workspace, model: model)
         let decision = try #require(result.output?.decoded(Decision.self))
@@ -97,12 +99,12 @@ import Testing
         #expect(admitted.count == 1)
     }
 
-    /// Git tools named with a file run in its folder, the repository.
-    @Test func gitCallsOnAFileUseItsFolder() throws {
+    /// Commands named with a file run in its folder (Git in the repository).
+    @Test func commandsOnAFileRunInItsFolder() throws {
         let workspace = try Workspace()
         try workspace.write("minie-spec.md", "x\n")
         let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root])
-        #expect((try? vet.vet(ToolCall(tool: .gitStatus, path: "./minie-spec.md")).get().path) == ".")
+        #expect((try? vet.vet(ToolCall(tool: .runCommand, path: "./minie-spec.md", command: ["git", "status"])).get().path) == ".")
         #expect((try? vet.vet(ToolCall(tool: .readFile, path: "./minie-spec.md")).get().path) == "./minie-spec.md")
         #expect((try? vet.vet(ToolCall(tool: .searchContents, path: "./minie-spec.md", query: "Minie")).get().path) == ".", "searches need a folder")
         #expect((try? vet.vet(ToolCall(tool: .listDirectory, path: "./minie-spec.md")).get().path) == ".")

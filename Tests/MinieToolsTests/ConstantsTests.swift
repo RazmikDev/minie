@@ -56,7 +56,7 @@ import Testing
             SessionRequest(text: "When did you start?", rootKind: WorkflowKind.chat, interface: .chat),
             policy: SessionPolicy(interactive: false)
         )
-        let instructions = try #require(model.requests.first?.instructions)
+        let instructions = try #require(model.requests.first { $0.templateID == "respond" }?.instructions)
         #expect(instructions.contains("Session: Minie 0.1.0-test chat session started Mon 28 Sep 2026 09:30:00 CEST"))
         #expect(instructions.contains("working folder (.) \(workspace.root)"))
     }
@@ -78,9 +78,9 @@ import Testing
         #expect(script.model.requests.first { $0.templateID == "chat.reply" }?.instructions.contains("Session: Minie") == true)
     }
 
-    @Test func sessionQuestionsAreAnsweredWithoutTheWorker() async throws {
+    @Test func sessionQuestionsAreAnsweredFromTheFacts() async throws {
         let workspace = try Workspace()
-        let script = StepModel([])
+        let script = StepModel([], needsFiles: false)
         let constants = RuntimeConstantsTests.constants(workingDirectory: workspace.root)
         for question in ["When did you start, and which folder are you working in?", "How long have you been running?"] {
             _ = await dispatcher(script.model, constants: constants).run(
@@ -88,9 +88,9 @@ import Testing
                 policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false)
             )
         }
-        #expect(script.model.requests.map(\.templateID) == ["respond", "respond"])
-        #expect(RoutingRules.asksAboutSession("what is your working directory?"))
-        #expect(!RoutingRules.asksAboutSession("which folder contains the tests?"))
+        #expect(script.model.requests.map(\.templateID) == ["think.decide", "respond", "think.decide", "respond"])
+        let decide = try #require(script.model.requests.first?.prompt)
+        #expect(decide.contains("Session: Minie 0.1.0-test chat session started"), "the thinker sees the session facts the answer needs")
     }
 
     @Test func summarizeKnowsTheSession() async throws {

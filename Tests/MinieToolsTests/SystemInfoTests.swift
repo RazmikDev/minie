@@ -110,7 +110,7 @@ import Testing
     func respond(_ text: String, policy: SessionPolicy = SessionPolicy(interactive: false)) async -> (SessionResult, ModelRequest?) {
         let model = FakeModel(reply: "ok")
         let result = await run(WorkflowKind.chat, input: .null, policy: policy, model: model, text: text)
-        return (result, model.requests.first)
+        return (result, model.requests.first { $0.templateID == "respond" })
     }
 
     @Test func everyAnswerKnowsTheTimeAndLocaleWithoutPrompting() async throws {

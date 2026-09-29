@@ -36,10 +36,8 @@ final class ScriptedModel: Sendable {
             case "worker.extract":
                 // Echo the first line that mentions NEEDLE, as an extractor would.
                 .structured(["relevant": true, "facts": [["fact": request.prompt.contains("NEEDLE") ? "NEEDLE value is 42" : "nothing special", "line": 7]]])
-            case "think.decide": .structured(["thought": "", "action": "worker", "calls": [], "goal": .string(brief)])
-            case "tools.pick": .structured(["tools": []])
-            case "think.review": .structured(["approve": true, "reason": "helps"])
-            case "worker.split": .structured(["subtasks": []])
+            case "think.decide": .structured(["needs": "", "known": "", "missing": "", "changes_mac": false, "action": "worker", "goal": .string(brief)])
+            case "tools.select": .structured(["tools": []])
             default: .text(["reply"])
             }
         }

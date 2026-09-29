@@ -16,126 +16,125 @@ public struct ThinkHandler: TaskHandler {
     }
 }
 
-/// The thinker (spec §12: intent classifier + planner). It handles each new user message with the chat's history
-/// and memory and returns one of three actions to the chat: respond, tools (a few read-only calls it prepared), or
-/// worker (a self-contained task). It never runs a tool or answers the user itself; the chat does.
+/// The thinker (spec §12: intent classifier + planner; ADR-0011). Every message is handled the same way, whatever
+/// it is about: the model reads what the chat sees (the whole history, the results of earlier work, the
+/// environment facts, the folder's entries), thinks it through and chooses the response strategy, one of three
+/// actions the chat carries out: respond (answer now), tools (a few read-only lookups, then answer) or worker (a
+/// self-contained task, then answer from its report). The thinker never runs a tool or answers the user itself.
 ///
-/// Deterministic rules settle the cheap cases without a generation (greetings, session questions,
-/// acknowledgements); everything that may concern this Mac costs one guided decision (`think.decide`). For
-/// `tools` it asks the `ToolsSelector` for names, reviews them one by one when there are several (`think.review`),
-/// writes the calls (`think.calls`) and vets them; if none survive, the task goes to a worker.
+/// The model thinks in passes (`think.decide`): each pass reasons, decides and says whether it needs another look;
+/// the next pass sees the earlier thinking, up to `maxExtraPasses` extra passes, and the last one decides. No
+/// wording rule routes a message: the model's reading is followed, and the one constraint the code adds is that a
+/// change to this Mac needs a worker, since neither a direct answer nor a read-only lookup can make one. For `tools` the thinker writes the calls in one more generation (`think.calls`) and vets them; if none
+/// survive, the task goes to a worker.
 final class ThinkerAgent: LocalAgent, @unchecked Sendable {
-    /// Reviews happen only when more tools than this were selected.
-    static let reviewAbove = 2
+    /// Extra passes the model may ask for after the first.
+    static let maxExtraPasses = 3
 
     init(_ context: TaskContext) {
         super.init(context, role: "Thinker")
     }
 
     func decide(_ request: ThinkRequest) async -> Decision {
-        let message = context.request.text
-        let mayChange = RoutingRules.asksForChange(message)
-        if request.forceAct {
-            await announce("acting as asked (--agent)")
-            return .worker(WorkRequest(goal: message, mayChange: mayChange), reason: "forced")
+        var decision = await choose(request)
+        // A worker has no clock and never sees the conversation: the dates its task names travel as the days they
+        // mean. Without them a worker took today's commit for yesterday's.
+        if var work = decision.work, let dates = await namedDates(in: [work.goal] + work.context) {
+            work.context.append(dates)
+            decision.work = work
         }
-        // Questions about Minie's own session are answered from the constants, without tools.
-        if RoutingRules.asksAboutSession(message) { return .respond("session question") }
-        // A web address is something to read, and only a worker reads the web.
-        if RoutingRules.namesWebAddress(message) {
-            await announce("names a web address, handing it to a worker")
-            return .worker(WorkRequest(goal: message, mayChange: mayChange), reason: "names a web address")
-        }
-
-        let signal = RoutingRules.signal(in: message)
-        let namesIdentifiers = SearchTerms.extract(message).contains { $0.isFileName || $0.text.contains(where: \.isUppercase) }
-        // Work happened in this conversation, or a recent message was about files: a follow-up may continue it
-        // ("not the count, but the size"), so the model decides even without file wording.
-        let workedBefore = !request.memory.isEmpty || request.history.suffix(Prompts.recentTurns).contains { $0.role == .user && RoutingRules.signal(in: $0.text) != .none }
-
-        // Nothing points at this Mac: no file wording, no identifiers, nothing to follow up on.
-        if signal == .none, !namesIdentifiers, !workedBefore { return .respond("no file wording") }
-        if signal == .none, !namesIdentifiers, RoutingRules.isAcknowledgement(message) { return .respond("acknowledgement") }
-        // Bare identifiers ("What is SwiftUI?") in a fresh conversation: the worker checks deterministically
-        // whether this folder defines them before anything else is spent.
-        if signal == .none, !workedBefore {
-            return .worker(WorkRequest(goal: message, mayChange: mayChange, requireMatches: true), reason: "names an identifier; the worker checks whether this folder defines it")
-        }
-
-        // The model decides when the budget can pay for its decision plus a worker round and the reply.
-        if await affords(generations: 1, reserve: 3), let decision = await consult(request, message: message, mayChange: mayChange, signal: signal) {
-            return decision
-        }
-        // Tight budget (Instant) or no usable decision: the deterministic rules alone.
-        switch signal {
-        case .strong, .weak:
-            await announce("file wording, handing it to a worker")
-            return .worker(WorkRequest(goal: message, mayChange: mayChange), reason: "file wording")
-        case .none:
-            return .respond("follow-up without file wording")
-        }
+        return decision
     }
 
-    // MARK: The model's decision
-
-    /// One guided generation. Its `goal` is the self-contained task, written from the conversation. A change request
-    /// always goes to a worker, whose approvals and ordering handle it: neither a direct answer nor a read-only
-    /// lookup can make a change, and a direct answer to one invites the model to claim it was done.
-    private func consult(_ request: ThinkRequest, message: String, mayChange: Bool, signal: RoutingRules.Signal) async -> Decision? {
-        // What "here" contains (one deterministic read inside the workspace), so "which class handles retries?"
-        // inside a Swift package is recognized as a question about this code.
-        let entries = await folderEntries()
-        let prompt = Prompts.decide(message, history: request.history, memory: request.memory, workingDirectory: context.workingDirectory, entries: entries, constants: context.constants)
-        guard let verdict = await generate(prompt, schema: ThinkerVerdict.schema, as: ThinkerVerdict.self) else { return nil }
-
-        await thought(verdict.thoughtText)
-        let goal = verdict.goal.trimmed.isEmpty ? message : verdict.goal.trimmed
+    private func choose(_ request: ThinkRequest) async -> Decision {
+        let message = context.request.text
+        guard let verdict = await consult(request, message: message) else {
+            // No usable reading (no budget, or the model failed): answering is the one action that cannot do
+            // anything on the Mac, and the direct answer is told that nothing was looked up.
+            return .respond("no usable decision")
+        }
+        let written = verdict.goal.trimmed
+        let goal = written.isEmpty ? message : written
         // The user's own words travel along, so a lossy rewrite cannot drop the actual question.
         let workContext = goal == message ? [] : ["The user wrote: \(message.singleLine)"]
-        // A change request: a change verb in wording about files ("create a new markdown file"), or the model's own
-        // reading of the message in context ("add a hello world message there"). A change verb alone is not one:
-        // "write a haiku" stays a direct answer.
-        // The model's reading counts only with a change verb in the message: it read "sum up the changes" as a
-        // request to change files, and the reply then said only that nothing was changed.
-        let modelSeesChange = verdict.changesMac && RoutingRules.mentionsChangeVerb(message)
-        let wantsChange = (mayChange && signal != .none) || modelSeesChange
-        let changeIntent = mayChange || modelSeesChange
-        let action: Decision.Kind = wantsChange ? .worker : verdict.action
 
-        switch action {
+        if request.forceAct {
+            await announce("acting as asked (--agent)")
+            return .worker(WorkRequest(goal: goal, context: workContext, mayChange: verdict.changesMac), reason: "forced")
+        }
+        switch verdict.effectiveAction {
         case .respond:
             await announce("answering from the conversation")
             return .respond("model: answer directly")
         case .tools:
-            if let calls = await prepareLookup(goal: goal, entries: entries), !calls.isEmpty {
+            if let calls = await prepareLookup(goal: goal), !calls.isEmpty {
                 await announce("a few tools answer this: \(calls.map(\.signature).joined(separator: ", "))")
                 return .tools(calls, goal: goal, reason: "model: tools")
             }
             await announce("no lookup fits, handing it to a worker")
             return .worker(WorkRequest(goal: goal, context: workContext), reason: "no lookup fits")
         case .worker:
-            let overridden = wantsChange && verdict.action != .worker
-            await announce(overridden ? "a change was asked for, handing it to a worker" : "handing it to a worker")
-            return .worker(WorkRequest(goal: goal, context: workContext, mayChange: changeIntent), reason: overridden ? "change request" : "model: worker")
+            let turned = verdict.action != .worker
+            await announce(turned ? "a change was asked for, handing it to a worker" : "handing it to a worker")
+            return .worker(WorkRequest(goal: goal, context: workContext, mayChange: verdict.changesMac), reason: turned ? "change request" : "model: worker")
         }
+    }
+
+    // MARK: The model's decision, thought through
+
+    /// One pass, then more while the model asks for them: each pass sees the earlier ones and says whether it needs
+    /// another look (`think_more`). The last pass decides. With no budget for even one pass, nil.
+    private func consult(_ request: ThinkRequest, message: String) async -> ThinkerVerdict? {
+        guard await affords(generations: 1, reserve: 1) else { return nil }
+        // What "here" contains (one deterministic read inside the workspace), so "which class handles retries?"
+        // inside a Swift package is recognized as a question about this code.
+        let entries = await folderEntries()
+        await announce("thinking")
+        guard var verdict = await pass(request, message: message, entries: entries, earlier: []) else { return nil }
+        var passes = [verdict]
+        while verdict.thinkMore, passes.count <= Self.maxExtraPasses, await affords(generations: 1, reserve: 2) {
+            await announce("thinking again (\(passes.count + 1) of \(Self.maxExtraPasses + 1)), leaning \(verdict.effectiveAction.rawValue)")
+            // A pass that cannot be used ends the thinking; the last usable one stands.
+            guard let next = await pass(request, message: message, entries: entries, earlier: passes) else { break }
+            verdict = next
+            passes.append(next)
+        }
+        return verdict
+    }
+
+    /// One guided pass over the decision prompt, with the earlier passes' thinking in it; its thought is shown.
+    private func pass(_ request: ThinkRequest, message: String, entries: [String], earlier: [ThinkerVerdict]) async -> ThinkerVerdict? {
+        let prompt = await decisionPrompt(request, message: message, entries: entries, earlier: earlier)
+        let verdict = await generate(prompt, schema: ThinkerVerdict.schema, as: ThinkerVerdict.self)
+        if let verdict { await thought(verdict.thoughtText) }
+        return verdict
+    }
+
+    /// The decision prompt with as much of the chat's conversation as fits the window: the whole history, not only
+    /// its last turns, with memory yielding first (down to two entries), then the oldest turns.
+    private func decisionPrompt(_ request: ThinkRequest, message: String, entries: [String], earlier: [ThinkerVerdict]) async -> ModelRequest {
+        func prompt(_ history: [ChatTurn], _ memory: [String]) -> ModelRequest {
+            Prompts.decide(message, history: history, memory: memory, environment: request.environment,
+                           workingDirectory: context.workingDirectory, entries: entries, constants: context.constants,
+                           earlier: earlier.map(\.rendered))
+        }
+        let fixed = prompt([], [])
+        let available = ChatAgent.promptBudget(contextTokens: await contextTokens()) - TokenEstimate.tokens(fixed.instructions) - TokenEstimate.tokens(fixed.prompt)
+        let (memory, history) = ChatContext.fit(memory: request.memory, history: request.history, available: available)
+        return prompt(history, memory)
     }
 
     // MARK: The tools path
 
-    /// Tool names from the `ToolsSelector`, reviewed one by one when there are many, then the calls with their
-    /// arguments, vetted. Nil when the budget cannot pay for it; empty when nothing usable came out.
-    private func prepareLookup(goal: String, entries: [String]) async -> [ToolCall]? {
-        guard await affords(generations: 2, reserve: 2) else { return nil }
-        let selected = try? await delegate(WorkflowKind.selectTools, key: "select", title: "Select tools",
-                                           input: ToolSelectRequest(query: goal, readOnly: true), as: ToolSelection.self)
-        var tools = selected?.output?.tools ?? []
-        if tools.count > Self.reviewAbove { tools = await review(tools, task: goal, message: context.request.text) }
-        guard !tools.isEmpty, await affords(generations: 1, reserve: 1) else { return [] }
-
-        let prompt = Prompts.lookup(task: goal, tools: tools, workingDirectory: context.workingDirectory, entries: entries)
+    /// The read-only calls for the goal, written in one generation over the lookup tools and vetted. Nil when the
+    /// budget cannot pay for it; empty when nothing usable came out.
+    private func prepareLookup(goal: String) async -> [ToolCall]? {
+        guard await affords(generations: 1, reserve: 1) else { return nil }
+        let tools = AgentTool.lookupTools
+        let prompt = Prompts.lookup(task: goal, tools: tools, workingDirectory: context.workingDirectory, entries: await folderEntries())
         guard let lookup = await generate(prompt, schema: LookupCalls.schema(tools: tools), as: LookupCalls.self) else { return [] }
         let vetting = CallVetting(workingDirectory: context.workingDirectory, allowed: CallVetting.allowed(mayChange: false, readOnly: true),
-                                  roots: context.policy.workspaceRoots, request: context.request.text + "\n" + goal)
+                                  roots: context.policy.workspaceRoots, request: context.request.text + "\n" + goal, readOnly: true)
         var calls: [ToolCall] = []
         var seen = Set<String>()
         for call in lookup.runnable(among: tools) {
@@ -149,39 +148,11 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
         return calls
     }
 
-    /// The thinker approves or rejects each selected tool in turn, seeing what it already approved. When the budget
-    /// cannot pay for another review, the rest are dropped (never approved unseen); if nothing was approved yet, the
-    /// first tool stands.
-    ///
-    /// Tools of a group the user's own words point at are kept without review: the review rejected git_status for
-    /// "sum up the changes in the repo", and the answer then said nothing had changed.
-    private func review(_ tools: [AgentTool], task: String, message: String) async -> [AgentTool] {
-        let named = ToolGroup.namedGroups(in: message)
-        var approved: [AgentTool] = []
-        for (index, tool) in tools.enumerated() {
-            if named.contains(ToolGroup.of(tool)) {
-                approved.append(tool)
-                await announce("keeps \(tool.rawValue): the request is about \(ToolGroup.of(tool).rawValue)")
-                continue
-            }
-            guard await affords(generations: 1, reserve: 2) else {
-                var rest = Array(tools[index...])
-                if approved.isEmpty { approved.append(rest.removeFirst()) }
-                if !rest.isEmpty {
-                    await context.warn(TaskWarning("reviewSkipped", "\(rest.count) selected tool(s) were dropped unreviewed because the budget ran short."))
-                }
-                break
-            }
-            let verdict = await generate(Prompts.toolReview(task: task, tool: tool, approved: approved), schema: ReviewVerdict.schema, as: ReviewVerdict.self)
-            let reason = verdict?.reason.trimmed ?? ""
-            if verdict?.approve == true {
-                approved.append(tool)
-                await announce("approves \(tool.rawValue)" + (reason.isEmpty ? "" : ": \(reason)"))
-            } else {
-                await announce("rejects \(tool.rawValue): " + (verdict == nil ? "the review could not be read" : reason.isEmpty ? "not needed" : reason))
-            }
-        }
-        return approved
+    /// The dates `texts` name, resolved (one deterministic lookup, never a prompt), as one line of task context.
+    private func namedDates(in texts: [String]) async -> String? {
+        let outcome = try? await context.invoke(DateResolverTool(), .init(text: texts.joined(separator: "\n")))
+        guard let resolved = outcome?.value, !resolved.dates.isEmpty else { return nil }
+        return "Dates in this task, resolved (use these exactly): \(resolved.summary)"
     }
 
     /// The current folder's top-level entries (one deterministic read inside the workspace, never a prompt).

@@ -83,51 +83,29 @@ import Testing
     }
 }
 
-@Suite struct FileRoutingTests {
-    @Test func fileWordsPathsAndFileNamesRoute() {
-        #expect(RoutingRules.signal(in: "what's in my Downloads folder?") == .strong)
-        #expect(RoutingRules.signal(in: "summarize ./notes/todo") == .strong)
-        #expect(RoutingRules.signal(in: "what does Package.swift declare?") == .strong)
-        // Generic words only hint at files; the thinker asks the model before paying for the loop.
-        #expect(RoutingRules.signal(in: "which class handles retries?") == .weak)
-        #expect(RoutingRules.signal(in: "create a haiku about autumn") == .weak)
-        #expect(RoutingRules.signal(in: "write a haiku about autumn") == .none)
-        #expect(RoutingRules.signal(in: "what time is it?") == .none)
-    }
-
-    @Test func questionsDoNotCountAsChangeRequests() {
-        #expect(RoutingRules.asksForChange("Create the file a.txt"))
-        #expect(RoutingRules.asksForChange("In the file config.txt change slow to fast"))
-        #expect(RoutingRules.asksForChange("Can you rename a.txt to b.txt?"))
-        #expect(RoutingRules.asksForChange("please run the tests"))
-        #expect(!RoutingRules.asksForChange("What does the build do?"))
-        #expect(!RoutingRules.asksForChange("How do I run the tests?"))
-        #expect(!RoutingRules.asksForChange("Which file creates the database?"))
-        #expect(!RoutingRules.asksForChange("What is in Package.swift?"))
-    }
-
-    /// A follow-up without file words after a file question is offered to the routing decision, not answered
-    /// blindly from chat; an acknowledgement is not.
-    @Test func followUpsInheritAHintFromThePreviousQuestion() async throws {
+@Suite struct ChatContextTests {
+    /// An acknowledgement after a file question takes the same path as everything else: the model reads it with the
+    /// conversation and answers directly.
+    @Test func acknowledgementsAreDecidedByTheModelToo() async throws {
         let workspace = try Workspace()
         try workspace.write("Pool.swift", "final class SlotPool {\n    static let agingThreshold = 4\n}\n")
         let history = [ChatTurn(role: .user, text: "Which file defines the SlotPool?"), ChatTurn(role: .assistant, text: "Pool.swift")]
-        let thanks = StepModel([])
+        let thanks = StepModel([], needsFiles: false)
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: thanks.model))
         let request = SessionRequest(text: "thanks, great", rootKind: WorkflowKind.chat, input: try JSONValue.encode(ChatHandler.Input(history: history)), interface: .test, workingDirectory: workspace.root)
         _ = await dispatcher.run(request, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
-        #expect(thanks.model.requests.map(\.templateID) == ["respond"], "an acknowledgement costs one generation")
+        #expect(thanks.model.requests.map(\.templateID) == ["think.decide", "respond"], "one pass and the answer")
     }
 
     @Test func replyContextGivesWayToTheReport() {
         let memory = (1 ... 6).map { "memory entry \($0) " + String(repeating: "x", count: 300) }
         let history = (1 ... 6).map { ChatTurn(role: $0 % 2 == 1 ? .user : .assistant, text: String(repeating: "h", count: 300)) }
-        let (keptMemory, keptHistory) = ChatContext.fitReplyContext(memory: memory, history: history, available: 500)
+        let (keptMemory, keptHistory) = ChatContext.fit(memory: memory, history: history, available: 500)
         #expect(keptMemory.count == 2, "memory is trimmed to a floor of two entries first")
         #expect(keptHistory.count < history.count)
         let cost = keptMemory.reduce(0) { $0 + TokenEstimate.tokens($1) + 2 } + keptHistory.reduce(0) { $0 + TokenEstimate.tokens($1.text) + 4 }
         #expect(cost <= 500)
-        let (all, whole) = ChatContext.fitReplyContext(memory: memory, history: history, available: 100_000)
+        let (all, whole) = ChatContext.fit(memory: memory, history: history, available: 100_000)
         #expect(all.count == 6 && whole.count == 6)
     }
 
@@ -153,30 +131,17 @@ import Testing
     }
 }
 
-/// How the fakes answer tool selection: a group's pick returns the tools of the scripted calls that belong to it
-/// (read from the prompt's "Group:" line), a review applies `approve` to the tool's name, and the thinker's lookup
-/// returns the scripted calls.
+/// How the fakes answer tool selection: the selector's pick returns the tools of the scripted calls that the prompt
+/// offers (its "- name:" lines), and the thinker's lookup returns the scripted calls.
 enum ScriptedMatch {
-    static func group(of request: ModelRequest) -> ToolGroup? {
-        guard let line = request.prompt.split(separator: "\n").first, line.hasPrefix("Group: ") else { return nil }
-        return ToolGroup(rawValue: String(line.dropFirst(7).split(separator: " ").first ?? ""))
-    }
-
     static func tools(in proposals: [JSONValue]) -> [AgentTool] {
         proposals.compactMap { $0["tool"]?.stringValue.flatMap(AgentTool.init(rawValue:)) }
     }
 
-    static func pick(_ request: ModelRequest, proposals: [JSONValue]) -> JSONValue {
-        guard let group = group(of: request) else { return ["tools": []] }
-        let mine = Set(tools(in: proposals)).filter(group.tools.contains)
-        return ["tools": .array(group.tools.filter(mine.contains).map { .string($0.rawValue) })]
-    }
-
-    static func review(_ request: ModelRequest, approve: (String) -> Bool) -> JSONValue {
-        let line = request.prompt.split(separator: "\n").first { $0.hasPrefix("Selected tool: ") }.map { String($0.dropFirst(15)) } ?? ""
-        let name = String(line.split(separator: ":").first ?? "")
-        let approved = approve(name)
-        return ["approve": .bool(approved), "reason": .string(approved ? "helps" : "redundant")]
+    static func select(_ request: ModelRequest, proposals: [JSONValue]) -> JSONValue {
+        let offered = request.prompt.split(separator: "\n").filter { $0.hasPrefix("- ") }.map { String($0.dropFirst(2).split(separator: ":").first ?? "") }
+        let mine = Set(tools(in: proposals).map(\.rawValue)).intersection(offered)
+        return ["tools": .array(offered.filter(mine.contains).map { .string($0) })]
     }
 }
 
@@ -193,23 +158,25 @@ final class StepModel: Sendable {
     let model: FakeModel
 
     /// `brief` is the goal the thinker writes for a worker (empty: the message itself); `needsFiles` makes the
-    /// thinker hand work over rather than respond; `decide` overrides the thinker's whole decision, and its `calls`
-    /// are what the lookup writes (their tools are what the group picks select); `approve` reviews each selected tool
-    /// by name; `content` is what the worker writes into a file created without content.
-    init(_ rounds: [JSONValue], brief: String = "", needsFiles: Bool = true, decide: JSONValue? = nil, approve: @escaping @Sendable (String) -> Bool = { _ in true }, split: [String] = [], content: String = "generated content\n") {
+    /// thinker hand work over rather than respond; `mayChange` is the thinker's reading of change intent (assumed when
+    /// a scripted round changes files); `decide` overrides the thinker's whole decision, and its `calls` are what the
+    /// lookup writes (their tools are what the selector picks); `content` is what the worker writes into a file
+    /// created without content.
+    init(_ rounds: [JSONValue], brief: String = "", needsFiles: Bool = true, mayChange: Bool = false, decide: JSONValue? = nil, content: String = "generated content\n") {
         let queue = Queue(rounds)
         let proposals = decide?["calls"]?.arrayValue ?? []
+        let changes = mayChange || rounds.contains { round in
+            (round["calls"]?.arrayValue ?? []).contains { $0["tool"]?.stringValue.flatMap(AgentTool.init(rawValue:))?.changesFiles == true }
+        }
         model = FakeModel { request in
             switch request.templateID {
-            case "tools.pick": .structured(ScriptedMatch.pick(request, proposals: proposals))
-            case "think.review": .structured(ScriptedMatch.review(request, approve: approve))
+            case "tools.select": .structured(ScriptedMatch.select(request, proposals: proposals))
             case "think.calls": .structured(["calls": .array(proposals)])
-            case "worker.split": .structured(["subtasks": .array(split.map { .string($0) })])
             case "agent.step": .structured(queue.next())
             case "worker.extract": .structured(["relevant": true, "facts": [["fact": "condensed fact", "line": 1]]])
             case "worker.plan": .structured(["subtasks": []])
             case "worker.content": .text([content])
-            case "think.decide": .structured(decide ?? ["thought": "", "action": .string(needsFiles ? "worker" : "respond"), "calls": [], "goal": .string(brief)])
+            case "think.decide": .structured(decide ?? ["needs": "", "known": "", "missing": "", "changes_mac": .bool(changes), "action": .string(needsFiles ? "worker" : "respond"), "goal": .string(brief)])
             default: .text(["answer"])
             }
         }
@@ -303,7 +270,7 @@ final class StepModel: Sendable {
         #expect(answerPrompt(model)?.contains("LAST-ROW") == true)
     }
 
-    @Test func weakWordingAsksTheModelBeforeDelegating() async throws {
+    @Test func theModelDecidesWhetherAQuestionConcernsTheFiles() async throws {
         let workspace = try Workspace()
         let model = StepModel([], needsFiles: false)
         let result = await ask("what is a class in object oriented programming?", in: workspace, model: model)
@@ -411,13 +378,15 @@ final class StepModel: Sendable {
         #expect(answerPrompt(model)?.contains("agingThreshold = 4") == true)
     }
 
+    /// A bare identifier is no reason to search the folder: the model, seeing the folder's entries, decides.
     @Test func identifierOnlyMentionedHereAnswersWithoutFiles() async throws {
         let workspace = try Workspace()
         try workspace.write("NOTES.md", "We use SwiftUI for the app.\n")
-        let model = StepModel([])
+        let model = StepModel([], needsFiles: false)
         let result = await ask("What is SwiftUI?", in: workspace, model: model)
         #expect(result.status == .completed)
-        #expect(model.model.requests.map(\.templateID) == ["respond"])
+        #expect(model.model.requests.map(\.templateID) == ["think.decide", "respond"])
+        #expect(model.model.requests.first?.prompt.contains("It contains: NOTES.md") == true)
     }
 
     // MARK: ReAct
@@ -510,13 +479,15 @@ final class StepModel: Sendable {
         #expect(elapsed < 0.15)
     }
 
-    @Test func gitAndSystemToolsAreAvailableToTheAgent() async throws {
+    /// Git runs as read-only commands, without approval, next to the system tools.
+    @Test func gitRunsAsReadOnlyCommandsNextToTheSystemTools() async throws {
         let repository = try await TemporaryRepository()
-        let model = StepModel([StepModel.round(StepModel.call("git_status", "."), StepModel.call("git_diff", ".", "staged"), StepModel.call("computer_info"))])
+        let git: (String...) -> JSONValue = { ["tool": "run_command", "path": ".", "command": .array($0.map { .string($0) })] }
+        let model = StepModel([StepModel.round(git("git", "status"), git("git", "diff", "--cached"), StepModel.call("computer_info"))])
         let result = await ask("What changes are staged in this repo?", in: repository.workspace, model: model)
         #expect(result.status == .completed)
         let prompt = try #require(answerPrompt(model))
-        #expect(prompt.contains("Staged, modified (1): a.swift"))
+        #expect(prompt.contains("modified:") && prompt.contains("a.swift"), "\(prompt)")
         #expect(prompt.contains("+let a = 2"))
         #expect(prompt.contains("This Mac"))
         #expect(result.effects.isEmpty)

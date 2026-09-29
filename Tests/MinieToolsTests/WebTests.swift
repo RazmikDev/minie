@@ -178,14 +178,6 @@ final class FakeTransport: HTTPTransport, Sendable {
 }
 
 @Suite struct WebAgentTests {
-    @Test func webAddressesAndWordsBringTheWebTools() {
-        #expect(RoutingRules.namesWebAddress("summarize https://example.com/post"))
-        #expect(RoutingRules.namesWebAddress("what does www.swift.org say"))
-        #expect(!RoutingRules.namesWebAddress("read Package.swift"))
-        #expect(ToolGroup.candidates(for: "summarize https://example.com/post", mayChange: false, readOnly: false).contains(.web))
-        #expect(!ToolGroup.candidates(for: "summarize https://example.com/post", mayChange: false, readOnly: true).contains(.web), "the quick path never asks for approval")
-    }
-
     @Test func callVettingRejectsAddressesThatCannotBeFetched() {
         let vet = CallVetting(workingDirectory: NSTemporaryDirectory(), allowed: Set(AgentTool.allCases))
         guard case .failure(let local) = vet.vet(ToolCall(tool: .fetchURL, query: "http://localhost:3000")) else { Issue.record("expected rejection"); return }

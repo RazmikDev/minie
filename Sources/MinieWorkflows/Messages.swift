@@ -25,19 +25,25 @@ public struct ChatTurn: Codable, Sendable, Hashable {
     }
 }
 
-/// Root → thinker: the message (the session request) with whatever conversation the root keeps. Headless roots
-/// send it empty.
+/// Root → thinker: the message (the session request) with what the root knows: the conversation it keeps and the
+/// environment facts its reply sees. Headless roots send the conversation empty.
 public struct ThinkRequest: Codable, Sendable, Hashable {
-    /// Recent turns, oldest first, already trimmed to the root's context budget.
+    /// The root's whole history, oldest first, already trimmed to its context budget. The thinker reads all of it,
+    /// not only the last turns: a correction ("but Tuesday is today") means something only against what came before.
     @Default public var history: [ChatTurn]
     /// Compact results of earlier work, oldest first.
     @Default public var memory: [String]
+    /// Trusted facts about now, this Mac and this session, as the reply sees them (today's date, the dates the
+    /// message names). Without them the thinker passed "yesterday" on unresolved, and a worker took today's commit
+    /// for yesterday's.
+    @Default public var environment: [String]
     /// Act even when the wording does not look like it needs tools (`--agent`).
     @Default public var forceAct: Bool
 
-    public init(history: [ChatTurn] = [], memory: [String] = [], forceAct: Bool = false) {
+    public init(history: [ChatTurn] = [], memory: [String] = [], environment: [String] = [], forceAct: Bool = false) {
         self.history = history
         self.memory = memory
+        self.environment = environment
         self.forceAct = forceAct
     }
 }
@@ -79,14 +85,14 @@ public struct Decision: Codable, Sendable, Hashable {
     public static func worker(_ work: WorkRequest, reason: String) -> Decision { Decision(kind: .worker, goal: work.goal, work: work, reason: reason) }
 }
 
-/// One tool call as the model proposes it: the thinker's lookups for the chat carry a tool, path and query; the worker's
-/// rounds add a command, destination or content where the tool needs one.
+/// One tool call as the model proposes it: the thinker's lookups for the chat carry a tool, path, query and (read-only)
+/// command; the worker's rounds add a destination or content where the tool needs one.
 public struct ToolCall: Codable, Sendable, Hashable {
     public var tool: AgentTool
     /// File or folder path; `.` is the current folder.
     @Default public var path: String
-    /// Search text, date phrase, "staged" for git_diff, "from line N" for read_file, text to find for replace_text,
-    /// the web address for fetch_url and open_page.
+    /// Search text, date phrase, "from line N" for read_file, text to find for replace_text, the web address for
+    /// fetch_url and open_page.
     @Default public var query: String
     /// Program and arguments, or one shell command line, for `run_command` only.
     @Default public var command: [String]
@@ -132,8 +138,6 @@ public struct WorkRequest: Codable, Sendable, Hashable {
     @Default public var context: [String]
     /// The user asked for changes (create, move, edit, run).
     @Default public var mayChange: Bool
-    /// Routed only because the request names identifiers: report `notApplicable` if this folder does not define them.
-    @Default public var requireMatches: Bool
     /// Tools already selected for this task (a parent worker passes its own); empty means the worker asks the
     /// `ToolsSelector`. The file tools are always offered on top.
     @Default public var tools: [AgentTool]
@@ -141,11 +145,10 @@ public struct WorkRequest: Codable, Sendable, Hashable {
     /// multiply (a sub-worker splitting into three more re-read the same files many times).
     @Default public var isSubtask: Bool
 
-    public init(goal: String, context: [String] = [], mayChange: Bool = false, requireMatches: Bool = false, tools: [AgentTool] = [], isSubtask: Bool = false) {
+    public init(goal: String, context: [String] = [], mayChange: Bool = false, tools: [AgentTool] = [], isSubtask: Bool = false) {
         self.goal = goal
         self.context = context
         self.mayChange = mayChange
-        self.requireMatches = requireMatches
         self.tools = tools
         self.isSubtask = isSubtask
     }
@@ -155,17 +158,14 @@ public struct WorkRequest: Codable, Sendable, Hashable {
     }
 }
 
-/// Any agent → `ToolsSelector`: which tools a query needs.
+/// A worker → `ToolsSelector`: which tools a task needs.
 public struct ToolSelectRequest: Codable, Sendable, Hashable {
     public var query: String
-    /// Only read-only tools may be selected (the chat's tools path).
-    @Default public var readOnly: Bool
     /// File-changing tools may be selected.
     @Default public var mayChange: Bool
 
-    public init(query: String, readOnly: Bool = false, mayChange: Bool = false) {
+    public init(query: String, mayChange: Bool = false) {
         self.query = query
-        self.readOnly = readOnly
         self.mayChange = mayChange
     }
 }
@@ -197,12 +197,12 @@ public struct Finding: Codable, Sendable, Hashable {
 /// Worker → root: what was found, changed and what failed. Never raw tool output.
 public struct WorkReport: Codable, Sendable, Hashable {
     public enum Status: String, Codable, Sendable {
-        case done, partial, notApplicable, failed
+        case done, partial, failed
 
         /// How a task whose value is this report finishes: a failed report still carries what was learned.
         var completion: CompletionStatus {
             switch self {
-            case .done, .notApplicable: .completed
+            case .done: .completed
             case .partial, .failed: .partial
             }
         }

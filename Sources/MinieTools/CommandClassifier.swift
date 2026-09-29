@@ -542,10 +542,11 @@ struct Arguments {
 }
 
 /// Finds Git's subcommand past its global options (`-C dir`, `--git-dir=…`, `--no-pager`).
-enum GitWords {
+public enum GitWords {
     private static let optionsWithValue: Set<String> = ["-C", "--git-dir", "--work-tree", "--namespace"]
 
-    static func subcommand(_ words: [String]) -> String? {
+    /// The subcommand of Git's arguments (the words after `git`), skipping global options and their values.
+    public static func subcommand(_ words: [String]) -> String? {
         var index = 0
         while index < words.count {
             let word = words[index]

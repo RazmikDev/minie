@@ -20,10 +20,9 @@ struct Grounding {
         var line: Int
     }
 
-    /// What a pre-search found: the rendered matches, whether anything matched, and the best definition site.
+    /// What a pre-search found: the rendered matches and the best definition site.
     struct SearchResult {
         var observed: ToolRunner.Observed
-        var matched: Bool
         var definition: Definition?
     }
 
@@ -33,17 +32,15 @@ struct Grounding {
     let observationBudget: Int
 
     /// Orientation listing, pre-search for the names the goal spells out, and a read of a found definition, all
-    /// recorded into `scratchpad`. Returns false when the request was routed only by an identifier this folder does
-    /// not define: mere mentions ("What is SwiftUI?" with SwiftUI in the docs) are answered by the chat agent alone.
-    func run(goal: String, requireMatches: Bool, into scratchpad: inout Scratchpad) async -> Bool {
+    /// recorded into `scratchpad`.
+    func run(goal: String, into scratchpad: inout Scratchpad) async {
         // Deterministic first observation: the small model invents paths far less when it sees real names.
         let orientation = ToolCall(tool: .listDirectory, path: Self.knownFolder(in: goal) ?? ".")
         _ = scratchpad.admit(orientation)
         scratchpad.record(orientation, await tools.attempt(orientation, limit: min(1_500, observationBudget / 4)), grounding: true)
 
         var definition: Definition?
-        var fileNameMatched = false
-        // Tool names and the vocabulary of other tool groups ("git_status", "Git", "version") say which tool to use,
+        // Tool names and the vocabulary of other tool groups ("run_command", "Git", "version") say which tool to use,
         // not what to find: searching for them filled a Git question with unrelated files.
         for term in SearchTerms.extract(goal).filter({ !ToolGroup.isToolVocabulary($0.text) }).prefix(3) {
             if !term.isFileName, let entry = localEntry(named: term.text) {
@@ -60,13 +57,10 @@ struct Grounding {
             guard scratchpad.admit(search) else { continue }
             await tools.context.progress(search.progressMessage, kind: .tool)
             if let found = try? await self.search(term, limit: min(2_500, (observationBudget - scratchpad.usedBytes) / 2)) {
-                fileNameMatched = fileNameMatched || (found.matched && term.isFileName)
                 definition = definition ?? found.definition
                 scratchpad.record(search, .success(tools.labeled(found.observed, for: search)))
             }
         }
-        if requireMatches, definition == nil, !fileNameMatched { return false }
-
         // Read the definition site: questions like "what tables does SQLiteStore create" need its body.
         if let definition {
             let read = ToolCall(tool: .readFile, path: definition.path)
@@ -80,7 +74,6 @@ struct Grounding {
             }
         }
         await subagents.condense(&scratchpad, goal: goal)
-        return true
     }
 
     /// Whether `term` names an entry of the current folder ("Documentation"). Returns its path and whether it is a folder.
@@ -99,12 +92,12 @@ struct Grounding {
         let output = outcome.value
         let text = ObservationText.matches(output, query: term.text, linesPerFile: 2, mostRelevantFirst: true)
         guard !output.matches.isEmpty else {
-            return SearchResult(observed: .init(text: text, sources: []), matched: false, definition: nil)
+            return SearchResult(observed: .init(text: text, sources: []), definition: nil)
         }
         let definition = Self.bestDefinition(in: output, query: term.text).flatMap { match in
             match.line.map { Definition(path: (output.root as NSString).appendingPathComponent(match.path), line: $0) }
         }
-        return SearchResult(observed: .init(text: text.clipped(to: limit), sources: outcome.sources), matched: true, definition: definition)
+        return SearchResult(observed: .init(text: text.clipped(to: limit), sources: outcome.sources), definition: definition)
     }
 
     /// Prefer a definition in source code named after the query, then any non-test code, then any code, then
@@ -133,7 +126,15 @@ enum SearchTerms {
     static let commonCapitalized: Set<String> = Set([
         "I", "Mac", "Minie", "Swift", "Apple", "What", "Which", "Where", "Who", "How", "Why", "When", "Find", "Show",
         "List", "Please", "The", "A", "An", "Is", "Are", "Does", "Do", "Can", "Could", "Tell", "Give", "Read",
-    ]).union(Grounding.knownFolders)
+    ]).union(Grounding.knownFolders).union(calendarNames)
+
+    /// Weekday and month names: a goal with a resolved date ("Monday, 28 September 2026") names no identifier, and
+    /// searching the folder for "Monday" and "September" found only noise.
+    static let calendarNames: Set<String> = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        return Set(calendar.weekdaySymbols + calendar.shortWeekdaySymbols + calendar.monthSymbols + calendar.shortMonthSymbols)
+    }()
 
     private static let fileNamePattern = #"^[\w-]+\.[A-Za-z0-9]{1,5}$"#
 
