@@ -49,9 +49,6 @@ public struct BrowserPageTool: MinieTool {
     }
 
     public func execute(_ arguments: Arguments, context: ToolExecutionContext) async throws -> ToolOutcome<WebPage> {
-        guard case .any = context.policy.network.scope else {
-            throw TaskFailure(.permissionDenied, "Safari cannot be limited to approved sites, so pages are not opened in it under this network policy.", details: ["policy": "network"])
-        }
         let url = try WebAddress.parse(arguments.url)
         let rendered = try await SafariSessions.shared.withSession { session in
             try await session.navigate(to: url)

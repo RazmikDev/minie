@@ -35,25 +35,8 @@ import Testing
         }
     }
 
-    @Test func searchOnlyAllowsProviderAndDeniesOtherHosts() {
-        let policy = SessionPolicy(network: .searchOnly, searchProviderHost: "api.search.test")
-        let search = request(ToolEffects(effects: .externalRetrieval, hosts: ["api.search.test"]))
-        let page = request(ToolEffects(effects: .externalRetrieval, hosts: ["example.com"]))
-        #expect(engine.evaluate(search, policy: policy, grants: []) == .allow(grant: nil))
-        guard case .deny = engine.evaluate(page, policy: policy, grants: []) else { Issue.record("expected deny"); return }
-    }
-
-    @Test func approvedDomainsDenyOutsiders() {
-        let policy = SessionPolicy(network: .approvedDomainsOnly(["*.apple.com"]))
-        #expect(engine.evaluate(request(ToolEffects(effects: .externalRetrieval, hosts: ["developer.apple.com"])), policy: policy, grants: []) == .allow(grant: nil))
-        guard case .deny = engine.evaluate(request(ToolEffects(effects: .externalRetrieval, hosts: ["apple.com.evil.test"])), policy: policy, grants: []) else {
-            Issue.record("expected deny"); return
-        }
-    }
-
     @Test func askByDefaultForNetwork() {
-        let policy = SessionPolicy(network: .askBeforeAccess)
-        #expect(engine.evaluate(request(ToolEffects(effects: .externalRetrieval, hosts: ["example.com"])), policy: policy, grants: []) == .ask)
+        #expect(engine.evaluate(request(ToolEffects(effects: .externalRetrieval, hosts: ["example.com"])), policy: SessionPolicy(), grants: []) == .ask)
     }
 
     @Test func grantsBindToolEffectsScopeAndArguments() {

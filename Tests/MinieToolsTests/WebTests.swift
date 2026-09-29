@@ -190,11 +190,4 @@ final class FakeTransport: HTTPTransport, Sendable {
         #expect(failure.code == .toolUnavailable)
         #expect(failure.message.contains("safaridriver --enable"))
     }
-
-    @Test func safariRefusesUnderANarrowNetworkScope() async throws {
-        var policy = SessionPolicy()
-        policy.network = .approvedDomainsOnly(["example.com"])
-        let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: policy, timeout: .seconds(5), effects: ToolEffects(effects: .externalRetrieval))
-        await #expect(throws: TaskFailure.self) { try await BrowserPageTool().execute(.init(url: "https://example.com"), context: context) }
-    }
 }

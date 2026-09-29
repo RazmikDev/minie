@@ -105,7 +105,7 @@ public struct ToolCatalog: Codable, Sendable, Hashable {
             if !policy.interactive { return (.blocked, "each change needs approval, \(cannotAsk)") }
             return (.approval, "each change after the user approves it" + (tool.changesFiles ? ", and only when the user asks for one" : ""))
         case .external:
-            if policy.offline || policy.network.scope == .none { return (.blocked, "--offline forbids network access") }
+            if policy.offline { return (.blocked, "--offline forbids network access") }
             if !policy.interactive { return (.blocked, "each site needs approval, \(cannotAsk)") }
             return (.approval, "each site after the user approves it")
         case .privileged:

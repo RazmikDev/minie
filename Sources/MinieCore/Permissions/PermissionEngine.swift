@@ -35,23 +35,6 @@ public struct PermissionEngine: Sendable {
         {
             return .allow(grant: nil)
         }
-        // Retrieval to the search provider is pre-authorized by the search-only preset.
-        if effects == .externalRetrieval, case .searchProviderOnly = policy.network.scope,
-           policy.network.consent != .ask, let provider = policy.searchProviderHost,
-           !request.effects.hosts.isEmpty, request.effects.hosts.allSatisfy({ $0 == provider })
-        {
-            return .allow(grant: nil)
-        }
-        if effects == .externalRetrieval, policy.network.consent != .ask, !request.effects.hosts.isEmpty,
-           case .approvedDomains = policy.network.scope
-        {
-            return .allow(grant: nil)
-        }
-        if effects == .externalRetrieval, policy.network.consent != .ask, !request.effects.hosts.isEmpty,
-           case .any = policy.network.scope
-        {
-            return .allow(grant: nil)
-        }
         if let grant = grants.first(where: { $0.covers(request) }) {
             return .allow(grant: grant.id)
         }
@@ -73,27 +56,6 @@ public struct PermissionEngine: Sendable {
         }
         if policy.readOnly, !effects.isDisjoint(with: [.localMutation, .externalMutation, .destructive]) {
             return TaskFailure(.permissionDenied, "Changes are disabled in read-only mode.", details: ["policy": "readOnly"])
-        }
-        if !request.effects.hosts.isEmpty || !effects.isDisjoint(with: .network) {
-            switch policy.network.scope {
-            case .none:
-                return TaskFailure(.permissionDenied, "Network access is disabled by policy.", details: ["policy": "network"])
-            case .searchProviderOnly:
-                let provider = policy.searchProviderHost
-                if request.effects.hosts.isEmpty || request.effects.hosts.contains(where: { $0 != provider }) {
-                    return TaskFailure(
-                        .permissionDenied,
-                        "Only the configured search provider may be contacted in search-only mode.",
-                        details: ["policy": "searchProviderOnly"]
-                    )
-                }
-            case .approvedDomains(let domains):
-                if request.effects.hosts.contains(where: { host in !domains.contains { HostScope.matches($0, host) } }) {
-                    return TaskFailure(.permissionDenied, "Destination is outside the approved domains.", details: ["policy": "approvedDomains"])
-                }
-            case .any:
-                break
-            }
         }
         return nil
     }

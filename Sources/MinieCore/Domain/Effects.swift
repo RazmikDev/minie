@@ -14,7 +14,6 @@ public struct EffectSet: OptionSet, Hashable, Sendable, Codable {
 
     public static let none: EffectSet = []
     public static let mutating: EffectSet = [.localMutation, .externalMutation, .destructive, .privilegedExecution]
-    public static let network: EffectSet = [.externalRetrieval, .externalMutation]
 
     public var isReadOnly: Bool { isDisjoint(with: .mutating) }
 
