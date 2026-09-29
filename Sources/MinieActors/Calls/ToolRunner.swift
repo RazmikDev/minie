@@ -86,7 +86,7 @@ struct ToolRunner {
 
     // MARK: Read-only tools
 
-    private func read(_ tool: AgentTool, path: String, query: String, limit: Int) async throws -> Observed {
+    private func read(_ tool: ActorTool, path: String, query: String, limit: Int) async throws -> Observed {
         switch tool {
         case .listDirectory:
             let outcome = try await context.invoke(ListDirectoryTool(), .init(path: path, limit: 200))

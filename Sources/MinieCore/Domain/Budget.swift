@@ -17,7 +17,7 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
     public var maxRetriesPerTask: Int
     public var defaultToolTimeout: Duration
     /// Longest one model generation may hold the model slot. Not a session limit: a stuck generation must not
-    /// block every other agent queued behind the single slot, so it fails as a transient timeout and frees it.
+    /// block every other actor queued behind the single slot, so it fails as a transient timeout and frees it.
     public var generationTimeout: Duration
     public var shellTimeout: Duration
     public var approvalTimeout: Duration
@@ -148,7 +148,7 @@ public struct ConcurrencyLimits: Hashable, Sendable {
     public static let `default` = ConcurrencyLimits()
 }
 
-/// What is left of the session's counters; agents use it to decide whether a subagent is affordable.
+/// What is left of the session's counters; actors use it to decide whether a child actor is affordable.
 public struct BudgetRemaining: Hashable, Sendable {
     public var generations: Int
     public var toolCalls: Int

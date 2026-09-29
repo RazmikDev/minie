@@ -272,6 +272,6 @@ extension ExecutionBudget {
     /// The former Instant limits (2 generations, 60 s, 8 tasks, 8 tool calls). The standard budget caps neither generations
     /// nor time, so tests of budget-aware behavior and of the ledger and watchdog set these explicitly.
     public static let capped = ExecutionBudget(deadline: .seconds(60), maxTasks: 8, maxGenerations: 2, maxToolCalls: 8)
-    /// More fan-out than `standard`, for tests whose agents split into many subagents.
+    /// More fan-out than `standard`, for tests whose actors split into many child actors.
     public static let generous = ExecutionBudget(maxTasks: 64, maxToolCalls: 96)
 }

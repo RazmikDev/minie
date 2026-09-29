@@ -43,9 +43,9 @@ import Testing
     }
 }
 
-@Suite struct ConstantsReachEveryAgentTests {
+@Suite struct ConstantsReachEveryActorTests {
     func dispatcher(_ model: FakeModel, constants: RuntimeConstants) -> Dispatcher {
-        Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model, constants: constants))
+        Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model, constants: constants))
     }
 
     @Test func directChatRepliesKnowTheSession() async throws {
@@ -53,7 +53,7 @@ import Testing
         let model = FakeModel(reply: "ok")
         let constants = RuntimeConstantsTests.constants(workingDirectory: workspace.root)
         _ = await dispatcher(model, constants: constants).run(
-            SessionRequest(text: "When did you start?", rootKind: WorkflowKind.chat, interface: .chat),
+            SessionRequest(text: "When did you start?", rootKind: ActorKind.chat, interface: .chat),
             policy: SessionPolicy(interactive: false)
         )
         let instructions = try #require(model.requests.first { $0.templateID == "respond" }?.instructions)
@@ -68,10 +68,10 @@ import Testing
         let script = StepModel([])
         let constants = RuntimeConstantsTests.constants(workingDirectory: workspace.root)
         _ = await dispatcher(script.model, constants: constants).run(
-            SessionRequest(text: "What files are in this folder?", rootKind: WorkflowKind.chat, interface: .chat),
+            SessionRequest(text: "What files are in this folder?", rootKind: ActorKind.chat, interface: .chat),
             policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false)
         )
-        let step = try #require(script.model.requests.first { $0.templateID == "agent.step" }?.prompt)
+        let step = try #require(script.model.requests.first { $0.templateID == "worker.step" }?.prompt)
         #expect(step.hasPrefix("Minie 0.1.0-test chat session started"))
         #expect(step.contains("Current folder (.): \(workspace.root)"))
         #expect(step.contains("marker.txt"), "the orientation listing ran in the start folder")
@@ -84,7 +84,7 @@ import Testing
         let constants = RuntimeConstantsTests.constants(workingDirectory: workspace.root)
         for question in ["When did you start, and which folder are you working in?", "How long have you been running?"] {
             _ = await dispatcher(script.model, constants: constants).run(
-                SessionRequest(text: question, rootKind: WorkflowKind.chat, interface: .chat),
+                SessionRequest(text: question, rootKind: ActorKind.chat, interface: .chat),
                 policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false)
             )
         }

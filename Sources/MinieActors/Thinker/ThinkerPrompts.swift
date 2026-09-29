@@ -32,7 +32,7 @@ extension Prompts {
         if let repository {
             prompt += "It is in a Git repository (root: \(repository)).\n"
         }
-        prompt += "Read-only tools for the tools action: " + AgentTool.lookupTools.map(\.callSignature).joined(separator: ", ")
+        prompt += "Read-only tools for the tools action: " + ActorTool.lookupTools.map(\.callSignature).joined(separator: ", ")
         prompt += "; run_command takes only read-only commands here.\n"
         prompt += "A worker can also run other commands, read web pages and change files, each after the user approves.\n"
         if !memory.isEmpty {
@@ -59,7 +59,7 @@ extension Prompts {
     \(untrusted)
     """
 
-    static func lookup(task: String, dates: String? = nil, tools: [AgentTool], workingDirectory: String, entries: [String]) -> ModelRequest {
+    static func lookup(task: String, dates: String? = nil, tools: [ActorTool], workingDirectory: String, entries: [String]) -> ModelRequest {
         var prompt = "Current folder (.): \(workingDirectory)\n"
         if !entries.isEmpty { prompt += "It contains:\n" + fenced(entries.joined(separator: ", ")) + "\n" }
         prompt += "Tools:\n" + tools.map { "- \($0.callSignature): \($0.usage)" }.joined(separator: "\n") + "\n"

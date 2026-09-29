@@ -1,41 +1,29 @@
 import Foundation
 import MinieCore
 
-/// The chat as a dispatcher task: one conversation turn (`ChatHandler.Input` → `Reply`). Every natural-language
+/// The chat as a dispatcher task: one conversation turn (`ChatRequest` → `Reply`). Every natural-language
 /// request starts here; headless `minie "request"` is a one-turn chat with an empty conversation.
 public struct ChatHandler: TaskHandler {
-    public struct Input: Codable, Sendable {
-        /// The whole chat, oldest first; assistant turns carry the results they were answered from.
-        @Default public var history: [ChatTurn]
-
-        public init(history: [ChatTurn] = []) {
-            self.history = history
-        }
-    }
-
-    public let kind = WorkflowKind.chat
+    public let kind = ActorKind.chat
     public let retrySafety = RetrySafety.idempotent
 
     public init() {}
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
-        let input = (try? context.task.input.decode(Input.self)) ?? Input()
-        return try await ChatAgent(context).turn(input)
+        let input = (try? context.task.input.decode(ChatRequest.self)) ?? ChatRequest()
+        return try await ChatActor(context).turn(input)
     }
 }
 
 /// The chat: holds the conversation (recent turns and compact memory of earlier work, handed in by the interface
-/// as `ChatSession`) and talks to the user. Each new message makes it think: it asks the `ThinkerAgent`, which
+/// as `ChatSession`) and talks to the user. Each new message makes it think: it asks the thinker, which
 /// returns one of three actions, and then the chat itself either responds right away, runs the few read-only calls
-/// the thinker prepared and responds from their results, or hands the task to a `WorkerAgent` and waits for its
+/// the thinker prepared and responds from their results, or hands the task to a worker and waits for its
 /// report. Raw tool output never enters the chat's context; it sees findings and reports only.
-final class ChatAgent: LocalAgent, @unchecked Sendable {
+final class ChatActor: LocalActor, @unchecked Sendable {
     init(_ context: TaskContext) {
         super.init(context, role: "Chat")
     }
-
-    /// Reserve 25 % of the window for output; what remains is the prompt budget.
-    static func promptBudget(contextTokens: Int) -> Int { contextTokens * 3 / 4 }
 
     static func requestTokens(_ message: String) -> Int {
         TokenEstimate.tokens(message) + TokenEstimate.tokens(Prompts.assistantInstructions)
@@ -43,9 +31,9 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
 
     private var message: String { context.request.text }
 
-    func turn(_ input: ChatHandler.Input) async throws -> TaskResult {
+    func turn(_ input: ChatRequest) async throws -> TaskResult {
         let contextTokens = await contextTokens()
-        let promptBudget = Self.promptBudget(contextTokens: contextTokens)
+        let promptBudget = ChatContext.promptBudget(contextTokens: contextTokens)
         let requestTokens = Self.requestTokens(message)
         // Fails before any generation when the message alone overflows the prompt budget.
         guard requestTokens < promptBudget else {
@@ -83,18 +71,18 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
     /// Asks the thinker, with everything the chat itself sees: the whole trimmed history, memory and the environment
     /// facts. Without a decision the safe default is to answer; nothing is looked up or changed.
     private func think(history: [ChatTurn], environment: [String]) async throws -> Decision {
-        let (decision, _) = try await delegate(WorkflowKind.think, key: "think", title: "Thinking",
+        let (decision, _) = try await delegate(ActorKind.thinker, key: "think", title: "Thinking",
                                                input: ThinkRequest(history: history, environment: environment), as: Decision.self)
         return decision ?? .respond("the thinker did not return a decision")
     }
 
     /// Runs the thinker's read-only calls, in parallel, after vetting them again at the chat's own boundary: the
-    /// chat runs nothing the gate would refuse, whoever proposed it. Large outputs are condensed by extraction
-    /// subagents, so the chat reads facts, not raw text.
+    /// chat runs nothing the gate would refuse, whoever proposed it. Large outputs are condensed by
+    /// extractors, so the chat reads facts, not raw text.
     private func lookUp(_ proposed: [ToolCall], goal: String) async -> WorkOutcome {
         let contextTokens = await contextTokens()
         let runner = ToolRunner(context)
-        let subagents = Subagents(context: context, extractCapacity: TokenEstimate.bytes(forTokens: contextTokens / 2))
+        let children = ChildActors(context: context, extractCapacity: TokenEstimate.bytes(forTokens: contextTokens / 2))
         let vetting = CallVetting(workingDirectory: context.workingDirectory, allowed: CallVetting.allowed(mayChange: false, readOnly: true),
                                   roots: context.policy.workspaceRoots, request: message + "\n" + goal, readOnly: true)
         var scratchpad = Scratchpad()
@@ -106,11 +94,11 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
             }
         }
         if !calls.isEmpty {
-            let share = await subagents.rawLimit(share: max(400, TokenEstimate.bytes(forTokens: contextTokens * 2 / 5) / calls.count))
+            let share = await children.rawLimit(share: max(400, TokenEstimate.bytes(forTokens: contextTokens * 2 / 5) / calls.count))
             await context.progress(calls.count == 1 ? calls[0].progressMessage : "Running \(calls.count) tools in parallel: " + calls.map(\.signature).joined(separator: ", "), kind: .tool)
             let attempts = await runner.attemptInParallel(calls, limit: share)
             for (call, attempt) in zip(calls, attempts) { scratchpad.record(call, attempt) }
-            await subagents.condense(&scratchpad, goal: goal)
+            await children.condense(&scratchpad, goal: goal)
         }
         return WorkOutcome(report: scratchpad.report(conclusion: nil, keepGrounding: true), warnings: scratchpad.warnings, sources: scratchpad.sources.deduplicated())
     }
@@ -118,7 +106,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
     /// Hands the task to a worker (its own task and context) and waits for the report.
     private func runWorker(_ work: WorkRequest) async throws -> WorkOutcome {
         await announce("waiting for a worker: \(work.goal.singleLine)")
-        let (report, result) = try await delegate(WorkflowKind.worker, key: "work", title: "Worker: \(work.goal.singleLine)", input: work, as: WorkReport.self)
+        let (report, result) = try await delegate(ActorKind.worker, key: "work", title: "Worker: \(work.goal.singleLine)", input: work, as: WorkReport.self)
         return WorkOutcome(report: report ?? WorkReport(status: .failed, problems: result.failures.map(\.message)), warnings: result.warnings, sources: result.sources)
     }
 
@@ -136,7 +124,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
         func request(_ history: [ChatTurn]) -> ModelRequest {
             Prompts.chatReply(message, history: history, memory: history.compactMap(\.found), task: task, performer: performer, report: rendered, environment: environment.lines, missingChange: missingChange)
         }
-        let replyHistory = ChatContext.recent(history, fitting: Self.promptBudget(contextTokens: contextTokens), in: request)
+        let replyHistory = ChatContext.recent(history, fitting: ChatContext.promptBudget(contextTokens: contextTokens), in: request)
         let text: String
         var replyWarnings: [TaskWarning] = []
         do {

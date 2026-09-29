@@ -1,10 +1,10 @@
 import Foundation
 import MinieCore
 
-/// Extraction subagent. Text that fits its window is condensed by one guided generation; larger text is split
+/// The extractor. Text that fits its window is condensed by one guided generation; larger text is split
 /// into chunks handled by child extractors (recursively, within depth and budget), whose facts are merged.
 public struct ExtractHandler: TaskHandler {
-    public let kind = WorkflowKind.extract
+    public let kind = ActorKind.extractor
     public let retrySafety = RetrySafety.idempotent
 
     static let maxChunks = 4
@@ -17,7 +17,7 @@ public struct ExtractHandler: TaskHandler {
         let capacity = TokenEstimate.bytes(forTokens: await context.contextSize() / 2)
 
         // Child extractors fit if the tree has depth left and the session can pay for each chunk plus the reply.
-        if request.text.utf8.count > capacity, await Subagents(context: context, extractCapacity: capacity).affords(children: Self.maxChunks) {
+        if request.text.utf8.count > capacity, await ChildActors(context: context, extractCapacity: capacity).affords(children: Self.maxChunks) {
             return try await splitAndMerge(request, capacity: capacity, context: context)
         }
         var bounded = request
@@ -34,12 +34,12 @@ public struct ExtractHandler: TaskHandler {
     func splitAndMerge(_ request: ExtractRequest, capacity: Int, context: TaskContext) async throws -> TaskResult {
         let chunks = Chunker.split(request.text, maxBytes: capacity, firstLine: 1)
         let used = Array(chunks.prefix(Self.maxChunks))
-        await context.progress("Subagent splitting \(request.label) into \(used.count) parts", kind: .agent)
+        await context.progress("Extractor splitting \(request.label) into \(used.count) parts", kind: .actor)
         let specs = used.enumerated().map { index, chunk in
             var part = request
             part.text = chunk.text
             part.label = "\(request.label) part \(index + 1)/\(used.count)"
-            return TaskSpec(key: "part\(index)", kind: WorkflowKind.extract, title: "Condense \(part.label)", input: (try? JSONValue.encode(part)) ?? .null)
+            return TaskSpec(key: "part\(index)", kind: ActorKind.extractor, title: "Condense \(part.label)", input: (try? JSONValue.encode(part)) ?? .null)
         }
         let results = try await context.runChildren(specs)
         var merged: [Finding] = []

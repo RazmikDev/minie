@@ -4,7 +4,7 @@ import MinieCore
 /// The extractor's condensing of one large text.
 extension Prompts {
     public static let extractInstructions = """
-    You are an extraction subagent. Keep only the facts that help the goal: exact names, values, paths, settings,
+    You are Minie's extractor. Keep only the facts that help the goal: exact names, values, paths, settings,
     counts, errors, with the line number when the text shows one. No explanations. \(untrusted)
     """
 

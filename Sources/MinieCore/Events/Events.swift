@@ -56,7 +56,7 @@ public enum EventPayload: Hashable, Sendable, Codable {
         }
     }
 
-    /// Only plain notes may be coalesced: thoughts, decisions, tool and agent steps are the trace of what the actors
+    /// Only plain notes may be coalesced: thoughts, decisions, tool and actor steps are the trace of what the actors
     /// did, and permission and final events must never be dropped.
     var isCoalescible: Bool {
         if case .progress(_, .note) = self { return true }
@@ -64,15 +64,15 @@ public enum EventPayload: Hashable, Sendable, Codable {
     }
 }
 
-/// What a progress line is about, so interfaces can show the agents' steps distinctly.
+/// What a progress line is about, so interfaces can show the actors' steps distinctly.
 public enum StepKind: String, Hashable, Sendable, Codable {
     /// The model's short, user-visible reasoning for a round.
     case thought
     /// A tool is being run (what is read, listed, searched, changed).
     case tool
-    /// An agent-level step: delegating, splitting, condensing, replying.
-    case agent
-    /// Where control goes next: the action an agent chose (answer, run tools, hand to a worker, split, stop).
+    /// An actor's own step: delegating, splitting, condensing, replying.
+    case actor
+    /// Where control goes next: the action an actor chose (answer, run tools, hand to a worker, split, stop).
     case decision
     /// Anything else.
     case note

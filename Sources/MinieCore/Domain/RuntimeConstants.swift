@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// Facts fixed when the Minie process starts. Captured once, passed to every task through the runtime
-/// environment, and given to agents as trusted context so they never have to guess them.
+/// environment, and given to actors as trusted context so they never have to guess them.
 public struct RuntimeConstants: Codable, Sendable, Hashable {
     public var startedAt: Date
     public var workingDirectory: String

@@ -36,7 +36,7 @@ public struct AppleModelClient: ModelClient {
     }
 
     /// A fresh session per request: Minie keeps its own bounded context, so nothing accumulates in the framework.
-    /// It is also what makes parallel agents safe: asking one `LanguageModelSession` for a second response while it
+    /// It is also what makes parallel actors safe: asking one `LanguageModelSession` for a second response while it
     /// is still responding traps the process (measured on macOS 27; `concurrentRequests` is not thrown to the
     /// caller), whereas separate sessions may run at once and the framework queues them.
     ///

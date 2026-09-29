@@ -5,10 +5,10 @@ import Testing
 @testable import MinieTools
 @testable import MinieActors
 
-@Suite struct AgentChangeTests {
+@Suite struct WorkerChangeTests {
     func ask(_ text: String, in workspace: Workspace, model: StepModel, prompter: (any PermissionPrompter)?, readOnly: Bool = false, offline: Bool = false, sink: any EventSink = NullEventSink()) async -> SessionResult {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model, prompter: prompter))
-        let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, interface: .test, workingDirectory: workspace.root)
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model, prompter: prompter))
+        let request = SessionRequest(text: text, rootKind: ActorKind.chat, interface: .test, workingDirectory: workspace.root)
         var policy = SessionPolicy(offline: offline, readOnly: readOnly, workspaceRoots: [workspace.root])
         policy.interactive = prompter != nil
         return await dispatcher.run(request, policy: policy, sink: sink)
@@ -57,12 +57,12 @@ import Testing
         try workspace.write("a.txt", "x")
         let model = StepModel([])
         _ = await ask("What is in the file a.txt?", in: workspace, model: model, prompter: nil)
-        let step = try #require(model.model.requests.first { $0.templateID == "agent.step" })
+        let step = try #require(model.model.requests.first { $0.templateID == "worker.step" })
         #expect(!step.prompt.contains("create_file(") && step.prompt.contains("run_command("))
         #expect(step.prompt.contains("did not ask for changes"))
         let change = StepModel([], mayChange: true)
         _ = await ask("Create the file b.txt", in: workspace, model: change, prompter: nil)
-        #expect(change.model.requests.first { $0.templateID == "agent.step" }?.prompt.contains("create_file(") == true)
+        #expect(change.model.requests.first { $0.templateID == "worker.step" }?.prompt.contains("create_file(") == true)
     }
 
     @Test func changesNeedApprovalAndNonInteractiveChangesNothing() async throws {
@@ -216,7 +216,7 @@ import Testing
         ])
         let result = await ask("How many lines of notes.txt contain an a? Use grep.", in: workspace, model: model, prompter: ScriptedPrompter([]), offline: true)
         #expect(result.status == .completed)
-        let steps = model.model.requests.filter { $0.templateID == "agent.step" }
+        let steps = model.model.requests.filter { $0.templateID == "worker.step" }
         #expect(steps.count >= 3, "the repeat did not end the rounds")
         #expect(steps[2].prompt.contains("already ran and failed"), "the model is told why the repeat was not run")
         let reply = try #require(StepModelInspection.answerPrompt(model))

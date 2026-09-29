@@ -9,7 +9,7 @@ import Testing
 /// What a worker finds reaches the user, whatever fails later.
 @Suite struct ResultPropagationTests {
     func run(_ kind: TaskKind, _ text: String, input: some Encodable, in workspace: Workspace, model: FakeModel) async -> SessionResult {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model))
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model))
         let request = SessionRequest(text: text, rootKind: kind, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(request, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
     }
@@ -25,13 +25,13 @@ import Testing
         let steps = Counter()
         let model = FakeModel { request in
             switch request.templateID {
-            case "agent.step":
+            case "worker.step":
                 steps.increment() == 1 ? .structured(StepModel.step("read_file", "notes.md")) : .failure(TaskFailure(.timeout, "The local model did not answer.", recovery: .transient))
             case "tools.select": .structured(["tools": []])
             default: .text(["x"])
             }
         }
-        let result = await run(WorkflowKind.worker, "When is the launch?", input: WorkRequest(goal: "When is the launch?"), in: workspace, model: model)
+        let result = await run(ActorKind.worker, "When is the launch?", input: WorkRequest(goal: "When is the launch?"), in: workspace, model: model)
         let report = try #require(result.output?.decoded(WorkReport.self))
         #expect(report.findings.contains { $0.text.contains("Launch is on Friday.") })
         #expect(result.warnings.contains { $0.message.contains("did not answer") })
@@ -44,11 +44,11 @@ import Testing
         try workspace.write("B.md", "beta\n")
         let split: JSONValue = ["thought": "Two parts.", "action": "split", "calls": [], "subtasks": ["Read A.md and summarize it", "Read B.md and summarize it"]]
         let model = StepModel([split, Self.answer("A.md says alpha."), Self.answer("B.md says beta.")], decide: ["calls": [StepModel.call("read_file", "A.md")]])
-        let result = await run(WorkflowKind.worker, "Compare A.md and B.md", input: WorkRequest(goal: "Compare A.md and B.md"), in: workspace, model: model.model)
+        let result = await run(ActorKind.worker, "Compare A.md and B.md", input: WorkRequest(goal: "Compare A.md and B.md"), in: workspace, model: model.model)
         let report = try #require(result.output?.decoded(WorkReport.self))
         let texts = report.findings.map(\.text)
         #expect(texts.contains("A.md says alpha.") && texts.contains("B.md says beta."), "\(texts)")
-        let subSteps = model.model.requests.filter { $0.templateID == "agent.step" && $0.prompt.contains("W part of:") }
+        let subSteps = model.model.requests.filter { $0.templateID == "worker.step" && $0.prompt.contains("W part of:") }
         #expect(subSteps.count == 2 && !subSteps.contains { $0.prompt.contains("choose split") }, "sub-workers are never offered a split")
     }
 
@@ -60,13 +60,13 @@ import Testing
         let model = FakeModel { request in
             switch request.templateID {
             case "think.decide": .structured(["action": "worker", "goal": "Read notes.md", "changes_mac": false])
-            case "agent.step": steps.increment() == 1 ? .structured(StepModel.step("read_file", "notes.md")) : .structured(Self.answer("Launch is on Friday."))
+            case "worker.step": steps.increment() == 1 ? .structured(StepModel.step("read_file", "notes.md")) : .structured(Self.answer("Launch is on Friday."))
             case "tools.select": .structured(["tools": []])
             case "chat.reply": .failure(TaskFailure(.contextTooLarge, "The request does not fit the model's context window."))
             default: .text(["x"])
             }
         }
-        let result = await run(WorkflowKind.chat, "what does notes.md say?", input: ChatHandler.Input(), in: workspace, model: model)
+        let result = await run(ActorKind.chat, "what does notes.md say?", input: ChatRequest(), in: workspace, model: model)
         let reply = try #require(result.output?.decoded(Reply.self)?.reply)
         #expect(reply.contains("This is what was found"))
         #expect(reply.contains("Launch is on Friday."))
@@ -80,7 +80,7 @@ import Testing
         let model = FakeModel { request in
             request.templateID == "think.decide" ? .structured(["action": "worker", "goal": "Summarize the changes in the repository", "changes_mac": false]) : .text(["x"])
         }
-        let result = await run(WorkflowKind.think, "sum up the changes in the repo", input: ThinkRequest(), in: workspace, model: model)
+        let result = await run(ActorKind.thinker, "sum up the changes in the repo", input: ThinkRequest(), in: workspace, model: model)
         let decision = try #require(result.output?.decoded(Decision.self))
         #expect(decision.kind == .worker)
         #expect(decision.work?.mayChange == false)
@@ -90,7 +90,7 @@ import Testing
     @Test func pathSpellingsAreOneCall() throws {
         let workspace = try Workspace()
         try workspace.write("minie-spec.md", "x\n")
-        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root])
+        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root])
         let spellings = ["minie-spec.md", "./minie-spec.md", workspace.root + "/minie-spec.md"]
         let paths = spellings.compactMap { try? vet.vet(ToolCall(tool: .readFile, path: $0)).get().path }
         #expect(paths == ["./minie-spec.md", "./minie-spec.md", "./minie-spec.md"])
@@ -103,7 +103,7 @@ import Testing
     @Test func commandsOnAFileRunInItsFolder() throws {
         let workspace = try Workspace()
         try workspace.write("minie-spec.md", "x\n")
-        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root])
+        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root])
         #expect((try? vet.vet(ToolCall(tool: .runCommand, path: "./minie-spec.md", command: ["git", "status"])).get().path) == ".")
         #expect((try? vet.vet(ToolCall(tool: .readFile, path: "./minie-spec.md")).get().path) == "./minie-spec.md")
         #expect((try? vet.vet(ToolCall(tool: .searchContents, path: "./minie-spec.md", query: "Minie")).get().path) == ".", "searches need a folder")

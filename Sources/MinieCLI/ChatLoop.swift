@@ -4,7 +4,7 @@ import MinieCore
 import MinieActors
 
 /// `minie` (or `minie chat`): one session per turn, Ctrl-C cancels the turn not the chat. The conversation lives
-/// here, in a `ChatSession`; the chat agent gets it as input each turn and never sees raw tool output. After each
+/// here, in a `ChatSession`; the chat actor gets it as input each turn and never sees raw tool output. After each
 /// turn the chat's context is shown against the model's window.
 enum ChatLoop {
     static func run(_ runtime: CLIRuntime) async -> Never {
@@ -25,7 +25,7 @@ enum ChatLoop {
                 standardError.write(Style.dim("context cleared") + "\n")
                 continue
             }
-            guard let result = try? await runtime.run(text, kind: WorkflowKind.chat, input: session.input()) else { continue }
+            guard let result = try? await runtime.run(text, kind: ActorKind.chat, input: session.input()) else { continue }
             if session.record(message: text, result: result) != nil, let use = session.contextUse {
                 standardError.write(contextLine(use) + "\n")
             }

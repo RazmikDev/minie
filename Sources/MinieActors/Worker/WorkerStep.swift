@@ -1,7 +1,7 @@
 import Foundation
 import MinieCore
 
-/// One reason–act round of the worker (`agent.step`).
+/// One reason–act round of the worker (`worker.step`).
 struct WorkerStep: Codable, Hashable, Sendable {
     enum Action: String, Codable, Sendable, CaseIterable, DefaultValue {
         case callTools = "call_tools"
@@ -37,11 +37,11 @@ struct WorkerStep: Codable, Hashable, Sendable {
 
     /// Only the offered tools are choices: the read-only variant omits the change tools and their fields, which
     /// saves schema tokens on every round and removes the "offered but forbidden" contradiction for the small model.
-    static func schema(tools: [AgentTool], mayChange: Bool) -> StructuredSchema {
+    static func schema(tools: [ActorTool], mayChange: Bool) -> StructuredSchema {
         makeSchema(tools: tools, mayChange: mayChange && tools.contains(where: \.changesFiles))
     }
 
-    private static func makeSchema(tools: [AgentTool], mayChange: Bool) -> StructuredSchema {
+    private static func makeSchema(tools: [ActorTool], mayChange: Bool) -> StructuredSchema {
         var call: [StructuredSchema.Property] = [
             .init("tool", .string(choices: tools.map(\.rawValue)), description: "Tool to run."),
             .init("path", .string(), description: "File or folder path (. is the current folder, ~ the home folder). Empty for tools without a path."),
@@ -54,7 +54,7 @@ struct WorkerStep: Codable, Hashable, Sendable {
                 .init("content", .string(), description: "For create_file: the full file text, or empty to write it in a separate step. For replace_text: the replacement text. For append_text: the text to add. Empty otherwise."),
             ]
         }
-        return .object(name: "AgentStep", description: "Reasoning and the next action.", properties: [
+        return .object(name: "WorkerStep", description: "Reasoning and the next action.", properties: [
             .init("thought", .string(), description: "One short sentence: what is known so far and what to do next. When answering, state the answer itself."),
             .init("action", .string(choices: Action.allCases.map(\.rawValue)), description: "call_tools to gather more information, split to hand independent parts to fresh workers, answer when enough is known."),
             .init("calls", .array(of: .object(name: "ToolCall", properties: call), description: "Independent tool calls to run now, in parallel. Empty when answering.", maxItems: maxParallelCalls)),

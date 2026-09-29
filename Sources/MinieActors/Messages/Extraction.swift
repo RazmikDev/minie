@@ -1,7 +1,7 @@
 import Foundation
 import MinieCore
 
-/// Worker → extraction subagent: one large tool output and what the worker is looking for.
+/// Worker (or the chat) → extractor: one large tool output and what the worker is looking for.
 public struct ExtractRequest: Codable, Sendable, Hashable {
     public var goal: String
     /// Which call produced the text, e.g. `read_file(/path/Package.swift)`.
@@ -11,7 +11,7 @@ public struct ExtractRequest: Codable, Sendable, Hashable {
     public var text: String
 }
 
-/// Extraction subagent → worker.
+/// Extractor → worker.
 public struct Extract: Codable, Sendable, Hashable {
     public var relevant: Bool
     public var facts: [Finding]

@@ -9,7 +9,7 @@ import MinieTools
 struct CallVetting {
     let workingDirectory: String
     /// The tools this task may use (the chat's tools path: read-only; without change intent: no file changes).
-    let allowed: Set<AgentTool>
+    let allowed: Set<ActorTool>
     /// Folders calls may touch freely (the session's workspace roots, else the current folder).
     var roots: [String] = []
     /// What the user and the thinker asked for. A path outside the roots passes only when this names it ("my
@@ -28,8 +28,8 @@ struct CallVetting {
 
     /// Tools a task may use at all: read-only paths (the chat's tools path) never mutate, and their commands must be
     /// read-only (`readOnly` vetting checks each); file changes need change intent.
-    static func allowed(mayChange: Bool, readOnly: Bool) -> Set<AgentTool> {
-        Set(AgentTool.allCases.filter { tool in
+    static func allowed(mayChange: Bool, readOnly: Bool) -> Set<ActorTool> {
+        Set(ActorTool.allCases.filter { tool in
             if readOnly, tool.isMutating, tool != .runCommand { return false }
             return mayChange || !tool.changesFiles
         })
@@ -50,7 +50,7 @@ struct CallVetting {
         case .searchNames, .searchContents:
             let query = call.query.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
             if query.isEmpty { return .failure(Rejection(call, "a search needs search text")) }
-            if Self.vagueQueries.contains(query) || AgentTool(rawValue: query) != nil {
+            if Self.vagueQueries.contains(query) || ActorTool(rawValue: query) != nil {
                 return .failure(Rejection(call, "\(call.query.debugDescription) is not something to search for; name what to find"))
             }
         case .createFile, .createFolder:

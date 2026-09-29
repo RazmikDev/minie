@@ -31,7 +31,7 @@ extension Prompts {
         Tools:
 
         """
-        for tool in AgentTool.offered(for: request) {
+        for tool in ActorTool.offered(for: request) {
             prompt += "- \(tool.callSignature): \(tool.usage)\n"
         }
         if canSplit {
@@ -50,7 +50,7 @@ extension Prompts {
             }
         }
         prompt += "\nWhat is your thought, and what is the next action?"
-        return ModelRequest(templateID: "agent.step", templateVersion: 10, instructions: workerStepInstructions, prompt: prompt, maximumResponseTokens: 800, temperature: 0)
+        return ModelRequest(templateID: "worker.step", templateVersion: 10, instructions: workerStepInstructions, prompt: prompt, maximumResponseTokens: 800, temperature: 0)
     }
 
     public static let fileContentInstructions = """

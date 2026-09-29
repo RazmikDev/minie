@@ -12,7 +12,7 @@ actor EventRenderer: EventSink {
     private var activityShown = false
     /// The session's tasks as actors of the log, so every line is indented under the actor that produced it.
     private var actors: [TaskID: Actor] = [:]
-    /// How many actors of one name a parent has started, to number parallel subagents ("Subagent 2").
+    /// How many actors of one name a parent has started, to number parallel extractors ("Extractor 2").
     private var siblings: [String: Int] = [:]
     /// Log lines that arrived while the answer was streaming (the reply's own generation): shown after it.
     private var afterAnswer: [String] = []
@@ -91,7 +91,7 @@ actor EventRenderer: EventSink {
     /// hang under their actor's lines and stay as the model wrote them.
     static func attributed(_ message: String, kind: StepKind, to actor: String?) -> String {
         guard let actor, kind != .thought else { return message }
-        // "Thinker: thinking", "Thinker → tools", "Subagent splitting …" already say who.
+        // "Thinker: thinking", "Thinker → tools", "Extractor splitting …" already say who.
         let base = actor.split(separator: " ").first.map(String.init) ?? actor
         return message.hasPrefix(base) ? message : "\(actor): \(message)"
     }
@@ -106,7 +106,7 @@ actor EventRenderer: EventSink {
             if Self.fansOut(name) {
                 let key = "\(parentID.map { "\($0)" } ?? "")/\(name)"
                 siblings[key, default: 0] += 1
-                // A subagent's own parts are numbered under it ("Subagent 1.2"), not as new siblings.
+                // An extractor's own parts are numbered under it ("Extractor 1.2"), not as new siblings.
                 if let parent, parent.name.hasPrefix(name + " ") {
                     name = "\(parent.name).\(siblings[key]!)"
                 } else {
@@ -122,7 +122,7 @@ actor EventRenderer: EventSink {
         case "running":
             if actor.started == nil {
                 actors[id]?.started = event.timestamp
-                log("\(parent.name) → \(actor.name): \(Self.stripping(actor.name, from: title))", kind: .agent, depth: parent.depth, mark: ThinkingLog.handOff)
+                log("\(parent.name) → \(actor.name): \(Self.stripping(actor.name, from: title))", kind: .actor, depth: parent.depth, mark: ThinkingLog.handOff)
             } else if attempt > 1 {
                 log("\(actor.name): retrying (attempt \(attempt))", depth: actor.depth)
             }
@@ -132,25 +132,25 @@ actor EventRenderer: EventSink {
                 line += " · \(actor.generations) generation\(actor.generations == 1 ? "" : "s"), \(ThinkingLog.duration(actor.modelSeconds)) in the model"
             }
             if let started = actor.started { line += " · \(ThinkingLog.duration(event.timestamp.timeIntervalSince(started))) total" }
-            log(line, kind: .agent, depth: parent.depth, mark: ThinkingLog.handBack(completed: state == "completed"))
+            log(line, kind: .actor, depth: parent.depth, mark: ThinkingLog.handBack(completed: state == "completed"))
         }
     }
 
     /// How the log names the actor of a task kind.
     static func actorName(_ kind: TaskKind, parentName: String?) -> String {
         switch kind {
-        case WorkflowKind.chat: "Chat"
-        case WorkflowKind.think: "Thinker"
-        case WorkflowKind.worker: parentName?.hasPrefix("Worker") == true || parentName?.hasPrefix("Sub-worker") == true ? "Sub-worker" : "Worker"
-        case WorkflowKind.selectTools: "ToolsSelector"
-        case WorkflowKind.extract: "Subagent"
+        case ActorKind.chat: "Chat"
+        case ActorKind.thinker: "Thinker"
+        case ActorKind.worker: parentName?.hasPrefix("Worker") == true || parentName?.hasPrefix("Sub-worker") == true ? "Sub-worker" : "Worker"
+        case ActorKind.toolsSelector: "ToolsSelector"
+        case ActorKind.extractor: "Extractor"
         default: kind.rawValue
         }
     }
 
     /// Actors that run as several siblings at once, numbered in the log.
     static func fansOut(_ name: String) -> Bool {
-        name == "Subagent" || name == "Sub-worker"
+        name == "Extractor" || name == "Sub-worker"
     }
 
     /// The task title without a leading "Worker: " that repeats the actor's name.

@@ -4,14 +4,14 @@ import MinieTools
 
 /// The thinker as a dispatcher task: `ThinkRequest` → `Decision`.
 public struct ThinkHandler: TaskHandler {
-    public let kind = WorkflowKind.think
+    public let kind = ActorKind.thinker
     public let retrySafety = RetrySafety.idempotent
 
     public init() {}
 
     public func run(_ context: TaskContext) async throws -> TaskResult {
         let input = (try? context.task.input.decode(ThinkRequest.self)) ?? ThinkRequest()
-        let decision = await ThinkerAgent(context).decide(input)
+        let decision = await ThinkerActor(context).decide(input)
         return .completed(.structured(try JSONValue.encode(decision)))
     }
 }
@@ -27,7 +27,7 @@ public struct ThinkHandler: TaskHandler {
 /// wording rule routes a message: the model's reading is followed, and the one constraint the code adds is that a
 /// change to this Mac needs a worker, since neither a direct answer nor a read-only lookup can make one. For `tools` the thinker writes the calls in one more generation (`think.calls`) and vets them; if none
 /// survive, the task goes to a worker.
-final class ThinkerAgent: LocalAgent, @unchecked Sendable {
+final class ThinkerActor: LocalActor, @unchecked Sendable {
     /// Extra passes the model may ask for after the first.
     static let maxExtraPasses = 3
     /// The chat's share of the window in the last decision prompt.
@@ -119,7 +119,7 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
                            earlier: earlier.map(\.rendered))
         }
         let window = await contextTokens()
-        let history = ChatContext.recent(request.history, fitting: ChatAgent.promptBudget(contextTokens: window), in: prompt)
+        let history = ChatContext.recent(request.history, fitting: ChatContext.promptBudget(contextTokens: window), in: prompt)
         let decide = prompt(history)
         contextUse = ContextUse(decide, window: window, isFull: history.count < request.history.count)
         return decide
@@ -131,7 +131,7 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
     /// budget cannot pay for it; empty when nothing usable came out.
     private func prepareLookup(goal: String, dates: String?) async -> [ToolCall]? {
         guard await affords(generations: 1, reserve: 1) else { return nil }
-        let tools = AgentTool.lookupTools
+        let tools = ActorTool.lookupTools
         let prompt = Prompts.lookup(task: goal, dates: dates, tools: tools, workingDirectory: context.workingDirectory, entries: await folderEntries())
         guard let lookup = await generate(prompt, schema: LookupCalls.schema(tools: tools), as: LookupCalls.self) else { return [] }
         let vetting = CallVetting(workingDirectory: context.workingDirectory, allowed: CallVetting.allowed(mayChange: false, readOnly: true),

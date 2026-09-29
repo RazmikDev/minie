@@ -5,7 +5,7 @@ import MinieTools
 /// One tool call as the model proposes it: the thinker's lookups for the chat carry a tool, path, query and (read-only)
 /// command; the worker's rounds add a destination or content where the tool needs one.
 public struct ToolCall: Codable, Sendable, Hashable {
-    public var tool: AgentTool
+    public var tool: ActorTool
     /// File or folder path; `.` is the current folder.
     @Default public var path: String
     /// Search text, date phrase, "from line N" for read_file, text to find for replace_text, the web address for
@@ -18,7 +18,7 @@ public struct ToolCall: Codable, Sendable, Hashable {
     /// New file content (create_file) or replacement text (replace_text).
     @Default public var content: String
 
-    public init(tool: AgentTool, path: String = ".", query: String = "", command: [String] = [], destination: String = "", content: String = "") {
+    public init(tool: ActorTool, path: String = ".", query: String = "", command: [String] = [], destination: String = "", content: String = "") {
         self.tool = tool
         self.path = path
         self.query = query

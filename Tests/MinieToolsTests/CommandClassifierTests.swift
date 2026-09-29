@@ -159,7 +159,7 @@ import Testing
     }
 
     @Test func callVettingRejectsWhatTheClassifierProhibitsOrWhatLeavesTheFolder() {
-        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root], request: "clean up")
+        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root], request: "clean up")
         guard case .failure(let prohibited) = vet.vet(ToolCall(tool: .runCommand, command: ["sudo", "rm", "x"])) else { Issue.record("expected rejection"); return }
         #expect(prohibited.reason.contains("which Minie never does"))
         guard case .failure(let outside) = vet.vet(ToolCall(tool: .runCommand, command: ["cat", "/etc/hosts"])) else { Issue.record("expected rejection"); return }
@@ -167,7 +167,7 @@ import Testing
         guard case .failure(let missing) = vet.vet(ToolCall(tool: .runCommand, command: ["no-such-tool-xyz"])) else { Issue.record("expected rejection"); return }
         #expect(missing.reason.contains("not installed"))
         guard case .success = vet.vet(ToolCall(tool: .runCommand, command: ["ls | wc -l"])) else { Issue.record("expected a pass"); return }
-        let named = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root], request: "show /etc/hosts")
+        let named = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root], request: "show /etc/hosts")
         guard case .success = named.vet(ToolCall(tool: .runCommand, command: ["cat", "/etc/hosts"])) else { Issue.record("a named path passes"); return }
     }
 }

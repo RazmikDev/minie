@@ -6,10 +6,10 @@ import Testing
 @testable import MinieTools
 @testable import MinieActors
 
-/// The thinker decides; the chat agent converses; every message takes the same path.
+/// The thinker decides; the chat converses; every message takes the same path.
 @Suite struct ThinkerTests {
     func run(_ kind: TaskKind, _ text: String, in workspace: Workspace, model: FakeModel, input: JSONValue = .null, budget: ExecutionBudget = .standard) async -> SessionResult {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model))
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model))
         let request = SessionRequest(text: text, rootKind: kind, input: input, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(request, policy: SessionPolicy(budget: budget, workspaceRoots: [workspace.root], interactive: false))
     }
@@ -29,7 +29,7 @@ import Testing
         let workspace = try Workspace()
         for message in ["write a haiku about autumn", "hi", "what does Package.swift declare?"] {
             let model = StepModel([], needsFiles: false)
-            let decided = try decision(await run(WorkflowKind.think, message, in: workspace, model: model.model))
+            let decided = try decision(await run(ActorKind.thinker, message, in: workspace, model: model.model))
             #expect(decided.kind == .respond && decided.work == nil)
             #expect(model.model.requests.map(\.templateID) == ["think.decide"], "\(message): one sure pass, nothing else")
         }
@@ -38,7 +38,7 @@ import Testing
     @Test func aWorkerTaskCostsTheThinkerItsDecisionOnly() async throws {
         let workspace = try Workspace()
         let model = StepModel([], decide: Self.verdict("worker", changesMac: true))
-        let decided = try decision(await run(WorkflowKind.think, "Can you rename a.txt to b.txt?", in: workspace, model: model.model))
+        let decided = try decision(await run(ActorKind.thinker, "Can you rename a.txt to b.txt?", in: workspace, model: model.model))
         #expect(decided.kind == .worker)
         let work = try #require(decided.work)
         #expect(work.goal == "Can you rename a.txt to b.txt?", "without a written goal the message itself is the task")
@@ -56,14 +56,14 @@ import Testing
         let quick = Self.verdict("tools", calls: [["tool": "file_info", "path": "./Sources", "query": ""]])
         let model = StepModel([], decide: quick)
         let input = try JSONValue.encode(ThinkRequest(history: history))
-        let decided = try decision(await run(WorkflowKind.think, "Not the count, but size", in: workspace, model: model.model, input: input))
+        let decided = try decision(await run(ActorKind.thinker, "Not the count, but size", in: workspace, model: model.model, input: input))
         #expect(decided.kind == .tools)
         #expect(decided.calls == [ToolCall(tool: .fileInfo, path: "./Sources")])
         let prompt = try #require(model.model.requests.first?.prompt)
         #expect(prompt.contains("User: What's the size of the directory?") && prompt.contains("- 5 items (.)"))
 
         let thanks = StepModel([], decide: Self.verdict("respond"))
-        #expect(try decision(await run(WorkflowKind.think, "thanks, got it", in: workspace, model: thanks.model, input: input)).kind == .respond)
+        #expect(try decision(await run(ActorKind.thinker, "thanks, got it", in: workspace, model: thanks.model, input: input)).kind == .respond)
         #expect(thanks.model.requests.map(\.templateID) == ["think.decide"])
     }
 
@@ -74,7 +74,7 @@ import Testing
         try workspace.write("Package.swift", "// swift-tools-version: 6.0\nlet package = Package(name: \"Demo\")\n")
         let quick = Self.verdict("tools", calls: [["tool": "read_file", "path": "Package.swift", "query": ""]])
         let model = StepModel([], decide: quick)
-        let result = await run(WorkflowKind.chat, "what does Package.swift declare?", in: workspace, model: model.model)
+        let result = await run(ActorKind.chat, "what does Package.swift declare?", in: workspace, model: model.model)
         #expect(result.status == .completed)
         let templates = model.model.requests.map(\.templateID)
         #expect(templates == ["think.decide", "think.calls", "chat.reply"], "one pass, the calls, the reply: \(templates)")
@@ -89,7 +89,7 @@ import Testing
         let workspace = try Workspace()
         let quick = Self.verdict("tools", changesMac: true, calls: [["tool": "create_file", "path": "x.txt", "query": ""]])
         let model = StepModel([], decide: quick)
-        let decided = try decision(await run(WorkflowKind.think, "Create x.txt in this folder", in: workspace, model: model.model))
+        let decided = try decision(await run(ActorKind.thinker, "Create x.txt in this folder", in: workspace, model: model.model))
         #expect(decided.kind == .worker)
         #expect(decided.reason == "change request")
         #expect(decided.work?.mayChange == true)
@@ -103,11 +103,11 @@ import Testing
             StepModel.round(StepModel.call("read_file", "Package.swift")),
             ["thought": "The package is named Demo.", "action": "answer", "calls": []],
         ])
-        let result = await run(WorkflowKind.chat, "what does Package.swift declare?", in: workspace, model: model.model)
+        let result = await run(ActorKind.chat, "what does Package.swift declare?", in: workspace, model: model.model)
         #expect(result.status == .completed)
         let templates = model.model.requests.map(\.templateID)
         #expect(templates.first == "think.decide" && templates.last == "chat.reply", "\(templates)")
-        #expect(templates.contains("agent.step"))
+        #expect(templates.contains("worker.step"))
         let reply = try #require(model.model.requests.last?.prompt)
         #expect(reply.contains("Conclusion: The package is named Demo."))
         #expect(result.taskCount >= 3, "chat, thinker and worker are separate tasks")
@@ -118,7 +118,7 @@ import Testing
     @Test func withoutAUsableDecisionTheChatAnswersDirectly() async throws {
         let workspace = try Workspace()
         let model = FakeModel(reply: "Autumn leaves fall.")
-        let result = await run(WorkflowKind.chat, "write a haiku about autumn", in: workspace, model: model)
+        let result = await run(ActorKind.chat, "write a haiku about autumn", in: workspace, model: model)
         #expect(EventRendererLike.reply(result) == "Autumn leaves fall.")
         #expect(model.requests.map(\.templateID) == ["think.decide", "respond"])
     }
@@ -128,7 +128,7 @@ import Testing
         let model = FakeModel(reply: "ok")
         var session = ChatSession()
         for index in 1 ... 12 {
-            let result = await run(WorkflowKind.chat, "hello \(index)", in: workspace, model: model, input: try JSONValue.encode(session.input()))
+            let result = await run(ActorKind.chat, "hello \(index)", in: workspace, model: model, input: try JSONValue.encode(session.input()))
             #expect(session.record(message: "hello \(index)", result: result) == "ok")
         }
         #expect(session.history.count == 24, "nothing is dropped from the session; prompts take what fits")
@@ -148,7 +148,7 @@ import Testing
         var uses: [ContextUse] = []
         for index in 1 ... 12 {
             let message = "message \(index) " + String(repeating: "x", count: 400)
-            let result = await run(WorkflowKind.chat, message, in: workspace, model: model, input: try JSONValue.encode(session.input()))
+            let result = await run(ActorKind.chat, message, in: workspace, model: model, input: try JSONValue.encode(session.input()))
             session.record(message: message, result: result)
             let decide = try #require(model.requests.last { $0.templateID == "think.decide" })
             let use = try #require(session.contextUse)
@@ -159,7 +159,7 @@ import Testing
         #expect(uses[1].tokens > uses[0].tokens, "the second turn carries the first")
         #expect(!uses[0].isFull)
         let last = try #require(uses.last)
-        #expect(last.isFull && last.tokens <= ChatAgent.promptBudget(contextTokens: 4096), "full, and within the prompt budget")
+        #expect(last.isFull && last.tokens <= ChatContext.promptBudget(contextTokens: 4096), "full, and within the prompt budget")
         let decide = try #require(model.requests.last { $0.templateID == "think.decide" }?.prompt)
         #expect(decide.contains("User: message 11 ") && !decide.contains("User: message 1 "), "the newest turns, the oldest left out")
         session.reset()
@@ -199,8 +199,8 @@ enum EventRendererLike {
     }
 
     func think(_ text: String, in workspace: Workspace, model: FakeModel, budget: ExecutionBudget = .standard) async throws -> Decision {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model))
-        let request = SessionRequest(text: text, rootKind: WorkflowKind.think, interface: .test, workingDirectory: workspace.root)
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model))
+        let request = SessionRequest(text: text, rootKind: ActorKind.thinker, interface: .test, workingDirectory: workspace.root)
         let result = await dispatcher.run(request, policy: SessionPolicy(budget: budget, workspaceRoots: [workspace.root], interactive: false))
         guard case .structured(let value)? = result.output else { throw FakeError("no decision") }
         return try value.decode(Decision.self)
@@ -237,7 +237,7 @@ enum EventRendererLike {
         let unsure = (0 ..< 6).map { _ in Pass(action: "tools", more: true) }
         let model = scripted(unsure + [Pass(action: "respond")])
         _ = try await think("hmm", in: workspace, model: model)
-        #expect(passes(model).count == ThinkerAgent.maxExtraPasses + 1)
+        #expect(passes(model).count == ThinkerActor.maxExtraPasses + 1)
         #expect(passes(model).last?.prompt.contains("Pass 3:") == true && passes(model).last?.prompt.contains("Pass 4:") == false)
     }
 
@@ -279,8 +279,8 @@ enum EventRendererLike {
 /// conversation, the facts and instructions in front of it; the code adds the resolved dates.
 @Suite struct DoubtedAnswerTests {
     func run(_ text: String, in workspace: Workspace, model: FakeModel, input: ThinkRequest) async throws -> Decision {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model))
-        let request = SessionRequest(text: text, rootKind: WorkflowKind.think, input: try JSONValue.encode(input), interface: .test, workingDirectory: workspace.root)
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model))
+        let request = SessionRequest(text: text, rootKind: ActorKind.thinker, input: try JSONValue.encode(input), interface: .test, workingDirectory: workspace.root)
         let result = await dispatcher.run(request, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
         guard case .structured(let value)? = result.output else { throw FakeError("no decision") }
         return try value.decode(Decision.self)

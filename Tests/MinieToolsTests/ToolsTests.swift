@@ -45,7 +45,7 @@ func run(
     prompter: (any PermissionPrompter)? = nil,
     text: String = "request"
 ) async -> SessionResult {
-    let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model, prompter: prompter))
+    let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model, prompter: prompter))
     return await dispatcher.run(SessionRequest(text: text, rootKind: kind, input: input, interface: .test), policy: policy)
 }
 
@@ -142,11 +142,11 @@ final class EditingPrompter: PermissionPrompter, Sendable {
     }
 }
 
-@Suite struct WorkflowTests {
+@Suite struct ChatBudgetAndChunkerTests {
     @Test func respondKeepsRecentHistoryWithinBudget() async throws {
         let model = FakeModel(contextTokens: 4000, respond: { _ in .text(["ok"]) })
         let history = (0 ..< 40).map { ChatTurn(role: $0 % 2 == 0 ? .user : .assistant, text: "turn \($0) " + String(repeating: "x", count: 300)) }
-        let result = await run(WorkflowKind.chat, input: try JSONValue.encode(ChatHandler.Input(history: history)), policy: SessionPolicy(), model: model, text: "latest?")
+        let result = await run(ActorKind.chat, input: try JSONValue.encode(ChatRequest(history: history)), policy: SessionPolicy(), model: model, text: "latest?")
         #expect(result.status == .completed)
         let prompt = try #require(model.requests.first { $0.templateID == "respond" }?.prompt)
         #expect(prompt.contains("turn 39"))

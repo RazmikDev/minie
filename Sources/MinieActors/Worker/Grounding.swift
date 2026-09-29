@@ -27,7 +27,7 @@ struct Grounding {
     }
 
     let tools: ToolRunner
-    let subagents: Subagents
+    let children: ChildActors
     /// Bytes the whole scratchpad may hold; grounding uses bounded shares of it.
     let observationBudget: Int
 
@@ -64,7 +64,7 @@ struct Grounding {
         // Read the definition site: questions like "what tables does SQLiteStore create" need its body.
         if let definition {
             let read = ToolCall(tool: .readFile, path: definition.path)
-            let limit = await subagents.rawLimit(share: (observationBudget - scratchpad.usedBytes) * 2 / 3)
+            let limit = await children.rawLimit(share: (observationBudget - scratchpad.usedBytes) * 2 / 3)
             if limit > 800 {
                 await tools.context.progress("Reading \((definition.path as NSString).lastPathComponent) from line \(definition.line)", kind: .tool)
                 if let observed = try? await tools.read(definition.path, from: max(1, definition.line - 3), maxBytes: limit) {
@@ -73,7 +73,7 @@ struct Grounding {
                 }
             }
         }
-        await subagents.condense(&scratchpad, goal: goal)
+        await children.condense(&scratchpad, goal: goal)
     }
 
     /// Whether `term` names an entry of the current folder ("Documentation"). Returns its path and whether it is a folder.

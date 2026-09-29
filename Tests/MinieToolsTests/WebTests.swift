@@ -175,9 +175,9 @@ final class FakeTransport: HTTPTransport, Sendable {
     }
 }
 
-@Suite struct WebAgentTests {
+@Suite struct WebWorkerTests {
     @Test func callVettingRejectsAddressesThatCannotBeFetched() {
-        let vet = CallVetting(workingDirectory: NSTemporaryDirectory(), allowed: Set(AgentTool.allCases))
+        let vet = CallVetting(workingDirectory: NSTemporaryDirectory(), allowed: Set(ActorTool.allCases))
         guard case .failure(let local) = vet.vet(ToolCall(tool: .fetchURL, query: "http://localhost:3000")) else { Issue.record("expected rejection"); return }
         #expect(local.reason.contains("does not fetch local addresses"))
         guard case .success = vet.vet(ToolCall(tool: .fetchURL, query: "https://example.com")) else { Issue.record("expected a pass"); return }

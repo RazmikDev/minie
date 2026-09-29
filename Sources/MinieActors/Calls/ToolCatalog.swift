@@ -4,7 +4,7 @@ import MinieTools
 
 /// Minie's tools as this session can use them, for `list_tools` (the model) and `minie tools` (the user).
 ///
-/// Nothing here is a list kept by hand: the catalog walks every tool the model can call (`AgentTool.allCases`), in
+/// Nothing here is a list kept by hand: the catalog walks every tool the model can call (`ActorTool.allCases`), in
 /// the family the tool declares, and asks the tool's own implementations (`MinieTool`) for their declared risk and
 /// their availability. A new tool shows up as soon as it is declared, with the status its risk gets in this
 /// session: at once, after the user approves it, or not at all and why.
@@ -94,7 +94,7 @@ public struct ToolCatalog: Codable, Sendable, Hashable {
 
     /// How a tool runs under `policy`, from the highest risk its implementations declare, by the rules the
     /// permission engine applies to that risk.
-    static func status(of tool: AgentTool, policy: SessionPolicy, sandbox: Bool) -> (Availability, String) {
+    static func status(of tool: ActorTool, policy: SessionPolicy, sandbox: Bool) -> (Availability, String) {
         let cannotAsk = "which this session cannot ask for (--non-interactive or no terminal)"
         switch tool.implementations.map(\.descriptor.maximumRisk).max() ?? .readOnly {
         case .readOnly:

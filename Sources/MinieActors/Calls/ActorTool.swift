@@ -5,7 +5,7 @@ import MinieTools
 /// The tools the worker may call, and the thinker may prepare for the chat's tools path, by the names the model uses.
 /// Each carries how it is called and what it does, so the schema, the prompt's tool list and the dispatch stay in
 /// step from one declaration.
-public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
+public enum ActorTool: String, CaseIterable, Codable, Sendable, Hashable {
     case listDirectory = "list_directory"
     case readFile = "read_file"
     case searchNames = "search_file_names"
@@ -99,14 +99,14 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
     /// calls: reads only, so nothing needs approval or ordering. `run_command` takes only commands the classifier
     /// finds read-only there (Git status, diffs and history among them); the vetting refuses any other.
     /// `list_tools` answers what Minie can do from the session itself.
-    static let lookupTools: [AgentTool] = [.listDirectory, .readFile, .searchNames, .searchContents, .fileInfo, .runCommand, .listTools]
+    static let lookupTools: [ActorTool] = [.listDirectory, .readFile, .searchNames, .searchContents, .fileInfo, .runCommand, .listTools]
 
     /// The tools a worker (and the selector picking for one) may be offered: all but `list_tools`, since the
     /// worker's prompt already lists its tools and a small model would spend a round looking them up.
-    static let workerTools: [AgentTool] = allCases.filter { $0 != .listTools }
+    static let workerTools: [ActorTool] = allCases.filter { $0 != .listTools }
 
     /// The tools offered to a worker; without change intent the file-changing ones are left out.
-    static func offered(mayChange: Bool) -> [AgentTool] {
+    static func offered(mayChange: Bool) -> [ActorTool] {
         workerTools.filter { mayChange || !$0.changesFiles }
     }
 

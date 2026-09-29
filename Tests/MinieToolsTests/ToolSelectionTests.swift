@@ -7,10 +7,10 @@ import Testing
 
 @Suite struct ToolGroupTests {
     @Test func workersAreOfferedTheMatchedGroupsAndTheFileTools() {
-        let offered = AgentTool.offered(for: WorkRequest(goal: "g", tools: ToolGroup.system.tools))
+        let offered = ActorTool.offered(for: WorkRequest(goal: "g", tools: ToolGroup.system.tools))
         #expect(offered == ToolGroup.files.tools + ToolGroup.system.tools)
-        #expect(AgentTool.offered(for: WorkRequest(goal: "g", tools: ToolGroup.changes.tools)).allSatisfy { !$0.changesFiles }, "change intent still gates file changes")
-        #expect(AgentTool.offered(for: WorkRequest(goal: "g")).count == AgentTool.offered(mayChange: false).count, "nothing matched: every allowed tool")
+        #expect(ActorTool.offered(for: WorkRequest(goal: "g", tools: ToolGroup.changes.tools)).allSatisfy { !$0.changesFiles }, "change intent still gates file changes")
+        #expect(ActorTool.offered(for: WorkRequest(goal: "g")).count == ActorTool.offered(mayChange: false).count, "nothing matched: every allowed tool")
     }
 }
 
@@ -54,13 +54,13 @@ import Testing
 
 @Suite struct ToolSelectionTests {
     func run(_ kind: TaskKind, _ text: String, input: some Encodable, in workspace: Workspace, model: StepModel, budget: ExecutionBudget = .standard) async -> SessionResult {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model))
         let request = SessionRequest(text: text, rootKind: kind, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(request, policy: SessionPolicy(budget: budget, workspaceRoots: [workspace.root], interactive: false))
     }
 
     func think(_ text: String, in workspace: Workspace, model: StepModel, budget: ExecutionBudget = .standard) async throws -> (Decision, [ModelRequest]) {
-        let result = await run(WorkflowKind.think, text, input: ThinkRequest(), in: workspace, model: model, budget: budget)
+        let result = await run(ActorKind.thinker, text, input: ThinkRequest(), in: workspace, model: model, budget: budget)
         return (try #require(result.output?.decoded(Decision.self)), model.model.requests)
     }
 
@@ -72,7 +72,7 @@ import Testing
     @Test func theSelectorReturnsToolNamesFromOnePick() async throws {
         let workspace = try Workspace()
         let model = StepModel([], decide: Self.decide("tools", goal: "", calls: [StepModel.call("read_file", "README.md"), StepModel.call("run_command", ".")]))
-        let result = await run(WorkflowKind.selectTools, "q", input: ToolSelectRequest(query: "show README.md and the latest commits"), in: workspace, model: model)
+        let result = await run(ActorKind.toolsSelector, "q", input: ToolSelectRequest(query: "show README.md and the latest commits"), in: workspace, model: model)
         #expect(result.output?.decoded(ToolSelection.self)?.tools == [.readFile, .runCommand])
         let picks = model.model.requests.filter { $0.templateID == "tools.select" }
         #expect(picks.count == 1)
@@ -80,7 +80,7 @@ import Testing
         #expect(prompt.contains("files (") && prompt.contains("commands (running a command-line program: Git") && prompt.contains("- run_command:"), "tools are listed by group")
         #expect(!prompt.contains("create_file"), "no change tools without change intent")
         let changing = StepModel([], decide: Self.decide("tools", goal: "", calls: []))
-        _ = await run(WorkflowKind.selectTools, "q", input: ToolSelectRequest(query: "create notes.md", mayChange: true), in: workspace, model: changing)
+        _ = await run(ActorKind.toolsSelector, "q", input: ToolSelectRequest(query: "create notes.md", mayChange: true), in: workspace, model: changing)
         #expect(changing.model.requests.first?.prompt.contains("- create_file:") == true)
     }
 
@@ -118,10 +118,10 @@ import Testing
     }
 }
 
-@Suite struct WorkerAgentTests {
+@Suite struct WorkerActorTests {
     func work(_ request: WorkRequest, in workspace: Workspace, model: StepModel) async -> SessionResult {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
-        let session = SessionRequest(text: request.goal, rootKind: WorkflowKind.worker, input: (try? JSONValue.encode(request)) ?? .null, interface: .test, workingDirectory: workspace.root)
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model))
+        let session = SessionRequest(text: request.goal, rootKind: ActorKind.worker, input: (try? JSONValue.encode(request)) ?? .null, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(session, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
     }
 
@@ -131,7 +131,7 @@ import Testing
         let model = StepModel([], decide: ["calls": [StepModel.call("run_command", ".")]])
         _ = await work(WorkRequest(goal: "Show the latest commits"), in: workspace, model: model)
         #expect(model.model.requests.filter { $0.templateID == "tools.select" }.count == 1)
-        let step = try #require(model.model.requests.first { $0.templateID == "agent.step" })
+        let step = try #require(model.model.requests.first { $0.templateID == "worker.step" })
         #expect(step.prompt.contains("run_command(path, command)") && step.prompt.contains("read_file(path, query)"))
         #expect(!step.prompt.contains("current_time()"), "tools the task does not need are not offered")
     }
@@ -147,7 +147,7 @@ import Testing
         let result = await work(WorkRequest(goal: "Compare A.md and B.md"), in: workspace, model: model)
         let templates = model.model.requests.map(\.templateID)
         #expect(templates.filter { $0 == "tools.select" }.count == 1, "sub-workers inherit the selection: \(templates)")
-        let steps = model.model.requests.filter { $0.templateID == "agent.step" }
+        let steps = model.model.requests.filter { $0.templateID == "worker.step" }
         #expect(steps.first?.prompt.contains("choose split") == true, "the parent is offered a split without any wording rule")
         #expect(steps.contains { $0.prompt.contains("G Read A.md") } && steps.contains { $0.prompt.contains("G Read B.md") })
         let report = try #require(result.output?.decoded(WorkReport.self))
@@ -162,15 +162,15 @@ import Testing
         try workspace.write("notes.md", "Git is mentioned here, and run_command too.\n")
         let model = StepModel([])
         _ = await work(WorkRequest(goal: "Inspect Git status using run_command"), in: workspace, model: model)
-        let step = try #require(model.model.requests.first { $0.templateID == "agent.step" })
+        let step = try #require(model.model.requests.first { $0.templateID == "worker.step" })
         #expect(!step.prompt.contains("search_file_contents(., \"Git\")") && !step.prompt.contains("\"run_command\""))
     }
 }
 
 @Suite struct WorkerBoundaryTests {
     func work(_ request: WorkRequest, in workspace: Workspace, model: StepModel) async -> SessionResult {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
-        let session = SessionRequest(text: request.goal, rootKind: WorkflowKind.worker, input: (try? JSONValue.encode(request)) ?? .null, interface: .test, workingDirectory: workspace.root)
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model))
+        let session = SessionRequest(text: request.goal, rootKind: ActorKind.worker, input: (try? JSONValue.encode(request)) ?? .null, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(session, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
     }
 
@@ -184,7 +184,7 @@ import Testing
             StepModel.step("search_file_contents", ".", "SlotPool"),
         ])
         let result = await work(WorkRequest(goal: "Where is SlotPool defined?"), in: workspace, model: model)
-        let steps = model.model.requests.filter { $0.templateID == "agent.step" }
+        let steps = model.model.requests.filter { $0.templateID == "worker.step" }
         #expect(steps.count >= 2)
         #expect(steps[1].prompt.contains("Not run: \"create_file\" is not something to search for"))
         let report = try #require(result.output?.decoded(WorkReport.self))
@@ -196,12 +196,12 @@ import Testing
     @Test func fileContentSeesFactsNotRecords() async throws {
         let workspace = try Workspace()
         let prompter = ScriptedPrompter([.allow(.once)])
-        let model = StepModel([StepModel.round(AgentChangeTests.call("create_file", "notes.md"))], content: "# Notes\n")
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model, prompter: prompter))
+        let model = StepModel([StepModel.round(WorkerChangeTests.call("create_file", "notes.md"))], content: "# Notes\n")
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model, prompter: prompter))
         let request = WorkRequest(goal: "Create notes.md", mayChange: true)
         var policy = SessionPolicy(workspaceRoots: [workspace.root])
         policy.interactive = true
-        _ = await dispatcher.run(SessionRequest(text: request.goal, rootKind: WorkflowKind.worker, input: try JSONValue.encode(request), interface: .test, workingDirectory: workspace.root), policy: policy)
+        _ = await dispatcher.run(SessionRequest(text: request.goal, rootKind: ActorKind.worker, input: try JSONValue.encode(request), interface: .test, workingDirectory: workspace.root), policy: policy)
         let content = try #require(model.model.requests.first { $0.templateID == "worker.content" }?.prompt)
         #expect(!content.contains("\nS ") && !content.contains("S done"))
         #expect(try workspace.read("notes.md") == "# Notes\n")
@@ -212,13 +212,13 @@ import Testing
     @Test func pathsOutsideTheWorkspacePassOnlyWhenNamed() throws {
         let workspace = try Workspace()
         let parent = (workspace.root as NSString).deletingLastPathComponent
-        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root], request: "Tell me the size of the directory")
+        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root], request: "Tell me the size of the directory")
         guard case .failure(let rejection) = vet.vet(ToolCall(tool: .fileInfo, path: parent)) else { Issue.record("the parent folder passed"); return }
         #expect(rejection.reason.contains("outside the current folder"))
-        let named = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root], request: "what is in \(parent)?")
+        let named = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root], request: "what is in \(parent)?")
         #expect((try? named.vet(ToolCall(tool: .fileInfo, path: parent)).get()) != nil, "a path the user typed passes")
         let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        let downloads = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root], request: "what is in my Downloads folder?")
+        let downloads = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root], request: "what is in my Downloads folder?")
         #expect(downloads.isNamed((home as NSString).appendingPathComponent("Downloads")))
         #expect(!downloads.isNamed(home), "the home folder itself is not named by my Downloads")
     }
@@ -227,12 +227,12 @@ import Testing
         let workspace = try Workspace()
         try workspace.write("NewFile.md", "# New File")
         let prompter = ScriptedPrompter([.allow(.once)])
-        let model = StepModel([StepModel.round(AgentChangeTests.call("append_text", "NewFile.md", content: "Hello, world!"))])
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model, prompter: prompter))
+        let model = StepModel([StepModel.round(WorkerChangeTests.call("append_text", "NewFile.md", content: "Hello, world!"))])
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model, prompter: prompter))
         let request = WorkRequest(goal: "Add a hello world message to NewFile.md", mayChange: true)
         var policy = SessionPolicy(workspaceRoots: [workspace.root])
         policy.interactive = true
-        _ = await dispatcher.run(SessionRequest(text: request.goal, rootKind: WorkflowKind.worker, input: try JSONValue.encode(request), interface: .test, workingDirectory: workspace.root), policy: policy)
+        _ = await dispatcher.run(SessionRequest(text: request.goal, rootKind: ActorKind.worker, input: try JSONValue.encode(request), interface: .test, workingDirectory: workspace.root), policy: policy)
         #expect(try workspace.read("NewFile.md") == "# New File\nHello, world!\n")
         #expect(prompter.requests.map(\.toolName) == ["text.append"])
         #expect(prompter.requests.first?.preview == "Hello, world!", "the user approves the exact text added")
@@ -252,7 +252,7 @@ import Testing
     @Test func theParentFolderIsNotNamedByTheWorkspacePath() throws {
         let workspace = try Workspace()
         let parent = (workspace.root as NSString).deletingLastPathComponent
-        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root],
+        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root],
                               request: "Tell me the size of the directory\nFind the size of the directory at \(workspace.root).")
         #expect(!vet.isNamed(parent))
         #expect((try? vet.vet(ToolCall(tool: .fileInfo, path: parent)).get()) == nil)
@@ -302,7 +302,7 @@ import Testing
 
     @Test func vettingFixesTheDatesAndKnowsWhatIsReadOnly() throws {
         let workspace = try Workspace()
-        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(AgentTool.allCases), roots: [workspace.root])
+        let vet = CallVetting(workingDirectory: workspace.root, allowed: Set(ActorTool.allCases), roots: [workspace.root])
         let log = try vet.vet(ToolCall(tool: .runCommand, command: ["git", "log", "--since=2026-09-28"])).get()
         #expect(log.command == ["git", "log", "--since=2026-09-28 00:00"])
         #expect(vet.isReadOnlyCommand(log))

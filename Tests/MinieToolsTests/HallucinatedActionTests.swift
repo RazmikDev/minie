@@ -9,7 +9,7 @@ import Testing
 /// later turns trusted that claim ("the file is named new_markdown.md").
 @Suite struct HallucinatedActionTests {
     func run(_ kind: TaskKind, _ text: String, in workspace: Workspace, model: FakeModel, input: JSONValue = .null) async -> SessionResult {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model))
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model))
         let request = SessionRequest(text: text, rootKind: kind, input: input, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(request, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
     }
@@ -32,7 +32,7 @@ import Testing
     @Test func aChangeRequestIsDelegatedEvenWhenTheModelSaysRespond() async throws {
         let workspace = try Workspace()
         let model = StepModel([], decide: Self.verdict("respond", changesMac: true))
-        let decided = try decision(await run(WorkflowKind.think, "Create a new markdown file", in: workspace, model: model.model, input: Self.workedBefore))
+        let decided = try decision(await run(ActorKind.thinker, "Create a new markdown file", in: workspace, model: model.model, input: Self.workedBefore))
         #expect(decided.kind == .worker)
         #expect(decided.work?.mayChange == true)
         #expect(decided.reason == "change request")
@@ -42,7 +42,7 @@ import Testing
         let workspace = try Workspace()
         let quick: JSONValue = ["action": "tools", "calls": [["tool": "list_directory", "path": ".", "query": ""]], "goal": "", "changes_mac": true]
         let model = StepModel([], decide: quick)
-        let decided = try decision(await run(WorkflowKind.think, "Create a notes folder", in: workspace, model: model.model, input: Self.workedBefore))
+        let decided = try decision(await run(ActorKind.thinker, "Create a notes folder", in: workspace, model: model.model, input: Self.workedBefore))
         #expect(decided.kind == .worker)
     }
 
@@ -50,7 +50,7 @@ import Testing
     @Test func theModelsChangeReadingIsTheChangeIntent() async throws {
         let workspace = try Workspace()
         let model = StepModel([], decide: Self.verdict("respond", changesMac: true))
-        let decided = try decision(await run(WorkflowKind.think, "I need you add a hello world message there", in: workspace, model: model.model, input: Self.workedBefore))
+        let decided = try decision(await run(ActorKind.thinker, "I need you add a hello world message there", in: workspace, model: model.model, input: Self.workedBefore))
         #expect(decided.kind == .worker)
         #expect(decided.work?.mayChange == true)
     }
@@ -58,7 +58,7 @@ import Testing
     @Test func aChangeVerbWithoutFileWordingStillAnswersDirectly() async throws {
         let workspace = try Workspace()
         let model = StepModel([], decide: Self.verdict("respond"))
-        let decided = try decision(await run(WorkflowKind.think, "write a haiku about autumn", in: workspace, model: model.model, input: Self.workedBefore))
+        let decided = try decision(await run(ActorKind.thinker, "write a haiku about autumn", in: workspace, model: model.model, input: Self.workedBefore))
         #expect(decided.kind == .respond, "a haiku is not a change on the Mac")
     }
 
@@ -72,7 +72,7 @@ import Testing
             ChatTurn(role: .user, text: "Create a new markdown file"),
             ChatTurn(role: .assistant, text: "Done."),
         ]))
-        _ = await run(WorkflowKind.think, "what is the name of that file?", in: workspace, model: model.model, input: input)
+        _ = await run(ActorKind.thinker, "what is the name of that file?", in: workspace, model: model.model, input: input)
         let request = try #require(model.model.requests.first { $0.templateID == "think.decide" })
         #expect(request.prompt.contains("Assistant: 964 MB."))
         #expect(request.prompt.contains("Assistant (answered without checking the Mac): Done."))
@@ -84,10 +84,10 @@ import Testing
         let workspace = try Workspace()
         try workspace.write("a.txt", "hello\n")
         var session = ChatSession()
-        let direct = await run(WorkflowKind.chat, "hi", in: workspace, model: FakeModel(reply: "Hello!"))
+        let direct = await run(ActorKind.chat, "hi", in: workspace, model: FakeModel(reply: "Hello!"))
         session.record(message: "hi", result: direct)
         let quick: JSONValue = ["action": "tools", "calls": [["tool": "read_file", "path": "a.txt", "query": ""]], "goal": "", "changes_mac": false]
-        let worked = await run(WorkflowKind.chat, "what is in a.txt?", in: workspace, model: StepModel([], decide: quick).model, input: try JSONValue.encode(session.input()))
+        let worked = await run(ActorKind.chat, "what is in a.txt?", in: workspace, model: StepModel([], decide: quick).model, input: try JSONValue.encode(session.input()))
         session.record(message: "what is in a.txt?", result: worked)
         #expect(session.history.filter { $0.role == .assistant }.map(\.checked) == [false, true])
     }
@@ -96,7 +96,7 @@ import Testing
     @Test func directAnswersMayNotClaimActions() async throws {
         let workspace = try Workspace()
         let model = FakeModel(reply: "ok")
-        _ = await run(WorkflowKind.chat, "hi", in: workspace, model: model)
+        _ = await run(ActorKind.chat, "hi", in: workspace, model: model)
         let instructions = try #require(model.requests.first { $0.templateID == "respond" }?.instructions)
         #expect(instructions.contains("Never say or imply"))
         #expect(instructions.contains("never say you have"))
@@ -115,9 +115,9 @@ import Testing
     @Test func aRefusedChangeIsReportedAsNotMade() async throws {
         let workspace = try Workspace()
         let decide: JSONValue = ["action": "worker", "calls": [], "goal": "Create notes.md", "changes_mac": true]
-        let model = StepModel([StepModel.round(AgentChangeTests.call("create_file", "notes.md", content: "# Notes\n"))], decide: decide)
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
-        let request = SessionRequest(text: "Create a new markdown file", rootKind: WorkflowKind.chat, interface: .test, workingDirectory: workspace.root)
+        let model = StepModel([StepModel.round(WorkerChangeTests.call("create_file", "notes.md", content: "# Notes\n"))], decide: decide)
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model))
+        let request = SessionRequest(text: "Create a new markdown file", rootKind: ActorKind.chat, interface: .test, workingDirectory: workspace.root)
         _ = await dispatcher.run(request, policy: SessionPolicy(workspaceRoots: [workspace.root], interactive: false))
         #expect(!FileManager.default.fileExists(atPath: workspace.root + "/notes.md"))
         let reply = try #require(model.model.requests.last { $0.templateID == "chat.reply" }?.prompt)

@@ -1,7 +1,7 @@
 import Foundation
 import MinieCore
 
-/// Facts an extraction subagent kept from one large text (`worker.extract`).
+/// Facts an extractor kept from one large text (`worker.extract`).
 struct ExtractOutput: Codable, Hashable, Sendable {
     struct Fact: Codable, Hashable, Sendable {
         var fact: String

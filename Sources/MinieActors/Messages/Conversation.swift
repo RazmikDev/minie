@@ -1,7 +1,18 @@
 import Foundation
 import MinieCore
 
-/// One exchange of a conversation, as an interface keeps it and the roots read it.
+/// Interface → chat: the conversation so far. The new message is the session request itself; a one-time request is a
+/// chat with an empty conversation.
+public struct ChatRequest: Codable, Sendable {
+    /// The whole chat, oldest first; assistant turns carry the results they were answered from.
+    @Default public var history: [ChatTurn]
+
+    public init(history: [ChatTurn] = []) {
+        self.history = history
+    }
+}
+
+/// One exchange of a conversation, as an interface keeps it and the actors read it.
 public struct ChatTurn: Codable, Sendable, Hashable {
     public enum Role: String, Codable, Sendable { case user, assistant }
     public var role: Role

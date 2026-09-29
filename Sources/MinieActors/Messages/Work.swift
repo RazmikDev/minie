@@ -1,8 +1,8 @@
 import Foundation
 import MinieCore
 
-// Typed messages between the roots (chat agent, headless respond), the thinker, the worker and extraction
-// subagents. Codable on the wire (task input and output); rendered into prompts as one-line records so each costs
+// Typed messages between the actors: the chat, the thinker, the worker, the tools selector and the extractor.
+// Codable on the wire (task input and output); rendered into prompts as one-line records so each costs
 // a few tokens:
 //   G <goal>                 W <context the worker needs>
 //   F <fact> @<source>       C <change made>        R <command run>    P <problem>
@@ -16,13 +16,13 @@ public struct WorkRequest: Codable, Sendable, Hashable {
     /// The user asked for changes (create, move, edit, run).
     @Default public var mayChange: Bool
     /// Tools already selected for this task (a parent worker passes its own); empty means the worker asks the
-    /// `ToolsSelector`. The file tools are always offered on top.
-    @Default public var tools: [AgentTool]
+    /// tools selector. The file tools are always offered on top.
+    @Default public var tools: [ActorTool]
     /// Part of a parent worker's split. A subtask is done directly: it never splits again, so the work cannot
     /// multiply (a sub-worker splitting into three more re-read the same files many times).
     @Default public var isSubtask: Bool
 
-    public init(goal: String, context: [String] = [], mayChange: Bool = false, tools: [AgentTool] = [], isSubtask: Bool = false) {
+    public init(goal: String, context: [String] = [], mayChange: Bool = false, tools: [ActorTool] = [], isSubtask: Bool = false) {
         self.goal = goal
         self.context = context
         self.mayChange = mayChange

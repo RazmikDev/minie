@@ -25,7 +25,7 @@ public struct TaskContext: Sendable {
     // MARK: Events
 
     /// User-visible progress summary. Never hidden reasoning. `kind` says whether it is a thought, a tool call or
-    /// an agent step, so interfaces can render them distinctly.
+    /// an actor's step, so interfaces can render them distinctly.
     public func progress(_ message: String, kind: StepKind = .note) async {
         await dispatcher.emit(.progress(message: message, kind: kind), taskID: task.id, sessionID: sessionID)
     }
@@ -121,7 +121,7 @@ public struct TaskContext: Sendable {
 
     /// Every generation: an available model, one reserved generation, the model slot, and a time limit.
     ///
-    /// The model serves one generation at a time (one model slot); every agent's request queues for it. Two rules
+    /// The model serves one generation at a time (one model slot); every actor's request queues for it. Two rules
     /// keep that queue moving: a generation that exceeds `generationTimeout` is abandoned and frees the slot (it
     /// fails as a transient timeout), and a busy model (another session, the framework's own queue) is retried
     /// with backoff outside the slot, so waiting never holds it. The budget is charged once per generation,
@@ -307,7 +307,7 @@ public struct TaskContext: Sendable {
         try await dispatcher.runChildren(specs, parentID: task.id, sessionID: sessionID)
     }
 
-    /// Runs one child (a delegated role, a subagent) and returns its terminal result.
+    /// Runs one child (a delegated actor, an extractor) and returns its terminal result.
     public func runChild(_ spec: TaskSpec) async throws -> TaskResult {
         try await runChildren([spec])[spec.key] ?? .failed(TaskFailure(.dependencyFailed, "The child task '\(spec.key)' produced no result."))
     }

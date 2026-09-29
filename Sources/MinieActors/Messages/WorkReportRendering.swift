@@ -4,7 +4,7 @@ import Foundation
 // remaining bytes in order, so a bounded rendering keeps what was actually found.
 
 extension WorkReport {
-    /// Record lines for the next agent: the compact form the worker's own prompts and memory-rendering read.
+    /// Record lines for the next actor: the compact form the worker's own prompts and memory-rendering read.
     func rendered(limit: Int) -> String {
         var lines = ["S \(status.rawValue)"]
         if let conclusion, !conclusion.isEmpty { lines.append("A \(conclusion.singleLine)") }
@@ -17,7 +17,7 @@ extension WorkReport {
         return lines.joined(separator: "\n")
     }
 
-    /// Labeled rendering for the chat agent's reply prompt (the human boundary): the small model misreads
+    /// Labeled rendering for the chat's reply prompt (the human boundary): the small model misreads
     /// single-letter records there. Empty sections are omitted. When a change was asked for (`changeAsked`) and
     /// none happened, the reply is told so explicitly; for a question it would only be noise the model repeats.
     func forReply(limit: Int, changeAsked: Bool = false) -> String {

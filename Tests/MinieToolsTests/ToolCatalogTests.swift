@@ -17,7 +17,7 @@ import Testing
         }
     }
 
-    func entry(_ tool: AgentTool, in catalog: ToolCatalog) throws -> ToolCatalog.Entry {
+    func entry(_ tool: ActorTool, in catalog: ToolCatalog) throws -> ToolCatalog.Entry {
         try #require(catalog.families.flatMap(\.tools).first { $0.name == tool.rawValue })
     }
 
@@ -25,12 +25,12 @@ import Testing
     @Test func everyDeclaredToolIsListedOnceInItsFamily() async throws {
         let catalog = await catalog(interactive)
         let listed = catalog.families.flatMap { family in family.tools.map { (family: family.name, tool: $0.name) } }
-        #expect(listed.map(\.tool).sorted() == AgentTool.allCases.map(\.rawValue).sorted())
+        #expect(listed.map(\.tool).sorted() == ActorTool.allCases.map(\.rawValue).sorted())
         for (family, tool) in listed {
-            #expect(AgentTool(rawValue: tool)?.family.rawValue == family, "\(tool) is listed in the family it declares")
+            #expect(ActorTool(rawValue: tool)?.family.rawValue == family, "\(tool) is listed in the family it declares")
             #expect(catalog.text.contains(tool))
         }
-        #expect(ToolGroup.allCases.flatMap(\.tools).count == AgentTool.allCases.count, "families are derived, so none is missed or doubled")
+        #expect(ToolGroup.allCases.flatMap(\.tools).count == ActorTool.allCases.count, "families are derived, so none is missed or doubled")
     }
 
     @Test func statusesFollowTheSessionsSettings() async throws {
@@ -77,9 +77,9 @@ import Testing
 
     /// The meta-tool is one of the thinker's lookups; the worker's prompt already lists its own tools.
     @Test func listToolsIsALookupNotAWorkerTool() {
-        #expect(AgentTool.lookupTools.contains(.listTools))
-        #expect(!AgentTool.workerTools.contains(.listTools))
-        #expect(!AgentTool.offered(for: WorkRequest(goal: "g", mayChange: true)).contains(.listTools))
+        #expect(ActorTool.lookupTools.contains(.listTools))
+        #expect(!ActorTool.workerTools.contains(.listTools))
+        #expect(!ActorTool.offered(for: WorkRequest(goal: "g", mayChange: true)).contains(.listTools))
     }
 
     /// "What can you do?" end to end: the thinker's lookup calls list_tools, and the reply is written from the
@@ -89,8 +89,8 @@ import Testing
         let verdict: JSONValue = ["needs": "", "known": "", "missing": "", "changes_mac": false, "action": "tools", "goal": "List Minie's tools and what each can do in this session",
                                   "think_more": false, "calls": [StepModel.call("list_tools")]]
         let model = StepModel([], decide: verdict)
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
-        let request = SessionRequest(text: "what can you do?", rootKind: WorkflowKind.chat, interface: .test, workingDirectory: workspace.root)
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model))
+        let request = SessionRequest(text: "what can you do?", rootKind: ActorKind.chat, interface: .test, workingDirectory: workspace.root)
         let result = await dispatcher.run(request, policy: SessionPolicy(offline: true, workspaceRoots: [workspace.root], interactive: false))
         #expect(result.status == .completed)
         let templates = model.model.requests.map(\.templateID)

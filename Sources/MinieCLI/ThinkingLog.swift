@@ -3,9 +3,9 @@ import MinieCore
 
 /// The thinking log: what was read, searched and decided, as dim lines hanging off a bar at the left, so the
 /// answer that follows at the margin in full intensity is unmistakably the answer. Each kind of step has its own
-/// mark: ◦ a thought, ▸ a tool call, ◆ an agent step, ◇ a decision (where control goes next), ● a model
+/// mark: ◦ a thought, ▸ a tool call, ◆ an actor's step, ◇ a decision (where control goes next), ● a model
 /// generation, · anything else; ↳ and ↲ mark an actor starting a child and the child returning. Steps of a child
-/// actor (the thinker, a worker, a subagent) are indented under the actor that started it, so the log reads as the
+/// actor (the thinker, a worker, an extractor) are indented under the actor that started it, so the log reads as the
 /// stack of who did what.
 enum ThinkingLog {
     static let bar = "│ "
@@ -18,7 +18,7 @@ enum ThinkingLog {
         switch kind {
         case .thought: Style.dim("◦")
         case .tool: Style.cyan("▸")
-        case .agent: Style.magenta("◆")
+        case .actor: Style.magenta("◆")
         case .decision: Style.bold(Style.magenta("◇"))
         case .note: Style.dim("·")
         }

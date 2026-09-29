@@ -2,12 +2,12 @@ import Foundation
 import MinieCore
 
 /// The worker (ADR-0004, ADR-0005, ADR-0008, ADR-0011): takes a task and solves it, the same way whatever the
-/// task is about. Its context is only the `WorkRequest`, never the conversation. It asks the `ToolsSelector` which
+/// task is about. Its context is only the `WorkRequest`, never the conversation. It asks the tools selector which
 /// tools the task needs (a parent's selection is inherited), grounds itself deterministically, then reasons in
 /// rounds whose calls cross the vetting gate and run in parallel through the dispatcher. The model may hand
-/// independent parts to sub-workers (`split`); large outputs are condensed by extraction subagents, and a context
+/// independent parts to sub-workers (`split`); large outputs are condensed by extractors, and a context
 /// monitor hands the unresolved rest to fresh sub-workers when working memory runs short.
-final class WorkerAgent: LocalAgent, @unchecked Sendable {
+final class WorkerActor: LocalActor, @unchecked Sendable {
     static let maxRounds = 5
     /// The harness plans subtasks once the scratchpad passes this share of its budget.
     static let pressureRatio = 0.7
@@ -15,29 +15,29 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
     private(set) var request: WorkRequest
     let tools: ToolRunner
     let grounding: Grounding
-    let subagents: Subagents
+    let children: ChildActors
     /// The scratchpad (observations) shares roughly 40 % of the context window across all rounds.
     let observationBudget: Int
     /// The gate every call crosses before it runs.
     private(set) var vetting: CallVetting
     /// What the worker may call: the selected tools plus the file tools, within its change intent.
-    private(set) var offered: [AgentTool]
+    private(set) var offered: [ActorTool]
     private var scratchpad = Scratchpad()
 
     init(_ context: TaskContext, request: WorkRequest) async {
         let contextTokens = await context.contextSize()
         self.request = request
         tools = ToolRunner(context)
-        // An extraction subagent can read about half of its own fresh context window.
-        subagents = Subagents(context: context, extractCapacity: TokenEstimate.bytes(forTokens: contextTokens / 2))
+        // An extractor can read about half of its own fresh context window.
+        children = ChildActors(context: context, extractCapacity: TokenEstimate.bytes(forTokens: contextTokens / 2))
         observationBudget = TokenEstimate.bytes(forTokens: contextTokens * 2 / 5)
-        grounding = Grounding(tools: tools, subagents: subagents, observationBudget: observationBudget)
-        offered = AgentTool.offered(for: request)
+        grounding = Grounding(tools: tools, children: children, observationBudget: observationBudget)
+        offered = ActorTool.offered(for: request)
         vetting = Self.vetting(context, request: request, offered: offered)
         super.init(context, role: context.task.depth > 1 ? "Sub-worker" : "Worker")
     }
 
-    private static func vetting(_ context: TaskContext, request: WorkRequest, offered: [AgentTool]) -> CallVetting {
+    private static func vetting(_ context: TaskContext, request: WorkRequest, offered: [ActorTool]) -> CallVetting {
         CallVetting(workingDirectory: context.workingDirectory,
                     allowed: Set(offered).intersection(CallVetting.allowed(mayChange: request.mayChange, readOnly: false)),
                     roots: context.policy.workspaceRoots,
@@ -79,15 +79,15 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
 
     // MARK: Tools
 
-    /// Asks the `ToolsSelector` which tools this task needs, unless a parent already selected them or the budget
+    /// Asks the tools selector which tools this task needs, unless a parent already selected them or the budget
     /// cannot pay for it (then every tool the change intent allows is offered, as before).
     private func selectTools() async {
         guard request.tools.isEmpty, await affords(generations: 1, reserve: 3) else { return }
-        let selected = try? await delegate(WorkflowKind.selectTools, key: "select", title: "Select tools",
+        let selected = try? await delegate(ActorKind.toolsSelector, key: "select", title: "Select tools",
                                            input: ToolSelectRequest(query: goal, mayChange: request.mayChange), as: ToolSelection.self)
         guard let tools = selected?.output?.tools, !tools.isEmpty else { return }
         request.tools = tools
-        offered = AgentTool.offered(for: request)
+        offered = ActorTool.offered(for: request)
         vetting = Self.vetting(context, request: request, offered: offered)
     }
 
@@ -102,13 +102,13 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
 
             // Context monitor: when working memory runs short, plan the unresolved rest as subtasks for fresh
             // workers instead of squeezing more into this context (once per worker).
-            if !planned, maySplit, Double(scratchpad.usedBytes) > Double(observationBudget) * Self.pressureRatio, await subagents.canSplit(count: 1) {
+            if !planned, maySplit, Double(scratchpad.usedBytes) > Double(observationBudget) * Self.pressureRatio, await children.canSplit(count: 1) {
                 planned = true
-                await context.progress("Working memory \(scratchpad.usedBytes * 100 / max(1, observationBudget))% full; planning subtasks", kind: .agent)
-                if let subtasks = await subagents.plan(request, known: scratchpad.knownFacts(limit: 1_200)) {
+                await context.progress("Working memory \(scratchpad.usedBytes * 100 / max(1, observationBudget))% full; planning subtasks", kind: .actor)
+                if let subtasks = await children.plan(request, known: scratchpad.knownFacts(limit: 1_200)) {
                     await decided("hand the rest to \(subtasks.count) sub-worker\(subtasks.count == 1 ? "" : "s")")
                     scratchpad.abbreviateRawOutputs()
-                    scratchpad.append(contentsOf: await subagents.runSubtasks(subtasks, parent: request))
+                    scratchpad.append(contentsOf: await children.runSubtasks(subtasks, parent: request))
                     continue
                 }
             }
@@ -119,7 +119,7 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
 
             // The model may hand independent parts to sub-workers whenever the tree and budget allow it; the step
             // prompt tells it never to split one lookup or work on a single file.
-            let splittable = maySplit ? await subagents.canSplit(count: 1) : false
+            let splittable = maySplit ? await children.canSplit(count: 1) : false
             guard let decision = try await decide(canSplit: splittable) else { break }
             switch decision.action {
             case .answer:
@@ -130,13 +130,13 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
                 return decision.thoughtText
             case .split:
                 let subtasks = decision.namedSubtasks
-                guard splittable, !subtasks.isEmpty, await subagents.canSplit(count: subtasks.count) else {
+                guard splittable, !subtasks.isEmpty, await children.canSplit(count: subtasks.count) else {
                     await stop(subtasks.isEmpty ? "the model proposed no tool call." : "the budget does not allow more subtasks.")
                     return nil
                 }
                 if !decision.thoughtText.isEmpty { await context.progress(decision.thoughtText, kind: .thought) }
                 await decided("split into \(subtasks.count) sub-worker\(subtasks.count == 1 ? "" : "s") (round \(round))")
-                scratchpad.append(contentsOf: await subagents.runSubtasks(subtasks, parent: request))
+                scratchpad.append(contentsOf: await children.runSubtasks(subtasks, parent: request))
             case .callTools:
                 let proposed = decision.runnableCalls
                 let rejectedBefore = scratchpad.rejections
@@ -150,7 +150,7 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
                 }
                 if !decision.thoughtText.isEmpty { await context.progress(decision.thoughtText, kind: .thought) }
                 await decided("tools (round \(round))")
-                let share = await subagents.rawLimit(share: max(400, remaining / calls.count))
+                let share = await children.rawLimit(share: max(400, remaining / calls.count))
                 // Order matters only when something may change; read-only commands (git status and git log
                 // together) run in parallel like any other read.
                 if calls.contains(where: { $0.tool.isMutating && !vetting.isReadOnlyCommand($0) }) {
@@ -158,7 +158,7 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
                 } else {
                     try await runInParallel(calls, share: share, thought: decision.thoughtText)
                 }
-                await subagents.condense(&scratchpad, goal: goal)
+                await children.condense(&scratchpad, goal: goal)
                 if round == Self.maxRounds { await decided("stop: all \(Self.maxRounds) rounds used") }
             }
         }

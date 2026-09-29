@@ -13,7 +13,7 @@ struct Observation {
     var text: String
     /// The model's thought for the round that produced this observation, if any.
     var thought: String?
-    /// Facts an extraction subagent kept from a large output; `text` then holds their record lines.
+    /// Facts an extractor kept from a large output; `text` then holds their record lines.
     var facts: [Finding]?
     /// Default source for facts from this observation (a path or tool name).
     var source: String?
@@ -39,7 +39,7 @@ struct Observation {
         }
     }
 
-    /// A raw tool output large enough to be worth a subagent and not yet condensed.
+    /// A raw tool output large enough to be worth an extractor and not yet condensed.
     var needsCondensing: Bool {
         facts == nil && call != nil && !failed && !isStructured && text.utf8.count > Scratchpad.condenseThreshold
     }
@@ -57,7 +57,7 @@ struct Observation {
 /// and the calls already made. Bounded by compaction; rendered as the step prompt's data blocks and, at the end,
 /// as the `WorkReport`.
 struct Scratchpad {
-    /// Outputs larger than this go to an extraction subagent (when the budget allows).
+    /// Outputs larger than this go to an extractor (when the budget allows).
     static let condenseThreshold = 1_200
 
     private(set) var observations: [Observation] = []
@@ -117,10 +117,10 @@ struct Scratchpad {
 
     /// Every early stop is a warning, never silent.
     mutating func stop(_ reason: String) {
-        warn("agentStopped", "Stopped gathering information early: \(reason)")
+        warn("workerStopped", "Stopped gathering information early: \(reason)")
     }
 
-    /// Replaces a raw output with the facts a subagent kept from it.
+    /// Replaces a raw output with the facts an extractor kept from it.
     mutating func condensed(at index: Int, facts: [Finding], text: String) {
         observations[index].facts = facts
         observations[index].text = text
@@ -156,7 +156,7 @@ struct Scratchpad {
     // MARK: Report
 
     /// Builds the worker's report deterministically: condensed facts as they are, small raw outputs as one clipped
-    /// finding, changes, commands and problems as their own records. Distilled facts (subagents, sub-workers) rank
+    /// finding, changes, commands and problems as their own records. Distilled facts (extractors, sub-workers) rank
     /// before raw clipped outputs, so a bounded rendering keeps what was actually found rather than the listing.
     func report(conclusion: String?, keepGrounding: Bool) -> WorkReport {
         var distilled: [Finding] = []

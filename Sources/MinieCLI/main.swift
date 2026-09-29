@@ -26,7 +26,7 @@ default:
 }
 
 signal(SIGPIPE, SIG_IGN)
-// Fixed facts of this run, captured once at launch and handed to every agent.
+// Fixed facts of this run, captured once at launch and handed to every actor.
 let runtime = CLIRuntime(options: options, constants: .capture(interface: command.interface, version: minieVersion))
 
 switch command {
@@ -48,5 +48,5 @@ case .request(var text):
         if piped.truncated { standardError.write(Style.yellow("warning: stdin was truncated to 1 MiB") + "\n") }
     }
     // Headless is a one-turn chat: the same chat → thinker → worker path, with an empty conversation.
-    runtime.exit(with: try await runtime.run(text, kind: WorkflowKind.chat, input: ChatHandler.Input()))
+    runtime.exit(with: try await runtime.run(text, kind: ActorKind.chat, input: ChatRequest()))
 }

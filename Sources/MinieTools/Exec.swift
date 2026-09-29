@@ -1,7 +1,7 @@
 import Foundation
 import MinieCore
 
-/// Explicit executable + argument invocation (the agent's `run_command`). What it
+/// Explicit executable + argument invocation (the actors' `run_command`). What it
 /// may do comes from `CommandClassifier`: a read-only system program runs sandboxed and needs no approval inside the
 /// workspace; anything else is privileged execution, approved with the reasons the classifier found (spec §15.3,
 /// §19). The working directory does not confine what an unsandboxed process can read, write or send.
@@ -89,7 +89,7 @@ public struct ExecTool: MinieTool {
     }
 }
 
-/// A shell command line run by `/bin/sh -c` (the agent's `run_command` with one line). Shell
+/// A shell command line run by `/bin/sh -c` (the actors' `run_command` with one line). Shell
 /// language is its own tool and its own approval (spec §15.3): the line runs exactly as written, never assembled
 /// from pieces. A line of read-only programs with no file redirections runs sandboxed like `ExecTool`; shell
 /// features whose effects cannot be read off the text make it unknown, approved once.

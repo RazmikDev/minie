@@ -1,6 +1,6 @@
 import Foundation
 
-/// Minie's tools in families, with what each family is for. The `ToolsSelector` lists the worker's tools this way
+/// Minie's tools in families, with what each family is for. The tools selector lists the worker's tools this way
 /// in its pick (`tools.select`), the file tools are offered to every worker, and `list_tools` reports every family.
 public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
     /// Listing, reading, searching and inspecting files and folders.
@@ -17,8 +17,8 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
     case minie
 
     /// The family's tools, as each tool declares its family: never a list kept by hand.
-    var tools: [AgentTool] {
-        AgentTool.allCases.filter { $0.family == self }
+    var tools: [ActorTool] {
+        ActorTool.allCases.filter { $0.family == self }
     }
 
     /// What the group is for, as the matcher reads it.
@@ -61,6 +61,6 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
 
     static func isToolVocabulary(_ term: String) -> Bool {
         let word = term.lowercased()
-        return AgentTool(rawValue: word) != nil || vocabulary.contains(word)
+        return ActorTool(rawValue: word) != nil || vocabulary.contains(word)
     }
 }

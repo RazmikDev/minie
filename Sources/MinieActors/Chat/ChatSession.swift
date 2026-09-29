@@ -1,9 +1,9 @@
 import Foundation
 import MinieCore
 
-/// The conversation an interface keeps between chat turns: what the chat agent needs as input, and how a turn's
+/// The conversation an interface keeps between chat turns: what the chat actor needs as input, and how a turn's
 /// result is folded back in. Interfaces (terminal chat, later the app) own one of these per conversation, so the
-/// chat agent is pluggable: headless runs simply never create one. The whole chat is kept; each prompt takes the
+/// chat actor is pluggable: headless runs simply never create one. The whole chat is kept; each prompt takes the
 /// newest turns that fit.
 public struct ChatSession: Sendable, Hashable {
     public private(set) var history: [ChatTurn]
@@ -17,8 +17,8 @@ public struct ChatSession: Sendable, Hashable {
     public var isEmpty: Bool { history.isEmpty }
 
     /// Input for the next chat turn.
-    public func input() -> ChatHandler.Input {
-        ChatHandler.Input(history: history)
+    public func input() -> ChatRequest {
+        ChatRequest(history: history)
     }
 
     /// Folds a finished turn in: the exchange joins the chat, the reply with the results it was answered from. A

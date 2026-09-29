@@ -3,6 +3,9 @@ import MinieCore
 
 /// How the chat fits a prompt: one rule for every prompt that reads it.
 enum ChatContext {
+    /// Reserve 25 % of the window for output; what remains is the prompt budget.
+    static func promptBudget(contextTokens: Int) -> Int { contextTokens * 3 / 4 }
+
     /// The newest turns whose `prompt` fits `budget`, oldest first. A full chat stays full: each new turn pushes the
     /// oldest out.
     static func recent(_ turns: [ChatTurn], fitting budget: Int, in prompt: ([ChatTurn]) -> ModelRequest) -> [ChatTurn] {

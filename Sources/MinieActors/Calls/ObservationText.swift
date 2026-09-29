@@ -4,7 +4,7 @@ import MinieTools
 /// Renders tool outputs as compact, model-readable text: numbered file lines the model can cite, search matches
 /// grouped by file with definitions first, and truncation notes that say how to continue.
 enum ObservationText {
-    /// Read output with real line numbers, so subagents and answers can cite `file:Lnn`.
+    /// Read output with real line numbers, so extractors and answers can cite `file:Lnn`.
     static func read(_ file: ReadFileTool.Output) -> String {
         var text = file.path
         if let lines = file.lines { text += " (lines \(lines.lowerBound)-\(lines.upperBound) of \(file.totalLines))" }

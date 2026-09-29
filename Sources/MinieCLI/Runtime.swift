@@ -36,7 +36,7 @@ final class CLIRuntime: Sendable {
 
         let interactive = !options.nonInteractive && TerminalPrompter.isAvailable
         dispatcher = Dispatcher(environment: RuntimeEnvironment(
-            handlers: Workflows.handlers(),
+            handlers: Actors.handlers(),
             model: AppleModelClient(),
             prompter: interactive ? TerminalPrompter() : nil,
             sessionStore: store,

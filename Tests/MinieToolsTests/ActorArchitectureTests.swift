@@ -30,7 +30,7 @@ final class ScriptedModel: Sendable {
         let script = Script(rounds: rounds, plans: plans)
         model = FakeModel(contextTokens: contextTokens) { request in
             switch request.templateID {
-            case "agent.step": .structured(script.nextRound())
+            case "worker.step": .structured(script.nextRound())
             case "worker.plan": .structured(script.nextPlan())
             case "worker.extract" where extractionFails: .failure(TaskFailure(.invalidStructuredOutput, "The model returned output that does not match the schema."))
             case "worker.extract":
@@ -46,10 +46,10 @@ final class ScriptedModel: Sendable {
     func prompts(_ template: String) -> [ModelRequest] { model.requests.filter { $0.templateID == template } }
 }
 
-@Suite struct AgentArchitectureTests {
-    func run(_ text: String, in workspace: Workspace, model: ScriptedModel, input: ChatHandler.Input = .init(), budget: ExecutionBudget = .standard) async -> SessionResult {
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
-        let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
+@Suite struct ActorArchitectureTests {
+    func run(_ text: String, in workspace: Workspace, model: ScriptedModel, input: ChatRequest = .init(), budget: ExecutionBudget = .standard) async -> SessionResult {
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Actors.handlers(), model: model.model))
+        let request = SessionRequest(text: text, rootKind: ActorKind.chat, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(request, policy: SessionPolicy(budget: budget, workspaceRoots: [workspace.root], interactive: false))
     }
 
@@ -61,7 +61,7 @@ final class ScriptedModel: Sendable {
         ["thought": "Read it.", "action": "call_tools", "calls": [["tool": "read_file", "path": .string(path), "query": ""]], "subtasks": []]
     }
 
-    /// The chat agent's context never contains raw tool output; the worker's never contains the chat.
+    /// The chat's context never contains raw tool output; the worker's never contains the chat.
     @Test func chatAndWorkerContextsAreSeparate() async throws {
         let workspace = try Workspace()
         try workspace.write("big.log", Self.bigFile(lines: 400))
@@ -70,25 +70,25 @@ final class ScriptedModel: Sendable {
         let result = await run("what is the needle in that log file?", in: workspace, model: model, input: .init(history: history))
         #expect(result.status == .completed)
 
-        let workerPrompts = model.prompts("agent.step").map(\.prompt).joined()
+        let workerPrompts = model.prompts("worker.step").map(\.prompt).joined()
         #expect(workerPrompts.contains("G Find the NEEDLE value in big.log"))
         #expect(!workerPrompts.contains("SECRET-CHAT-PHRASE"), "the worker sees only its brief")
 
         let reply = try #require(model.prompts("chat.reply").first?.prompt)
         #expect(reply.contains("- NEEDLE value is 42 (./big.log:L7)"))
-        #expect(!reply.contains("filler line"), "raw tool output stays out of the chat agent's context")
+        #expect(!reply.contains("filler line"), "raw tool output stays out of the chat's context")
     }
 
-    @Test func largeOutputsAreCondensedBySubagentsBeforeTheNextRound() async throws {
+    @Test func largeOutputsAreCondensedByExtractorsBeforeTheNextRound() async throws {
         let workspace = try Workspace()
         try workspace.write("big.log", Self.bigFile(lines: 400))
         let model = ScriptedModel(rounds: [Self.read("big.log"), ["thought": "Done.", "action": "answer", "calls": [], "subtasks": []]])
         let result = await run("what is the needle in the log file big.log?", in: workspace, model: model)
         #expect(!model.prompts("worker.extract").isEmpty)
-        let secondDecision = try #require(model.prompts("agent.step").dropFirst().first?.prompt)
-        #expect(secondDecision.contains("[condensed by a subagent from"))
+        let secondDecision = try #require(model.prompts("worker.step").dropFirst().first?.prompt)
+        #expect(secondDecision.contains("[condensed by an extractor from"))
         #expect(!secondDecision.contains("filler line 399"))
-        #expect(result.usage.tasks >= 3, "chat turn, worker and at least one extraction subagent")
+        #expect(result.usage.tasks >= 3, "chat turn, worker and at least one extractor")
         #expect(result.output?.decoded(Reply.self)?.memory?.contains("- NEEDLE value is 42") == true, "memory uses the labeled form the reply prompt reads")
     }
 
@@ -104,7 +104,7 @@ final class ScriptedModel: Sendable {
         #expect(!reply.contains("filler line 399"))
     }
 
-    /// Text larger than one extractor's window is split across child extractors (subagents calling subagents).
+    /// Text larger than one extractor's window is split across child extractors (extractors calling extractors).
     @Test func extractorsRecurseOnTextLargerThanTheirWindow() async throws {
         let workspace = try Workspace()
         try workspace.write("big.log", Self.bigFile(lines: 3_000))
@@ -130,7 +130,7 @@ final class ScriptedModel: Sendable {
         )
         _ = await run("compare the files a.txt, b.txt and c.txt", in: workspace, model: model, budget: .generous)
         #expect(model.prompts("worker.plan").count == 1)
-        let subtaskGoals = model.prompts("agent.step").map(\.prompt).filter { $0.contains("G Summarize the file") }
+        let subtaskGoals = model.prompts("worker.step").map(\.prompt).filter { $0.contains("G Summarize the file") }
         #expect(subtaskGoals.count >= 2, "each subtask ran in its own worker context")
         #expect(subtaskGoals.allSatisfy { $0.contains("W part of: compare the files") })
     }
@@ -141,14 +141,14 @@ final class ScriptedModel: Sendable {
         let model = ScriptedModel(rounds: [["thought": "Two independent parts.", "action": "split", "calls": [], "subtasks": ["Count the lines of ./x.txt", "Find the file size of ./x.txt"]]])
         let result = await run("count the lines of x.txt and tell me its size", in: workspace, model: model, budget: .generous)
         #expect(result.status == .completed)
-        let goals = model.prompts("agent.step").map(\.prompt)
+        let goals = model.prompts("worker.step").map(\.prompt)
         #expect(goals.contains { $0.contains("G Count the lines of ./x.txt") })
         #expect(goals.contains { $0.contains("G Find the file size of ./x.txt") })
         let reply = try #require(model.prompts("chat.reply").first?.prompt)
         #expect(reply.contains("Status: done"))
     }
 
-    @Test func instantBudgetSkipsSubagents() async throws {
+    @Test func cappedBudgetSkipsExtractors() async throws {
         let workspace = try Workspace()
         try workspace.write("big.log", Self.bigFile(lines: 400))
         let model = ScriptedModel(rounds: [Self.read("big.log")])

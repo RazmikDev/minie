@@ -7,11 +7,11 @@ struct LookupCalls: Codable, Hashable, Sendable {
 
     static let maxCalls = 3
 
-    func runnable(among tools: [AgentTool]) -> [ToolCall] {
+    func runnable(among tools: [ActorTool]) -> [ToolCall] {
         Array(calls.elements.filter { tools.contains($0.tool) }.compactMap { $0.validated() }.prefix(Self.maxCalls))
     }
 
-    static func schema(tools: [AgentTool]) -> StructuredSchema {
+    static func schema(tools: [ActorTool]) -> StructuredSchema {
         var call: [StructuredSchema.Property] = [
             .init("tool", .string(choices: tools.map(\.rawValue)), description: "Tool to run."),
             .init("path", .string(), description: "File or folder path exactly as in the listing (. is the current folder, ~ the home folder)."),
