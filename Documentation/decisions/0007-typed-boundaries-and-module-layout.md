@@ -3,6 +3,9 @@
 **Status:** Accepted (Phase 2, 2026-09-28). Refactor of the code written under ADR-0004 to ADR-0006; no behavior
 change except where noted.
 
+**Amended by ADR-0012:** the files live in `MinieActors`, one folder per actor, and the guided output types and
+prompts sit with the actor that uses them.
+
 ## Context
 The roles of ADR-0006 worked, but the code that implemented them had grown in place: a 976-line `Agent`
 namespace held the worker loop, tool dispatch, path repair, rendering and term extraction; `Handlers.swift`

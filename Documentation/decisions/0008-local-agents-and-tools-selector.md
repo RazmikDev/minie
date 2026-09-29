@@ -7,6 +7,9 @@ ADR-0006; refines ADR-0005.
 the tool review, the up-front split and the identifier check are gone. The thinker decides every message with the
 model, in passes, the selector is one pick, and the worker's model chooses to split.
 
+**Amended by ADR-0012:** `LocalAgent` and its subclasses are `LocalActor`, `ChatActor`, `ThinkerActor`, `WorkerActor`
+and `ToolsSelectorActor`; the extractor is `ExtractorActor`, and one `ActorHandler` runs them all.
+
 ## Context
 ADR-0006 split the roles but left two entry points (`chat` interactively, `respond` headless) and let the thinker
 both decide and choose tools in one prompt. Replays showed a small model choosing among eighteen tools at once

@@ -192,7 +192,7 @@
 
 <main>
   <header>
-    <span class="eyebrow">minie · ADR-0008 · ADR-0011 · on-device model</span>
+    <span class="eyebrow">minie · ADR-0008 · ADR-0011 · ADR-0012 · on-device model</span>
     <h1>Minie Agent Architecture</h1>
     <p class="lede">Every message takes the same path. The chat asks the thinker, the thinker's model thinks the message through in passes and picks one of three strategies, and the chat carries it out and replies. Each actor runs as its own dispatcher task, and every tool call crosses the same gates.</p>
   </header>
@@ -210,7 +210,7 @@
         </dl>
       </article>
       <article class="actor a-chat">
-        <h3>ChatAgent <code>chat</code></h3>
+        <h3>ChatActor <code>chat</code></h3>
         <dl>
           <dt>Sees</dt><dd>The newest turns that fit, the results of earlier work, and facts read just now: the date, language and region, dates the message names, and this Mac when asked about it. Never raw tool output.</dd>
           <dt>Does</dt><dd>Asks the thinker, carries out its decision and writes the reply the user reads.</dd>
@@ -218,7 +218,7 @@
         </dl>
       </article>
       <article class="actor a-think">
-        <h3>ThinkerAgent <code>think</code></h3>
+        <h3>ThinkerActor <code>think</code></h3>
         <dl>
           <dt>Sees</dt><dd>What the chat sees, plus the folder's entries and the Git repository it is in.</dd>
           <dt>Does</dt><dd>Decides in one to four passes. For <code>tools</code> it also writes and vets the calls. It never runs a tool or answers.</dd>
@@ -226,7 +226,7 @@
         </dl>
       </article>
       <article class="actor a-work">
-        <h3>WorkerAgent <code>worker</code></h3>
+        <h3>WorkerActor <code>worker</code></h3>
         <dl>
           <dt>Sees</dt><dd>Only its <code>WorkRequest</code> and its own scratchpad, about 40&nbsp;% of the window. Never the conversation.</dd>
           <dt>Does</dt><dd>Selects tools, grounds itself, reasons in up to five rounds, and splits independent parts off.</dd>
@@ -242,7 +242,7 @@
         </dl>
       </article>
       <article class="actor a-select">
-        <h3>ToolsSelector <code>tools.select</code></h3>
+        <h3>ToolsSelectorActor <code>tools.select</code></h3>
         <dl>
           <dt>Sees</dt><dd>The task and every tool it may use, grouped by family, with what each family is for.</dd>
           <dt>Does</dt><dd>One pick. The worker is offered the picked tools plus the file tools.</dd>
@@ -250,7 +250,7 @@
         </dl>
       </article>
       <article class="actor">
-        <h3>Extractor <code>worker.extract</code></h3>
+        <h3>ExtractorActor <code>worker.extract</code></h3>
         <dl>
           <dt>Sees</dt><dd>One large output and the goal, in a fresh window it fills about halfway.</dd>
           <dt>Does</dt><dd>Keeps up to 8 facts with their line numbers. Larger text is split among up to 4 child extractors, and their facts are merged.</dd>
@@ -288,13 +288,13 @@
           <text class="t-sub" x="100" y="121" text-anchor="middle">keeps the ChatSession</text>
 
           <rect class="n-chat" x="260" y="40" width="180" height="90" rx="8"></rect>
-          <text class="t-title" x="350" y="67" text-anchor="middle">ChatAgent</text>
+          <text class="t-title" x="350" y="67" text-anchor="middle">ChatActor</text>
           <text class="t-mono" x="350" y="86" text-anchor="middle">chat</text>
           <text class="t-sub" x="350" y="104" text-anchor="middle">facts · history · memory</text>
           <text class="t-sub" x="350" y="121" text-anchor="middle">the only voice to the user</text>
 
           <rect class="n-think" x="560" y="40" width="200" height="90" rx="8"></rect>
-          <text class="t-title" x="660" y="67" text-anchor="middle">ThinkerAgent</text>
+          <text class="t-title" x="660" y="67" text-anchor="middle">ThinkerActor</text>
           <text class="t-mono" x="660" y="86" text-anchor="middle">think</text>
           <text class="t-sub" x="660" y="104" text-anchor="middle">thinks in 1 to 4 passes</text>
           <text class="t-sub" x="660" y="121" text-anchor="middle">decides, never acts</text>
@@ -340,7 +340,7 @@
           <text class="t-mono" x="350" y="334" text-anchor="middle">then chat.reply</text>
 
           <rect class="n-work" x="560" y="270" width="200" height="100" rx="8"></rect>
-          <text class="t-title" x="660" y="296" text-anchor="middle">WorkerAgent</text>
+          <text class="t-title" x="660" y="296" text-anchor="middle">WorkerActor</text>
           <text class="t-mono" x="660" y="315" text-anchor="middle">worker</text>
           <text class="t-sub" x="660" y="334" text-anchor="middle">selects, grounds, reasons</text>
           <text class="t-sub" x="660" y="352" text-anchor="middle">up to 5 rounds</text>
@@ -351,7 +351,7 @@
 
           <!-- The worker's children -->
           <rect class="n-select" x="830" y="200" width="150" height="72" rx="8"></rect>
-          <text class="t-title" x="905" y="224" text-anchor="middle">ToolsSelector</text>
+          <text class="t-title" x="905" y="224" text-anchor="middle">ToolsSelectorActor</text>
           <text class="t-mono" x="905" y="243" text-anchor="middle">tools.select</text>
           <text class="t-sub" x="905" y="261" text-anchor="middle">one pick, names only</text>
           <line class="edge" x1="760" y1="285" x2="828" y2="245" marker-start="url(#arrow)" marker-end="url(#arrow)"></line>
@@ -538,7 +538,7 @@
       <table class="messages">
         <thead><tr><th>From → to</th><th>Message</th><th>Carries</th></tr></thead>
         <tbody>
-          <tr><td>Interface → chat</td><td class="mono nowrap">ChatHandler.Input</td><td>The whole chat as <code>ChatTurn</code>s</td></tr>
+          <tr><td>Interface → chat</td><td class="mono nowrap">ChatRequest</td><td>The whole chat as <code>ChatTurn</code>s</td></tr>
           <tr><td>Chat → thinker</td><td class="mono nowrap">ThinkRequest</td><td>The chat and the facts</td></tr>
           <tr><td>Thinker → chat</td><td class="mono nowrap">Decision</td><td><code>respond</code>; <code>tools</code> with up to 3 vetted calls and the goal; or <code>worker</code> with a <code>WorkRequest</code></td></tr>
           <tr><td>Chat or worker → worker</td><td class="mono nowrap">WorkRequest</td><td>Goal, context lines (the user's words, resolved dates), change intent, selected tools, whether it is a subtask</td></tr>
@@ -549,6 +549,7 @@
         </tbody>
       </table>
     </div>
+    <p>Each request names the actor that receives it and the response that answers it (<code>ActorRequest</code>). An actor delegates by sending the request, so it cannot pair the wrong actor, input and output, and it never needs another actor's class.</p>
     <p>Inside prompts, messages are one-line records, so each costs a few tokens: <code>G</code> goal, <code>W</code> context, <code>F</code> fact <code>@source</code>, <code>C</code> change, <code>R</code> command, <code>P</code> problem, <code>S</code> status and <code>A</code> conclusion. The reply prompt, where words reach the user, reads a labeled form instead, because the small model misreads the single letters there.</p>
     <p>The interface keeps the whole chat. Every prompt that reads it takes the newest turns that fit 75&nbsp;% of the window, so a full chat stays full and each new turn pushes the oldest out. A turn answered from tools or a worker keeps its compact report, at most 600 bytes. A direct answer is marked as answered without checking the Mac, so the thinker never takes it as evidence. After each turn the chat shows how much of the window the thinker's prompt took.</p>
   </section>
@@ -567,46 +568,76 @@
   </section>
 
   <section>
-    <h2>One superclass for every local-model agent</h2>
+    <h2>One superclass, one handler</h2>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 1000 260" role="img" aria-label="LocalAgent is the superclass of ChatAgent, ThinkerAgent, WorkerAgent and ToolsSelector. It provides text and structured generation, budget checks, progress and decisions, and delegation to child tasks.">
+        <svg viewBox="0 0 1000 270" role="img" aria-label="LocalActor is the superclass of ChatActor, ThinkerActor, WorkerActor, ToolsSelectorActor and ExtractorActor. It is the only way to the model, and provides progress and typed delegation. An actor delegates by sending an ActorRequest, which names the recipient and the response. One ActorHandler runs every actor as a dispatcher task.">
+          <defs>
+            <marker id="arrow-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"></path>
+            </marker>
+          </defs>
+
+          <rect class="n-gate" x="20" y="20" width="270" height="96" rx="8"></rect>
+          <text class="t-title" x="155" y="46" text-anchor="middle">ActorRequest</text>
+          <text class="t-mono" x="155" y="67" text-anchor="middle">recipient · Response</text>
+          <text class="t-sub" x="155" y="86" text-anchor="middle">names who answers it, and with what</text>
+          <text class="t-sub" x="155" y="104" text-anchor="middle">ChatRequest, ThinkRequest, WorkRequest…</text>
+
           <rect class="n-base" x="350" y="20" width="300" height="96" rx="8"></rect>
-          <text class="t-title" x="500" y="46" text-anchor="middle">LocalAgent</text>
-          <text class="t-mono" x="500" y="67" text-anchor="middle">generateText · generate(schema) · affords</text>
+          <text class="t-title" x="500" y="46" text-anchor="middle">LocalActor</text>
+          <text class="t-mono" x="500" y="67" text-anchor="middle">generateText · generate · affords</text>
           <text class="t-mono" x="500" y="85" text-anchor="middle">announce · decided · thought · delegate</text>
-          <text class="t-sub" x="500" y="104" text-anchor="middle">one instance per dispatcher task</text>
+          <text class="t-sub" x="500" y="104" text-anchor="middle">the only way to the model</text>
+
+          <rect class="n-gate" x="710" y="20" width="270" height="96" rx="8"></rect>
+          <text class="t-title" x="845" y="46" text-anchor="middle">ActorHandler&lt;Role&gt;</text>
+          <text class="t-mono" x="845" y="67" text-anchor="middle">decode · run · record</text>
+          <text class="t-sub" x="845" y="86" text-anchor="middle">one dispatcher handler for every actor</text>
+          <text class="t-sub" x="845" y="104" text-anchor="middle">registered once, in Actors.all</text>
+
+          <line class="edge" x1="290" y1="68" x2="348" y2="68" marker-end="url(#arrow-s)"></line>
+          <text class="t-edge" x="319" y="60" text-anchor="middle">delegate</text>
+          <line class="edge" x1="710" y1="68" x2="652" y2="68" marker-end="url(#arrow-s)"></line>
+          <text class="t-edge" x="681" y="60" text-anchor="middle">runs</text>
 
           <polygon points="500,116 492,130 508,130" class="n-base"></polygon>
-          <line class="edge" x1="500" y1="130" x2="500" y2="145"></line>
-          <line class="edge" x1="130" y1="145" x2="880" y2="145"></line>
-          <line class="edge" x1="130" y1="145" x2="130" y2="170"></line>
-          <line class="edge" x1="380" y1="145" x2="380" y2="170"></line>
-          <line class="edge" x1="630" y1="145" x2="630" y2="170"></line>
-          <line class="edge" x1="880" y1="145" x2="880" y2="170"></line>
+          <line class="edge" x1="500" y1="130" x2="500" y2="150"></line>
+          <line class="edge" x1="108" y1="150" x2="892" y2="150"></line>
+          <line class="edge" x1="108" y1="150" x2="108" y2="180"></line>
+          <line class="edge" x1="304" y1="150" x2="304" y2="180"></line>
+          <line class="edge" x1="500" y1="150" x2="500" y2="180"></line>
+          <line class="edge" x1="696" y1="150" x2="696" y2="180"></line>
+          <line class="edge" x1="892" y1="150" x2="892" y2="180"></line>
+          <text class="t-edge" x="610" y="142">TaskActor: a request, a name, run()</text>
 
-          <rect class="n-chat" x="20" y="170" width="220" height="72" rx="8"></rect>
-          <text class="t-title" x="130" y="194" text-anchor="middle">ChatAgent</text>
-          <text class="t-sub" x="130" y="212" text-anchor="middle">facts · decision · reply</text>
-          <text class="t-mono" x="130" y="230" text-anchor="middle">chat</text>
+          <rect class="n-chat" x="20" y="180" width="176" height="72" rx="8"></rect>
+          <text class="t-title" x="108" y="204" text-anchor="middle">ChatActor</text>
+          <text class="t-sub" x="108" y="222" text-anchor="middle">facts · decision · reply</text>
+          <text class="t-mono" x="108" y="240" text-anchor="middle">chat</text>
 
-          <rect class="n-think" x="270" y="170" width="220" height="72" rx="8"></rect>
-          <text class="t-title" x="380" y="194" text-anchor="middle">ThinkerAgent</text>
-          <text class="t-sub" x="380" y="212" text-anchor="middle">passes · decision · lookup calls</text>
-          <text class="t-mono" x="380" y="230" text-anchor="middle">think</text>
+          <rect class="n-think" x="216" y="180" width="176" height="72" rx="8"></rect>
+          <text class="t-title" x="304" y="204" text-anchor="middle">ThinkerActor</text>
+          <text class="t-sub" x="304" y="222" text-anchor="middle">passes · lookup calls</text>
+          <text class="t-mono" x="304" y="240" text-anchor="middle">think</text>
 
-          <rect class="n-work" x="520" y="170" width="220" height="72" rx="8"></rect>
-          <text class="t-title" x="630" y="194" text-anchor="middle">WorkerAgent</text>
-          <text class="t-sub" x="630" y="212" text-anchor="middle">select · ground · rounds · split</text>
-          <text class="t-mono" x="630" y="230" text-anchor="middle">worker</text>
+          <rect class="n-work" x="412" y="180" width="176" height="72" rx="8"></rect>
+          <text class="t-title" x="500" y="204" text-anchor="middle">WorkerActor</text>
+          <text class="t-sub" x="500" y="222" text-anchor="middle">ground · rounds · split</text>
+          <text class="t-mono" x="500" y="240" text-anchor="middle">worker</text>
 
-          <rect class="n-select" x="770" y="170" width="220" height="72" rx="8"></rect>
-          <text class="t-title" x="880" y="194" text-anchor="middle">ToolsSelector</text>
-          <text class="t-sub" x="880" y="212" text-anchor="middle">one pick, names only</text>
-          <text class="t-mono" x="880" y="230" text-anchor="middle">tools.select</text>
+          <rect class="n-select" x="608" y="180" width="176" height="72" rx="8"></rect>
+          <text class="t-title" x="696" y="204" text-anchor="middle">ToolsSelectorActor</text>
+          <text class="t-sub" x="696" y="222" text-anchor="middle">one pick, names only</text>
+          <text class="t-mono" x="696" y="240" text-anchor="middle">tools.select</text>
+
+          <rect class="node" x="804" y="180" width="176" height="72" rx="8"></rect>
+          <text class="t-title" x="892" y="204" text-anchor="middle">ExtractorActor</text>
+          <text class="t-sub" x="892" y="222" text-anchor="middle">condense, split, merge</text>
+          <text class="t-mono" x="892" y="240" text-anchor="middle">worker.extract</text>
         </svg>
       </div>
-      <figcaption>The superclass owns how an agent talks to the model and starts other agents. A failed generation comes back as nothing, never as an action, so each role decides its own fallback. A worker below the first level calls itself Sub-worker. Extractors are plain task handlers with one generation each, outside the superclass.</figcaption>
+      <figcaption>Each subclass is a <code>TaskActor</code>: it declares the request it answers, its name and how it answers, and one <code>ActorHandler</code> runs every actor the same way. The trace takes its names from the same declarations. Only the superclass asks the model; a generation that cannot be used comes back as an error the actor handles, never as an action. A worker started by a worker names itself Sub-worker. <code>ActorBoundaryTests</code> keep each actor's folder its own: no actor names another actor's types or prompts.</figcaption>
     </figure>
   </section>
 
@@ -614,18 +645,18 @@
     <h2>Where it lives, and what it costs</h2>
     <div class="tables">
       <table>
-        <thead><tr><th>Actor</th><th>Source</th></tr></thead>
+        <thead><tr><th>Part</th><th>Source</th></tr></thead>
         <tbody>
-          <tr><td><span class="swatch sw-plain"></span>Interface</td><td class="mono">MinieCLI/ChatLoop.swift, main.swift, ThinkingLog.swift</td></tr>
-          <tr><td><span class="swatch sw-chat"></span>Chat</td><td class="mono">Chat.swift, Environment.swift</td></tr>
-          <tr><td><span class="swatch sw-think"></span>Thinker</td><td class="mono">Thinker.swift</td></tr>
-          <tr><td><span class="swatch sw-work"></span>Worker</td><td class="mono">WorkerAgent.swift, Worker.swift, Grounding.swift, Scratchpad.swift</td></tr>
-          <tr><td><span class="swatch sw-work"></span>Sub-workers, extractors</td><td class="mono">Subagents.swift, Worker.swift</td></tr>
-          <tr><td><span class="swatch sw-select"></span>Tools selector</td><td class="mono">ToolsSelector.swift, ToolGroups.swift</td></tr>
-          <tr><td><span class="swatch sw-gate"></span>Call gate</td><td class="mono">CallVetting.swift, ToolRunner.swift</td></tr>
-          <tr><td>Messages, outputs</td><td class="mono">Messages.swift, Guided.swift, Reports.swift</td></tr>
-          <tr><td>Prompts</td><td class="mono">Prompts.swift</td></tr>
-          <tr><td>Superclass</td><td class="mono">LocalAgent.swift</td></tr>
+          <tr><td><span class="swatch sw-plain"></span>Interface</td><td class="mono">MinieCLI/ ChatLoop, EventRenderer, ThinkingLog, main</td></tr>
+          <tr><td><span class="swatch sw-chat"></span>Chat</td><td class="mono">Chat/ ChatActor, ChatSession, EnvironmentContext, ChatPrompts</td></tr>
+          <tr><td><span class="swatch sw-think"></span>Thinker</td><td class="mono">Thinker/ ThinkerActor, ThinkerVerdict, LookupCalls, ThinkerPrompts</td></tr>
+          <tr><td><span class="swatch sw-work"></span>Worker</td><td class="mono">Worker/ WorkerActor, WorkerStep, PlanOutput, Grounding, WorkerTools, WorkerPrompts</td></tr>
+          <tr><td><span class="swatch sw-select"></span>Tools selector</td><td class="mono">ToolsSelector/ ToolsSelectorActor, ToolSelectionOutput, ToolsSelectorPrompts</td></tr>
+          <tr><td><span class="swatch sw-plain"></span>Extractor</td><td class="mono">Extractor/ ExtractorActor, ExtractOutput, Chunker, ExtractorPrompts</td></tr>
+          <tr><td>Messages</td><td class="mono">Messages/ ActorRequest, Conversation, Decision, Work, ToolSelection, Extraction, ChatContext</td></tr>
+          <tr><td><span class="swatch sw-gate"></span>Calls and the gate</td><td class="mono">Calls/ ActorTool, ToolGroup, ToolCatalog, CallVetting, ToolRunner, Scratchpad</td></tr>
+          <tr><td>Superclass and registry</td><td class="mono">LocalActor, ActorHandler, Actors, ChildActors, Prompts</td></tr>
+          <tr><td>Boundaries</td><td class="mono">Tests/MinieToolsTests/ActorBoundaryTests</td></tr>
           <tr><td><span class="swatch sw-gate"></span>Dispatcher</td><td class="mono">MinieCore/Execution/</td></tr>
         </tbody>
       </table>
@@ -638,7 +669,7 @@
         </tbody>
       </table>
     </div>
-    <p>Paths are in <code>Sources/MinieWorkflows</code> unless a module is named. The generation counts come from the code, not from measurement: the design of ADR-0011 has not been measured on the Mac yet. Generations and session time are unlimited by default (ADR-0009). A turn is bounded by tasks, tool calls, depth and fan-out: one standard budget allows 32 tasks, 32 tool calls, 8 children per task and a tree 4 levels below the chat. The model serves one generation at a time, and a generation stuck for more than 120 s is abandoned so the queue keeps moving.</p>
+    <p>Paths are in <code>Sources/MinieActors</code> unless a module is named, one Swift file per name. The generation counts come from the code, not from measurement: the design of ADR-0011 has not been measured on the Mac yet. Generations and session time are unlimited by default (ADR-0009). A turn is bounded by tasks, tool calls, depth and fan-out: one standard budget allows 32 tasks, 32 tool calls, 8 children per task and a tree 4 levels below the chat. The model serves one generation at a time, and a generation stuck for more than 120 s is abandoned so the queue keeps moving.</p>
   </section>
 </main>
 </html>

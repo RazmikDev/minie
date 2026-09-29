@@ -2,6 +2,8 @@
 
 **Status:** Accepted (Phase 2)
 
+**Superseded by ADR-0012:** the module is `MinieActors`, one folder per actor; no workflow handlers are left.
+
 ## Context
 Spec §8 lists agent definitions and prompts under `MinieModels` (which depends on Foundation Models) and tools under
 `MinieTools`. Workflow handlers such as summarize and review need both tools and the model, and depending on
