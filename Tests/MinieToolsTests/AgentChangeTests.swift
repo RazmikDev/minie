@@ -3,7 +3,7 @@ import MinieTesting
 import Testing
 @testable import MinieCore
 @testable import MinieTools
-@testable import MinieWorkflows
+@testable import MinieActors
 
 @Suite struct AgentChangeTests {
     func ask(_ text: String, in workspace: Workspace, model: StepModel, prompter: (any PermissionPrompter)?, readOnly: Bool = false, offline: Bool = false, sink: any EventSink = NullEventSink()) async -> SessionResult {

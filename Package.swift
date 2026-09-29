@@ -25,11 +25,12 @@ let package = Package(
         ),
         .target(name: "MinieModels", dependencies: ["MinieCore"]),
         .target(name: "MinieTools", dependencies: ["MinieCore"]),
-        // Task handlers and prompt templates. Model-agnostic: they reach the model only through `ModelClient`.
-        .target(name: "MinieWorkflows", dependencies: ["MinieCore", "MinieTools"]),
+        // The actors (chat, thinker, worker, tools selector, extractor), the messages between them and the calls
+        // they make. Model-agnostic: they reach the model only through `ModelClient`.
+        .target(name: "MinieActors", dependencies: ["MinieCore", "MinieTools"]),
         .executableTarget(
             name: "MinieCLI",
-            dependencies: ["MinieCore", "MinieModels", "MinieTools", "MinieWorkflows"]
+            dependencies: ["MinieCore", "MinieModels", "MinieTools", "MinieActors"]
         ),
         .target(
             name: "MinieTesting",
@@ -43,12 +44,12 @@ let package = Package(
         ),
         .testTarget(
             name: "MinieCLITests",
-            dependencies: ["MinieCLI", "MinieCore", "MinieWorkflows"],
+            dependencies: ["MinieCLI", "MinieCore", "MinieActors"],
             swiftSettings: testSettings
         ),
         .testTarget(
             name: "MinieToolsTests",
-            dependencies: ["MinieCore", "MinieTools", "MinieWorkflows", "MinieTesting"],
+            dependencies: ["MinieCore", "MinieTools", "MinieActors", "MinieTesting"],
             swiftSettings: testSettings
         ),
     ]

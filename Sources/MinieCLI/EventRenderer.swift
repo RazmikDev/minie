@@ -1,6 +1,6 @@
 import Foundation
 import MinieCore
-import MinieWorkflows
+import MinieActors
 
 /// Renders runtime events. Answer content goes to stdout; progress and diagnostics to stderr (spec §6.1).
 /// JSON never contains escapes: it is one final object.

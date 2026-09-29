@@ -4,7 +4,7 @@ import MinieTesting
 import Testing
 @testable import MinieCore
 @testable import MinieTools
-@testable import MinieWorkflows
+@testable import MinieActors
 
 @Suite struct ProcessRunnerTests {
     func spec(_ program: String, _ arguments: [String], in directory: String = NSTemporaryDirectory(), limit: Int = 1 << 20, environment: [String: String] = [:]) -> ProcessSpec {

@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 import MinieCore
-import MinieWorkflows
+import MinieActors
 
 // Parse before touching the runtime so help/version stay instant (spec §17).
 let parsed: (GlobalOptions, Command)

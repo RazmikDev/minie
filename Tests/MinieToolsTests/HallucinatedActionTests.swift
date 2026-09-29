@@ -3,7 +3,7 @@ import MinieTesting
 import Testing
 @testable import MinieCore
 @testable import MinieTools
-@testable import MinieWorkflows
+@testable import MinieActors
 
 /// Regressions from a chat where "Create a new markdown file" was answered "Done." without any tool running, and
 /// later turns trusted that claim ("the file is named new_markdown.md").

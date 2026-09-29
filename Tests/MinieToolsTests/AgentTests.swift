@@ -4,7 +4,7 @@ import Synchronization
 import Testing
 @testable import MinieCore
 @testable import MinieTools
-@testable import MinieWorkflows
+@testable import MinieActors
 
 @Suite struct SearchFilesToolTests {
     let context = ToolExecutionContext(sessionID: SessionID(), taskID: TaskID(), invocationID: ToolInvocationID(), policy: SessionPolicy(), timeout: .seconds(5))

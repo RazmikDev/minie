@@ -1,6 +1,6 @@
 import Foundation
 import MinieCore
-import MinieWorkflows
+import MinieActors
 
 /// Turns a session's final value into text for a person, by decoding the typed outputs the handlers produce.
 enum ResultRendering {

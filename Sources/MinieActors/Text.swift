@@ -1,4 +1,5 @@
 import Foundation
+import MinieCore
 
 /// Conservative token estimate used for planning before a request is built; real limits are enforced by the model.
 enum TokenEstimate {
@@ -44,4 +45,9 @@ extension String {
         let content = lines.joined(separator: "\n")
         return content.isEmpty ? "" : content + "\n"
     }
+}
+
+extension ModelRequest {
+    /// The estimate prompts are fitted with.
+    var tokens: Int { TokenEstimate.tokens(instructions) + TokenEstimate.tokens(prompt) }
 }

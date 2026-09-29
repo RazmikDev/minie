@@ -4,7 +4,7 @@ import Synchronization
 import Testing
 @testable import MinieCore
 @testable import MinieTools
-@testable import MinieWorkflows
+@testable import MinieActors
 
 /// Model double for architecture tests: each template gets its own scripted behavior.
 final class ScriptedModel: Sendable {

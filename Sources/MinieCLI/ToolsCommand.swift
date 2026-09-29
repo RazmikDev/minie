@@ -1,6 +1,6 @@
 import Foundation
 import MinieCore
-import MinieWorkflows
+import MinieActors
 
 /// `minie tools`: the same catalog `list_tools` gives the model, for this session's options, without the model.
 enum ToolsCommand {

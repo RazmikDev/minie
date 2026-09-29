@@ -3,7 +3,7 @@ import Foundation
 import MinieCore
 import MinieModels
 import MinieTools
-import MinieWorkflows
+import MinieActors
 
 /// The composed runtime of one `minie` process: the store, the dispatcher with every handler, the session policy
 /// derived from the options, and the signal routing that cancels the active session.

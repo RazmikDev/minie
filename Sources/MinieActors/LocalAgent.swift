@@ -32,6 +32,10 @@ class LocalAgent: @unchecked Sendable {
 
     /// Guided generation decoded into `type`. Nil when the output cannot be used (invalid structure, budget
     /// ended); the caller decides the fallback, so a bad generation never becomes a made-up action.
+    ///
+    /// Each guided output type lives in the folder of the actor that asks for it, next to the schema that produces
+    /// it. No actor reads the model's JSON by key: fields the model may omit take their defaults, and a malformed
+    /// element in a list is dropped rather than discarding the whole answer (`LossyArray`).
     func generate<Output: Decodable>(_ request: ModelRequest, schema: StructuredSchema, as type: Output.Type) async -> Output? {
         guard let raw = try? await context.generateStructured(request, schema: schema) else { return nil }
         return try? raw.decode(type)

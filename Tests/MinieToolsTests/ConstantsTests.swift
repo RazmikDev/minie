@@ -3,7 +3,7 @@ import MinieTesting
 import Testing
 @testable import MinieCore
 @testable import MinieTools
-@testable import MinieWorkflows
+@testable import MinieActors
 
 @Suite struct RuntimeConstantsTests {
     // 2026-09-28 07:30:00 UTC = 09:30 CEST.

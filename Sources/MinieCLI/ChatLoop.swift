@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 import MinieCore
-import MinieWorkflows
+import MinieActors
 
 /// `minie` (or `minie chat`): one session per turn, Ctrl-C cancels the turn not the chat. The conversation lives
 /// here, in a `ChatSession`; the chat agent gets it as input each turn and never sees raw tool output. After each

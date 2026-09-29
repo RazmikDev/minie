@@ -4,7 +4,7 @@ import MinieTesting
 import Testing
 @testable import MinieCore
 @testable import MinieTools
-@testable import MinieWorkflows
+@testable import MinieActors
 
 @Suite struct CommandClassifierTests {
     let workspace: Workspace

@@ -3,7 +3,7 @@ import MinieTesting
 import Testing
 @testable import MinieCore
 @testable import MinieTools
-@testable import MinieWorkflows
+@testable import MinieActors
 
 /// `list_tools` lists what is declared: every tool the model can call, in the family the tool declares, with the
 /// status its own implementations and the session's settings give it. No list is kept by hand.

@@ -1,6 +1,6 @@
 import Darwin
 import MinieCore
-import MinieWorkflows
+import MinieActors
 import Testing
 @testable import MinieCLI
 
