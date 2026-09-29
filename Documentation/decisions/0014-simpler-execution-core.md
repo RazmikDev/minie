@@ -26,8 +26,8 @@ chose "offline" or "ask". The actors carried a dozen "can we afford another gene
   otherwise each site is asked for and a session grant covers its host.
 
 ## Consequences
-- About 1,100 lines left the core and the actors, with the tests of the removed mechanisms. Cancellation, retries,
-  timeouts and the task, tool-call, depth and fan-out limits keep theirs.
+- About 970 lines fewer: 690 in the core and the actors, the rest in the tests of the removed mechanisms.
+  Cancellation, retries, timeouts and the task, tool-call, depth and fan-out limits keep their tests.
 - A turn can no longer be stopped by a time or generation budget; a runaway loop is still bounded by the worker's
   five rounds, the session's task and tool-call counters and each generation's timeout.
 - Search-only and approved-domains network modes, and a search provider host, come back only with a search tool.
