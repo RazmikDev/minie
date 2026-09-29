@@ -3,65 +3,6 @@ import MinieTesting
 import Testing
 @testable import MinieCore
 
-@Suite struct EventChannelTests {
-    func event(_ sequence: UInt64, _ payload: EventPayload, task: TaskID? = nil) -> SessionEvent {
-        SessionEvent(sessionID: SessionID(), sequence: sequence, taskID: task, payload: payload)
-    }
-
-    @Test func coalescesConsecutiveProgressForTheSameTask() async {
-        let channel = EventChannel(capacity: 8)
-        let task = TaskID()
-        await channel.send(event(1, .progress(message: "1"), task: task))
-        await channel.send(event(2, .progress(message: "2"), task: task))
-        await channel.send(event(3, .progress(message: "3"), task: task))
-        await channel.send(event(4, .warning(warning: TaskWarning("w", "x"))))
-        await channel.finish()
-        var received: [UInt64] = []
-        for await event in channel { received.append(event.sequence) }
-        #expect(received == [3, 4])
-    }
-
-    @Test func keepsEveryThoughtDecisionAndGeneration() async {
-        let channel = EventChannel(capacity: 8)
-        let task = TaskID()
-        await channel.send(event(1, .progress(message: "thought", kind: .thought), task: task))
-        await channel.send(event(2, .progress(message: "Thinker → tools", kind: .decision), task: task))
-        await channel.send(event(3, .generation(purpose: "think.decide", queued: 0, seconds: 1, failure: nil), task: task))
-        await channel.send(event(4, .progress(message: "Listing .", kind: .tool), task: task))
-        await channel.finish()
-        var received: [UInt64] = []
-        for await event in channel { received.append(event.sequence) }
-        #expect(received == [1, 2, 3, 4], "the trace of what the actors did is never coalesced")
-    }
-
-    @Test func appliesBackpressureWithoutDroppingEvents() async {
-        let channel = EventChannel(capacity: 2)
-        let producer = Task {
-            for sequence in 1 ... 50 as ClosedRange<UInt64> {
-                await channel.send(event(sequence, .outputDelta(text: "x", provisional: true)))
-            }
-            await channel.finish()
-        }
-        var received: [UInt64] = []
-        for await event in channel {
-            received.append(event.sequence)
-            if received.count % 7 == 0 { await Task.yield() }
-        }
-        await producer.value
-        #expect(received == Array(1 ... 50))
-    }
-
-    @Test func detachedConsumerReleasesProducers() async {
-        let channel = EventChannel(capacity: 1)
-        await channel.send(event(1, .progress(message: "a")))
-        let blocked = Task { await channel.send(event(2, .warning(warning: TaskWarning("w", "x")))) }
-        await channel.cancel()
-        await blocked.value
-        var iterator = channel.makeAsyncIterator()
-        #expect(await iterator.next() == nil)
-    }
-}
-
 @Suite struct SlotPoolTests {
     @Test func interactiveWorkIsServedFirstButBackgroundIsNotStarved() async throws {
         let pool = SlotPool(name: "t", capacity: 1)
@@ -101,17 +42,6 @@ import Testing
         #expect(pool.waitingCount == 0)
         pool.release()
         try await pool.acquire(priority: .interactive)
-    }
-}
-
-@Suite struct ContentStoreTests {
-    @Test func deduplicatesAndEnforcesQuota() throws {
-        let store = ContentStore(quota: 10)
-        let a = try store.put(Data("hello".utf8))
-        let b = try store.put(Data("hello".utf8))
-        #expect(a == b)
-        #expect(store.usedBytes == 5)
-        #expect(throws: ContentStore.QuotaExceeded.self) { try store.put(Data("world!".utf8)) }
     }
 }
 

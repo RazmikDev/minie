@@ -60,11 +60,6 @@ public struct TaskContext: Sendable {
         await dispatcher.environment.model?.contextSize() ?? Self.fallbackContextSize
     }
 
-    public func modelAvailability() async -> CapabilityState {
-        guard let model = dispatcher.environment.model else { return .unavailable(reason: "No local model adapter is configured.") }
-        return await model.availability()
-    }
-
     /// Streams one generation. Deltas are emitted as provisional output when `streamToUser` is set.
     public func generateText(_ request: ModelRequest, streamToUser: Bool = false) async throws -> String {
         try await generateTextWithUsage(request, streamToUser: streamToUser).text
@@ -297,7 +292,7 @@ public struct TaskContext: Sendable {
         effects.isUnknown || effects.effects.contains(.destructive) ? [.once] : GrantLifetime.allCases
     }
 
-    // MARK: Children and artifacts
+    // MARK: Children
 
     /// Proposes, validates, admits and runs a group of children with sibling dependencies, then returns
     /// every child's terminal result keyed by spec key. The parent waits without holding concurrency slots.
@@ -308,10 +303,6 @@ public struct TaskContext: Sendable {
     /// Runs one child (a delegated actor, an extractor) and returns its terminal result.
     public func runChild(_ spec: TaskSpec) async throws -> TaskResult {
         try await runChildren([spec])[spec.key] ?? .failed(TaskFailure(.dependencyFailed, "The child task '\(spec.key)' produced no result."))
-    }
-
-    public func recordArtifact(_ artifact: Artifact) async {
-        await dispatcher.recordArtifact(artifact, sessionID: sessionID)
     }
 }
 

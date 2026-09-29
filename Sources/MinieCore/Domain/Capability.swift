@@ -7,7 +7,6 @@ public struct Capability: Hashable, Sendable, Codable, CustomStringConvertible, 
     public init(stringLiteral value: String) { self.rawValue = value }
     public var description: String { rawValue }
 
-    public static let localModel: Capability = "localModel"
     public static let files: Capability = "files"
     public static let text: Capability = "text"
     public static let shell: Capability = "shell"

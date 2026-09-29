@@ -242,7 +242,6 @@ actor OrderLog {
     /// The standard budget bounds fan-out (tasks, tool calls) but neither model generations nor time.
     @Test func standardLimitsNeitherGenerationsNorTime() {
         #expect(ExecutionBudget.standard.maxGenerations == nil && ExecutionBudget.standard.deadline == nil)
-        #expect(ExecutionBudget.standard.tightened(by: .capped).maxGenerations == 2, "an explicit cap still tightens")
     }
 
     @Test func manyGenerationsRunWithoutACap() async throws {

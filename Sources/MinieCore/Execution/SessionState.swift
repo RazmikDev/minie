@@ -16,7 +16,6 @@ final class SessionState {
     var rootID: TaskID?
     var grants: [PermissionGrant] = []
     var effects: [EffectRecord] = []
-    var artifacts: [Artifact] = []
     var cancelReason: CancelReason?
     var rootHandle: Task<TaskResult, Never>?
     var finished = false

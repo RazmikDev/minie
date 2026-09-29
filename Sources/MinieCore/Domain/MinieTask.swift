@@ -49,13 +49,6 @@ public enum TaskState: Hashable, Sendable, Codable {
         return false
     }
 
-    public var isWaiting: Bool {
-        switch self {
-        case .waitingForPermission, .waitingForChildren: true
-        default: false
-        }
-    }
-
     public var label: String {
         switch self {
         case .pending: "pending"

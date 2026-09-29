@@ -32,10 +32,6 @@ public struct NetworkPolicy: Hashable, Sendable, Codable {
     public static let allowForSession = NetworkPolicy(scope: .any, consent: .session)
 }
 
-public enum ResourceProfile: String, Hashable, Sendable, Codable {
-    case performance, balanced, batterySaver
-}
-
 /// Which surface submitted the request.
 public enum InterfaceKind: String, Hashable, Sendable, Codable {
     case cli, chat, app, test
@@ -47,7 +43,6 @@ public struct SessionPolicy: Hashable, Sendable, Codable {
     public var network: NetworkPolicy
     public var offline: Bool
     public var readOnly: Bool
-    public var resource: ResourceProfile
     /// Canonical paths of the explicitly selected workspace/documents.
     public var workspaceRoots: [String]
     /// Host of the configured search provider, used for `searchProviderOnly`.
@@ -60,7 +55,6 @@ public struct SessionPolicy: Hashable, Sendable, Codable {
         network: NetworkPolicy = .askBeforeAccess,
         offline: Bool = false,
         readOnly: Bool = false,
-        resource: ResourceProfile = .balanced,
         workspaceRoots: [String] = [],
         searchProviderHost: String? = nil,
         interactive: Bool = true
@@ -69,7 +63,6 @@ public struct SessionPolicy: Hashable, Sendable, Codable {
         self.network = offline ? .offline : network
         self.offline = offline
         self.readOnly = readOnly
-        self.resource = resource
         self.workspaceRoots = workspaceRoots
         self.searchProviderHost = searchProviderHost?.lowercased()
         self.interactive = interactive

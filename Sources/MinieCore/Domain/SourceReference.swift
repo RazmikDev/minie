@@ -3,7 +3,7 @@ import Foundation
 /// Identity, locator, retrieval time and immutable revision of a source (spec §13).
 public struct SourceReference: Hashable, Sendable, Codable {
     public enum Kind: String, Hashable, Sendable, Codable {
-        case file, git, http, search, tool, artifact, conversation
+        case file, git, http, tool
     }
 
     public var kind: Kind

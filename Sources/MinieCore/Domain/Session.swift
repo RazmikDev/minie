@@ -32,7 +32,6 @@ public struct SessionResult: Hashable, Sendable, Codable {
     public var status: CompletionStatus
     public var output: ResultValue?
     public var sources: [SourceReference]
-    public var artifacts: [ArtifactID]
     public var warnings: [TaskWarning]
     public var failures: [TaskFailure]
     public var missingCapabilities: [Capability]
@@ -46,7 +45,6 @@ public struct SessionResult: Hashable, Sendable, Codable {
         self.status = root.status
         self.output = root.value
         self.sources = root.sources
-        self.artifacts = root.artifacts
         self.warnings = root.warnings + extraWarnings
         self.failures = root.failures
         self.missingCapabilities = root.missingCapabilities

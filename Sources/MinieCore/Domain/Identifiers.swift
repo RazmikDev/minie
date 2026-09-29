@@ -33,19 +33,11 @@ public struct Identifier<Tag>: Hashable, Sendable, Codable, CustomStringConverti
 public enum SessionTag {}
 public enum TaskTag {}
 public enum ToolInvocationTag {}
-public enum ToolResultTag {}
-public enum ArtifactTag {}
 public enum PermissionRequestTag {}
 public enum GrantTag {}
-public enum FileSnapshotTag {}
-public enum ChunkTag {}
 
 public typealias SessionID = Identifier<SessionTag>
 public typealias TaskID = Identifier<TaskTag>
 public typealias ToolInvocationID = Identifier<ToolInvocationTag>
-public typealias ToolResultID = Identifier<ToolResultTag>
-public typealias ArtifactID = Identifier<ArtifactTag>
 public typealias PermissionRequestID = Identifier<PermissionRequestTag>
 public typealias GrantID = Identifier<GrantTag>
-public typealias FileSnapshotID = Identifier<FileSnapshotTag>
-public typealias ChunkID = Identifier<ChunkTag>

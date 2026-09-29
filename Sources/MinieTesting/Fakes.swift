@@ -111,10 +111,6 @@ public final class FakeModel: ModelClient, Sendable {
 
     public var requests: [ModelRequest] { state.withLock { $0.requests } }
 
-    public func setAvailability(_ availability: CapabilityState) {
-        state.withLock { $0.availability = availability }
-    }
-
     public func availability() async -> CapabilityState { state.withLock { $0.availability } }
     public func contextSize() async -> Int { contextTokens }
     public func tokenCount(_ text: String) async throws -> Int { max(1, text.utf8.count / 4) }
@@ -223,13 +219,6 @@ public actor EventRecorder: EventSink {
     }
 
     public var types: [String] { events.map(\.type) }
-
-    public func states(of taskID: TaskID) -> [String] {
-        events.compactMap { event in
-            guard event.taskID == taskID, case .taskStateChanged(_, _, _, let state, _) = event.payload else { return nil }
-            return state
-        }
-    }
 }
 
 /// Answers permission prompts from a script and records the requests it saw.

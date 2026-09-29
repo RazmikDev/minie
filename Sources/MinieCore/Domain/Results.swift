@@ -23,7 +23,6 @@ public enum FailureCode: String, Hashable, Sendable, Codable, CaseIterable {
     case unsupportedCapability
     case dependencyFailed
     case conflict
-    case interrupted
     case effectUnknown
 }
 
@@ -124,7 +123,6 @@ public struct TaskResult: Hashable, Sendable, Codable {
     public var failures: [TaskFailure]
     public var missingCapabilities: [Capability]
     public var sources: [SourceReference]
-    public var artifacts: [ArtifactID]
     public var effects: [EffectRecord]
 
     public init(
@@ -134,7 +132,6 @@ public struct TaskResult: Hashable, Sendable, Codable {
         failures: [TaskFailure] = [],
         missingCapabilities: [Capability] = [],
         sources: [SourceReference] = [],
-        artifacts: [ArtifactID] = [],
         effects: [EffectRecord] = []
     ) {
         self.status = status
@@ -143,7 +140,6 @@ public struct TaskResult: Hashable, Sendable, Codable {
         self.failures = failures
         self.missingCapabilities = missingCapabilities
         self.sources = sources
-        self.artifacts = artifacts
         self.effects = effects
     }
 
@@ -159,6 +155,6 @@ public struct TaskResult: Hashable, Sendable, Codable {
         TaskResult(status: .cancelled, effects: effects)
     }
 
-    /// A value or artifact exists that is useful to the requester.
-    public var hasUsefulOutput: Bool { value != nil || !artifacts.isEmpty }
+    /// A value exists that is useful to the requester.
+    public var hasUsefulOutput: Bool { value != nil }
 }

@@ -74,33 +74,6 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
     /// Every session's limits: how much work a turn may fan out into, with no limit on generations or time.
     public static let standard = ExecutionBudget(maxTasks: 32, maxToolCalls: 32)
 
-    /// Returns a budget no larger than either operand in every dimension.
-    public func tightened(by other: ExecutionBudget) -> ExecutionBudget {
-        ExecutionBudget(
-            deadline: Self.tighter(deadline, other.deadline),
-            maxTasks: min(maxTasks, other.maxTasks),
-            maxGenerations: Self.tighter(maxGenerations, other.maxGenerations),
-            maxToolCalls: min(maxToolCalls, other.maxToolCalls),
-            maxDepth: min(maxDepth, other.maxDepth),
-            maxChildrenPerTask: min(maxChildrenPerTask, other.maxChildrenPerTask),
-            maxRetriesPerTask: min(maxRetriesPerTask, other.maxRetriesPerTask),
-            defaultToolTimeout: min(defaultToolTimeout, other.defaultToolTimeout),
-            generationTimeout: min(generationTimeout, other.generationTimeout),
-            shellTimeout: min(shellTimeout, other.shellTimeout),
-            approvalTimeout: min(approvalTimeout, other.approvalTimeout)
-        )
-    }
-}
-
-extension ExecutionBudget {
-    /// The smaller of two optional limits, where nil means unlimited.
-    static func tighter<Value: Comparable>(_ a: Value?, _ b: Value?) -> Value? {
-        switch (a, b) {
-        case let (a?, b?): min(a, b)
-        case let (a?, nil): a
-        case let (nil, b): b
-        }
-    }
 }
 
 /// Per-task limits that only tighten the remaining session allowance.

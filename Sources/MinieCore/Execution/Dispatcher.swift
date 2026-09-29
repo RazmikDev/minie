@@ -219,16 +219,10 @@ public actor Dispatcher {
         sessions[sessionID]?.ledger.remaining ?? BudgetRemaining(generations: 0, toolCalls: 0, tasks: 0)
     }
 
-    // MARK: - Effects, artifacts, events
+    // MARK: - Effects and events
 
     func recordEffects(_ effects: [EffectRecord], sessionID: SessionID) {
         sessions[sessionID]?.effects.append(contentsOf: effects)
-    }
-
-    func recordArtifact(_ artifact: Artifact, sessionID: SessionID) async {
-        guard let session = sessions[sessionID] else { return }
-        session.artifacts.append(artifact)
-        await session.emitter.emit(payload: .artifactAvailable(artifact: artifact))
     }
 
     func emit(_ payload: EventPayload, taskID: TaskID?, toolInvocationID: ToolInvocationID? = nil, sessionID: SessionID) async {
