@@ -1,10 +1,5 @@
 import Foundation
 
-/// Execution depth profile (spec §21).
-public enum ExecutionProfile: String, Hashable, Sendable, Codable, CaseIterable {
-    case instant, standard, thorough
-}
-
 /// Session-wide limits (spec §11.2). Initial tunable defaults, not claims about model capacity.
 ///
 /// Model generations and the session deadline are unlimited by default (`nil`): the local model costs nothing per
@@ -76,14 +71,8 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
         )
     }
 
-    public static func profile(_ profile: ExecutionProfile) -> ExecutionBudget {
-        switch profile {
-        // Profiles differ in how much work a turn may fan out into; none limits generations or time.
-        case .instant: ExecutionBudget(maxTasks: 8, maxToolCalls: 8)
-        case .standard: ExecutionBudget(maxTasks: 32, maxToolCalls: 32)
-        case .thorough: ExecutionBudget(maxTasks: 64, maxToolCalls: 96)
-        }
-    }
+    /// Every session's limits: how much work a turn may fan out into, with no limit on generations or time.
+    public static let standard = ExecutionBudget(maxTasks: 32, maxToolCalls: 32)
 
     /// Returns a budget no larger than either operand in every dimension.
     public func tightened(by other: ExecutionBudget) -> ExecutionBudget {

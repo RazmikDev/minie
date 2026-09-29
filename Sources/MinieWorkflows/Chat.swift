@@ -7,12 +7,9 @@ public struct ChatHandler: TaskHandler {
     public struct Input: Codable, Sendable {
         /// The whole chat, oldest first; assistant turns carry the results they were answered from.
         @Default public var history: [ChatTurn]
-        /// Hand the message to a worker even when the thinker would answer directly (`--agent`).
-        @Default public var forceAgent: Bool
 
-        public init(history: [ChatTurn] = [], forceAgent: Bool = false) {
+        public init(history: [ChatTurn] = []) {
             self.history = history
-            self.forceAgent = forceAgent
         }
     }
 
@@ -57,7 +54,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
         let history = input.history
         let environment = await EnvironmentContext.gather(context, message: message, history: history)
 
-        let decision = try await think(history: history, environment: environment.lines, forceAct: input.forceAgent)
+        let decision = try await think(history: history, environment: environment.lines)
         switch decision.kind {
         case .respond:
             break
@@ -85,9 +82,9 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
 
     /// Asks the thinker, with everything the chat itself sees: the whole trimmed history, memory and the environment
     /// facts. Without a decision the safe default is to answer; nothing is looked up or changed.
-    private func think(history: [ChatTurn], environment: [String], forceAct: Bool) async throws -> Decision {
+    private func think(history: [ChatTurn], environment: [String]) async throws -> Decision {
         let (decision, _) = try await delegate(WorkflowKind.think, key: "think", title: "Thinking",
-                                               input: ThinkRequest(history: history, environment: environment, forceAct: forceAct), as: Decision.self)
+                                               input: ThinkRequest(history: history, environment: environment), as: Decision.self)
         return decision ?? .respond("the thinker did not return a decision")
     }
 
@@ -206,8 +203,8 @@ public struct ChatSession: Sendable, Hashable {
     public var isEmpty: Bool { history.isEmpty }
 
     /// Input for the next chat turn.
-    public func input(forceAgent: Bool = false) -> ChatHandler.Input {
-        ChatHandler.Input(history: history, forceAgent: forceAgent)
+    public func input() -> ChatHandler.Input {
+        ChatHandler.Input(history: history)
     }
 
     /// Folds a finished turn in: the exchange joins the chat, the reply with the results it was answered from. A

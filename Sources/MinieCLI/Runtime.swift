@@ -44,7 +44,6 @@ final class CLIRuntime: Sendable {
             constants: constants
         ))
         policy = SessionPolicy(
-            profile: options.profile,
             network: options.offline ? .offline : .askBeforeAccess,
             offline: options.offline,
             readOnly: options.readOnly,

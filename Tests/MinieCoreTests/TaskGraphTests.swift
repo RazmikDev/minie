@@ -25,7 +25,7 @@ import Testing
 }
 
 @Suite struct TaskGraphTests {
-    let budget = ExecutionBudget.profile(.standard)
+    let budget = ExecutionBudget.standard
 
     func spec(_ key: String, _ deps: [String] = []) -> TaskSpec {
         TaskSpec(key: key, kind: "k", title: key, dependsOn: deps)

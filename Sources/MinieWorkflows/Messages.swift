@@ -43,13 +43,10 @@ public struct ThinkRequest: Codable, Sendable, Hashable {
     /// message names). Without them the thinker passed "yesterday" on unresolved, and a worker took today's commit
     /// for yesterday's.
     @Default public var environment: [String]
-    /// Act even when the wording does not look like it needs tools (`--agent`).
-    @Default public var forceAct: Bool
 
-    public init(history: [ChatTurn] = [], environment: [String] = [], forceAct: Bool = false) {
+    public init(history: [ChatTurn] = [], environment: [String] = []) {
         self.history = history
         self.environment = environment
-        self.forceAct = forceAct
     }
 }
 

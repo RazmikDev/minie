@@ -164,11 +164,11 @@ struct ToolRunner {
         let run = Self.builtInDiffs(command)
         guard let program = run.first else { throw TaskFailure(.invalidInput, "run_command needs a command.") }
         if let line = Self.shellLine(run), let written = Self.shellLine(command) {
-            let outcome = try await context.invoke(ShellTool(), .init(line: line, workingDirectory: directory, quiet: true))
+            let outcome = try await context.invoke(ShellTool(), .init(line: line, workingDirectory: directory))
             return Observed(text: ObservationText.command(line: written, in: directory, output: outcome.value).clipped(to: limit), sources: outcome.sources,
                             failed: !outcome.value.succeeded, problem: Self.problem(written, outcome.value))
         }
-        let arguments = ExecTool.Arguments(program: program, arguments: Array(run.dropFirst()), workingDirectory: directory, quiet: true)
+        let arguments = ExecTool.Arguments(program: program, arguments: Array(run.dropFirst()), workingDirectory: directory)
         let outcome = try await context.invoke(ExecTool(), arguments)
         return Observed(text: ObservationText.command(command, in: directory, output: outcome.value).clipped(to: limit), sources: outcome.sources,
                         failed: !outcome.value.succeeded, problem: Self.problem(ShellQuoting.render(command), outcome.value))

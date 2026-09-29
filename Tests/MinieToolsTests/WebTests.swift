@@ -169,9 +169,7 @@ final class FakeTransport: HTTPTransport, Sendable {
 
     @Test func offlineSessionsNeverFetch() async throws {
         let transport = FakeTransport { url, _ in Self.html(url, "<p>x</p>") }
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [ToolHandler(WorkflowKind.fetch, FetchURLTool(transport: transport))], prompter: ScriptedPrompter([.allow(.once)])))
-        let input = try JSONValue.encode(FetchURLTool.Arguments(url: "https://example.com/"))
-        let result = await dispatcher.run(SessionRequest(text: "fetch", rootKind: WorkflowKind.fetch, input: input, interface: .test), policy: SessionPolicy(offline: true), sink: NullEventSink())
+        let result = await runTool(FetchURLTool(transport: transport), .init(url: "https://example.com/"), policy: SessionPolicy(offline: true), prompter: ScriptedPrompter([.allow(.once)]))
         #expect(result.failures.first?.code == .permissionDenied)
         #expect(transport.urls.isEmpty)
     }

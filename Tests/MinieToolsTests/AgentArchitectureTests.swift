@@ -47,10 +47,10 @@ final class ScriptedModel: Sendable {
 }
 
 @Suite struct AgentArchitectureTests {
-    func run(_ text: String, in workspace: Workspace, model: ScriptedModel, input: ChatHandler.Input = .init(), profile: ExecutionProfile = .standard, budget: ExecutionBudget? = nil) async -> SessionResult {
+    func run(_ text: String, in workspace: Workspace, model: ScriptedModel, input: ChatHandler.Input = .init(), budget: ExecutionBudget = .standard) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
         let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
-        return await dispatcher.run(request, policy: SessionPolicy(profile: profile, budget: budget, workspaceRoots: [workspace.root], interactive: false))
+        return await dispatcher.run(request, policy: SessionPolicy(budget: budget, workspaceRoots: [workspace.root], interactive: false))
     }
 
     static func bigFile(lines: Int) -> String {
@@ -109,7 +109,7 @@ final class ScriptedModel: Sendable {
         let workspace = try Workspace()
         try workspace.write("big.log", Self.bigFile(lines: 3_000))
         let model = ScriptedModel(contextTokens: 2_048, rounds: [Self.read("big.log")])
-        let result = await run("what is the needle in the log file big.log?", in: workspace, model: model, profile: .thorough)
+        let result = await run("what is the needle in the log file big.log?", in: workspace, model: model, budget: .generous)
         let extracts = model.prompts("worker.extract")
         #expect(extracts.count >= 3, "one per part (the splitting extractor itself only delegates)")
         #expect(extracts.contains { $0.prompt.contains("part 1/") })
@@ -128,7 +128,7 @@ final class ScriptedModel: Sendable {
             ], "subtasks": []]],
             plans: [["subtasks": ["Summarize the file ./a.txt", "Summarize the file ./b.txt"]]]
         )
-        _ = await run("compare the files a.txt, b.txt and c.txt", in: workspace, model: model, profile: .thorough)
+        _ = await run("compare the files a.txt, b.txt and c.txt", in: workspace, model: model, budget: .generous)
         #expect(model.prompts("worker.plan").count == 1)
         let subtaskGoals = model.prompts("agent.step").map(\.prompt).filter { $0.contains("G Summarize the file") }
         #expect(subtaskGoals.count >= 2, "each subtask ran in its own worker context")
@@ -139,7 +139,7 @@ final class ScriptedModel: Sendable {
         let workspace = try Workspace()
         try workspace.write("x.txt", "x\n")
         let model = ScriptedModel(rounds: [["thought": "Two independent parts.", "action": "split", "calls": [], "subtasks": ["Count the lines of ./x.txt", "Find the file size of ./x.txt"]]])
-        let result = await run("count the lines of x.txt and tell me its size", in: workspace, model: model, profile: .thorough)
+        let result = await run("count the lines of x.txt and tell me its size", in: workspace, model: model, budget: .generous)
         #expect(result.status == .completed)
         let goals = model.prompts("agent.step").map(\.prompt)
         #expect(goals.contains { $0.contains("G Count the lines of ./x.txt") })

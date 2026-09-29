@@ -92,17 +92,4 @@ import Testing
         let decide = try #require(script.model.requests.first?.prompt)
         #expect(decide.contains("Session: Minie 0.1.0-test chat session started"), "the thinker sees the session facts the answer needs")
     }
-
-    @Test func summarizeKnowsTheSession() async throws {
-        let workspace = try Workspace()
-        let path = try workspace.write("notes.md", "hello\n")
-        let model = FakeModel(reply: "- hello")
-        let constants = RuntimeConstantsTests.constants(workingDirectory: workspace.root)
-        _ = await dispatcher(model, constants: constants).run(
-            SessionRequest(text: "summarize", rootKind: WorkflowKind.summarize, input: try JSONValue.encode(SummarizeHandler.Input(path: path)), interface: .cli),
-            policy: SessionPolicy(workspaceRoots: [workspace.root])
-        )
-        #expect(model.requests.first?.instructions.contains("Session facts (fixed when Minie started): Minie 0.1.0-test") == true)
-        #expect(model.requests.first?.prompt.contains("Minie 0.1.0-test") == false, "constants are trusted instructions, not prompt data")
-    }
 }

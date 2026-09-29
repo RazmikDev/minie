@@ -199,10 +199,10 @@ final class StepModel: Sendable {
 }
 
 @Suite struct AgentLoopTests {
-    func ask(_ text: String, in workspace: Workspace, model: StepModel, profile: ExecutionProfile = .standard, budget: ExecutionBudget? = nil, prompter: (any PermissionPrompter)? = nil) async -> SessionResult {
+    func ask(_ text: String, in workspace: Workspace, model: StepModel, budget: ExecutionBudget = .standard, prompter: (any PermissionPrompter)? = nil) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model, prompter: prompter))
         let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, interface: .test, workingDirectory: workspace.root)
-        var policy = SessionPolicy(profile: profile, budget: budget, workspaceRoots: [workspace.root])
+        var policy = SessionPolicy(budget: budget, workspaceRoots: [workspace.root])
         policy.interactive = prompter != nil
         return await dispatcher.run(request, policy: policy)
     }

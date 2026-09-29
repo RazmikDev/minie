@@ -41,18 +41,6 @@ public struct WebPage: Codable, Sendable, Hashable {
         self.truncated = truncated
         self.needsJavaScript = needsJavaScript
     }
-
-    /// Title, address and text, as `minie fetch` prints it.
-    public var summary: String {
-        var lines: [String] = []
-        if let title, !title.isEmpty { lines.append("# \(title)") }
-        lines.append(url + (status.map { $0 == 200 ? "" : " (HTTP \($0))" } ?? ""))
-        lines.append("")
-        lines.append(text.isEmpty ? "[no text]" : text)
-        if truncated { lines.append("\n[page truncated at the size limit]") }
-        if needsJavaScript { lines.append("\n[the page needs JavaScript for its content; open it in Safari (minie fetch --browser)]") }
-        return lines.joined(separator: "\n")
-    }
 }
 
 /// Which web addresses Minie may contact (spec §15.5): HTTPS by default, HTTP and HTTPS only, no credentials in

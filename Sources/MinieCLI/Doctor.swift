@@ -80,14 +80,14 @@ enum Doctor {
         checks.append(Check(name: "terminal", status: .info, detail: TerminalPrompter.isAvailable ? "interactive approvals available" : "no controlling terminal; approvals return permissionRequired"))
 
         switch format {
-        case .json, .jsonl:
+        case .json:
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             struct Report: Encodable { var schemaVersion = 1; var checks: [Check] }
             if let data = try? encoder.encode(Report(checks: checks)) {
                 standardOutput.write(String(decoding: data, as: UTF8.self) + "\n")
             }
-        case .text, .markdown:
+        case .text:
             let width = checks.map(\.name.count).max() ?? 10
             for check in checks {
                 let padded = check.name.padding(toLength: width, withPad: " ", startingAt: 0)

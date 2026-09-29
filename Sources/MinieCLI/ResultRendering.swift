@@ -1,6 +1,5 @@
 import Foundation
 import MinieCore
-import MinieTools
 import MinieWorkflows
 
 /// Turns a session's final value into text for a person, by decoding the typed outputs the handlers produce.
@@ -10,32 +9,12 @@ enum ResultRendering {
         value?.decoded(Reply.self)?.reply
     }
 
-    /// `exec` results stream live; their structured summary is only shown in JSON formats.
-    static func isProcessSummary(_ value: ResultValue) -> Bool {
-        value.decoded(ExecSummary.self) != nil
-    }
-
     static func render(_ value: ResultValue) -> String {
         if let reply = reply(value) { return reply }
         switch value {
         case .text(let text):
             return text
         case .structured(let json):
-            if let search = value.decoded(SearchFilesTool.Output.self) {
-                let lines = search.matches.map { match in
-                    [match.path, match.line.map(String.init), match.text].compactMap { $0 }.joined(separator: ":")
-                }
-                return lines.isEmpty ? "No matches." : lines.joined(separator: "\n")
-            }
-            if let listing = value.decoded(ListDirectoryTool.Output.self) {
-                return listing.entries.map(\.displayName).joined(separator: "\n")
-            }
-            if let info = value.decoded(FileInfoTool.Output.self) {
-                return info.summary
-            }
-            if let page = value.decoded(WebPage.self) {
-                return page.summary
-            }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             return (try? String(decoding: encoder.encode(json), as: UTF8.self)) ?? "\(json)"

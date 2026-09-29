@@ -7,14 +7,14 @@ enum ToolsCommand {
     static func run(format: OutputFormat, policy: SessionPolicy) async -> Int32 {
         let catalog = await ToolCatalog.current(policy: policy)
         switch format {
-        case .json, .jsonl:
+        case .json:
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             struct Report: Encodable { var schemaVersion = 1; var families: [ToolCatalog.Family] }
             if let data = try? encoder.encode(Report(families: catalog.families)) {
                 standardOutput.write(String(decoding: data, as: UTF8.self) + "\n")
             }
-        case .text, .markdown:
+        case .text:
             standardOutput.write(render(catalog))
         }
         return ExitCode.completed

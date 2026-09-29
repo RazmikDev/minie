@@ -8,7 +8,7 @@ import Testing
 
 /// The thinker decides; the chat agent converses; every message takes the same path.
 @Suite struct ThinkerTests {
-    func run(_ kind: TaskKind, _ text: String, in workspace: Workspace, model: FakeModel, input: JSONValue = .null, budget: ExecutionBudget? = nil) async -> SessionResult {
+    func run(_ kind: TaskKind, _ text: String, in workspace: Workspace, model: FakeModel, input: JSONValue = .null, budget: ExecutionBudget = .standard) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model))
         let request = SessionRequest(text: text, rootKind: kind, input: input, interface: .test, workingDirectory: workspace.root)
         return await dispatcher.run(request, policy: SessionPolicy(budget: budget, workspaceRoots: [workspace.root], interactive: false))
@@ -92,17 +92,6 @@ import Testing
         let decided = try decision(await run(WorkflowKind.think, "Create x.txt in this folder", in: workspace, model: model.model))
         #expect(decided.kind == .worker)
         #expect(decided.reason == "change request")
-        #expect(decided.work?.mayChange == true)
-    }
-
-    /// `--agent` forces the worker but still takes the model's reading of the goal and the change intent.
-    @Test func forcedActingStillThinks() async throws {
-        let workspace = try Workspace()
-        let model = StepModel([], decide: Self.verdict("respond", goal: "Write a haiku about autumn into haiku.txt", changesMac: true))
-        let input = try JSONValue.encode(ThinkRequest(forceAct: true))
-        let decided = try decision(await run(WorkflowKind.think, "write a haiku about autumn into a file", in: workspace, model: model.model, input: input))
-        #expect(decided.kind == .worker && decided.reason == "forced")
-        #expect(decided.work?.goal == "Write a haiku about autumn into haiku.txt")
         #expect(decided.work?.mayChange == true)
     }
 
@@ -209,7 +198,7 @@ enum EventRendererLike {
         }
     }
 
-    func think(_ text: String, in workspace: Workspace, model: FakeModel, budget: ExecutionBudget? = nil) async throws -> Decision {
+    func think(_ text: String, in workspace: Workspace, model: FakeModel, budget: ExecutionBudget = .standard) async throws -> Decision {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model))
         let request = SessionRequest(text: text, rootKind: WorkflowKind.think, interface: .test, workingDirectory: workspace.root)
         let result = await dispatcher.run(request, policy: SessionPolicy(budget: budget, workspaceRoots: [workspace.root], interactive: false))

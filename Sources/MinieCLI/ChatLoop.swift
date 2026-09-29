@@ -25,7 +25,7 @@ enum ChatLoop {
                 standardError.write(Style.dim("context cleared") + "\n")
                 continue
             }
-            guard let result = try? await runtime.run(text, kind: WorkflowKind.chat, input: session.input(forceAgent: runtime.options.agent)) else { continue }
+            guard let result = try? await runtime.run(text, kind: WorkflowKind.chat, input: session.input()) else { continue }
             if session.record(message: text, result: result) != nil, let use = session.contextUse {
                 standardError.write(contextLine(use) + "\n")
             }

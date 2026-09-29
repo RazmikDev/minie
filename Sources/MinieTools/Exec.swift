@@ -1,7 +1,7 @@
 import Foundation
 import MinieCore
 
-/// Explicit executable + argument invocation (`minie exec -- PROGRAM ARG...`, the agent's `run_command`). What it
+/// Explicit executable + argument invocation (the agent's `run_command`). What it
 /// may do comes from `CommandClassifier`: a read-only system program runs sandboxed and needs no approval inside the
 /// workspace; anything else is privileged execution, approved with the reasons the classifier found (spec §15.3,
 /// §19). The working directory does not confine what an unsandboxed process can read, write or send.
@@ -11,18 +11,14 @@ public struct ExecTool: MinieTool {
         @Default public var arguments: [String]
         public var workingDirectory: String
         @Default public var environment: [String: String]
-        /// Capture output for the caller only. By default stdout/stderr stream as events (the `minie exec`
-        /// command); the agent sets this so command output reaches the model, not the screen.
-        @Default public var quiet: Bool
         /// Seconds before the command is stopped; 0 takes the default for its kind (`CommandTimeouts`).
         @Default public var timeoutSeconds: Int
 
-        public init(program: String, arguments: [String], workingDirectory: String, environment: [String: String] = [:], quiet: Bool = false, timeoutSeconds: Int = 0) {
+        public init(program: String, arguments: [String], workingDirectory: String, environment: [String: String] = [:], timeoutSeconds: Int = 0) {
             self.program = program
             self.arguments = arguments
             self.workingDirectory = workingDirectory
             self.environment = environment
-            self.quiet = quiet
             self.timeoutSeconds = timeoutSeconds
         }
     }
@@ -87,14 +83,13 @@ public struct ExecTool: MinieTool {
             label: arguments.program,
             summary: describe(arguments),
             assessment: assessment,
-            quiet: arguments.quiet,
             toolName: descriptor.name,
             context: context
         )
     }
 }
 
-/// A shell command line run by `/bin/sh -c` (`minie shell "LINE"`, the agent's `run_command` with one line). Shell
+/// A shell command line run by `/bin/sh -c` (the agent's `run_command` with one line). Shell
 /// language is its own tool and its own approval (spec §15.3): the line runs exactly as written, never assembled
 /// from pieces. A line of read-only programs with no file redirections runs sandboxed like `ExecTool`; shell
 /// features whose effects cannot be read off the text make it unknown, approved once.
@@ -103,14 +98,12 @@ public struct ShellTool: MinieTool {
         public var line: String
         public var workingDirectory: String
         @Default public var environment: [String: String]
-        @Default public var quiet: Bool
         @Default public var timeoutSeconds: Int
 
-        public init(line: String, workingDirectory: String, environment: [String: String] = [:], quiet: Bool = false, timeoutSeconds: Int = 0) {
+        public init(line: String, workingDirectory: String, environment: [String: String] = [:], timeoutSeconds: Int = 0) {
             self.line = line
             self.workingDirectory = workingDirectory
             self.environment = environment
-            self.quiet = quiet
             self.timeoutSeconds = timeoutSeconds
         }
     }
@@ -159,7 +152,6 @@ public struct ShellTool: MinieTool {
             label: "sh",
             summary: describe(arguments),
             assessment: try assess(arguments),
-            quiet: arguments.quiet,
             toolName: descriptor.name,
             context: context
         )
@@ -200,7 +192,6 @@ enum CommandRun {
         label: String,
         summary: String,
         assessment: CommandAssessment,
-        quiet: Bool,
         toolName: String,
         context: ToolExecutionContext
     ) async throws -> ToolOutcome<ProcessOutput> {
@@ -214,8 +205,8 @@ enum CommandRun {
             spec.environment.merge(assessment.environment) { _, new in new }
             spec = CommandSandbox.wrap(spec)
         }
-        let silent: @Sendable (ProcessStream, String) async -> Void = { _, _ in }
-        let output = try await ProcessRunner.run(spec, onOutput: quiet ? silent : context.emitOutput)
+        // Output is captured for the model, never streamed to the screen.
+        let output = try await ProcessRunner.run(spec)
         var warnings: [TaskWarning] = []
         if output.stdoutTruncated || output.stderrTruncated {
             warnings.append(.truncated("Output beyond \(spec.captureLimit) bytes per stream was discarded and cannot be recovered."))

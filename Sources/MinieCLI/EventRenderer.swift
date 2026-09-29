@@ -3,7 +3,7 @@ import MinieCore
 import MinieWorkflows
 
 /// Renders runtime events. Answer content goes to stdout; progress and diagnostics to stderr (spec §6.1).
-/// Machine formats never contain escapes: JSONL is one event per line, JSON one final object.
+/// JSON never contains escapes: it is one final object.
 actor EventRenderer: EventSink {
     let format: OutputFormat
     let onOutputClosed: @Sendable () -> Void
@@ -30,16 +30,8 @@ actor EventRenderer: EventSink {
     }
 
     func send(_ event: SessionEvent) async {
-        switch format {
-        case .jsonl:
-            guard let data = try? encoder.encode(event) else { return }
-            writeAnswer(String(decoding: data, as: UTF8.self) + "\n")
-        case .json:
-            // Only the final result is written, by `finish`.
-            break
-        case .text, .markdown:
-            renderHuman(event)
-        }
+        // JSON writes only the final result, in `finish`.
+        if format == .text { renderHuman(event) }
     }
 
     private func renderHuman(_ event: SessionEvent) {
@@ -65,15 +57,6 @@ actor EventRenderer: EventSink {
         case .warning(let warning):
             beginAnswer()
             standardError.write(Style.yellow("warning: \(warning.message)") + "\n")
-        case .toolOutput(_, let stream, let text):
-            beginAnswer()
-            switch stream {
-            case .stdout:
-                streamedAnswer = true
-                writeAnswer(text)
-            case .stderr:
-                standardError.write(text)
-            }
         case .permissionResolved(_, let decision):
             standardError.write(decision == .deny ? Style.dim("  ✗ denied") + "\n" : Style.green("  ✓ approved") + "\n")
         default:
@@ -161,15 +144,13 @@ actor EventRenderer: EventSink {
         case WorkflowKind.worker: parentName?.hasPrefix("Worker") == true || parentName?.hasPrefix("Sub-worker") == true ? "Sub-worker" : "Worker"
         case WorkflowKind.selectTools: "ToolsSelector"
         case WorkflowKind.extract: "Subagent"
-        case WorkflowKind.summarize: "Summarizer"
-        case WorkflowKind.summarizeChunk: "Summarizer part"
         default: kind.rawValue
         }
     }
 
     /// Actors that run as several siblings at once, numbered in the log.
     static func fansOut(_ name: String) -> Bool {
-        name == "Subagent" || name == "Sub-worker" || name == "Summarizer part"
+        name == "Subagent" || name == "Sub-worker"
     }
 
     /// The task title without a leading "Worker: " that repeats the actor's name.
@@ -198,10 +179,8 @@ actor EventRenderer: EventSink {
             if let data = try? encoder.encode(result) {
                 standardOutput.write(String(decoding: data, as: UTF8.self) + "\n")
             }
-        case .jsonl:
-            break
-        case .text, .markdown:
-            if !streamedAnswer, let output = result.output, !ResultRendering.isProcessSummary(output) {
+        case .text:
+            if !streamedAnswer, let output = result.output {
                 standardOutput.write(ResultRendering.render(output))
                 standardOutput.write("\n")
             } else if streamedAnswer, result.output?.text != nil || ResultRendering.reply(result.output) != nil {

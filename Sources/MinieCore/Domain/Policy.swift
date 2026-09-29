@@ -44,7 +44,6 @@ public enum InterfaceKind: String, Hashable, Sendable, Codable {
 
 /// Effective settings captured at session admission (spec §21). Can only be tightened mid-session.
 public struct SessionPolicy: Hashable, Sendable, Codable {
-    public var profile: ExecutionProfile
     public var budget: ExecutionBudget
     public var network: NetworkPolicy
     public var offline: Bool
@@ -58,8 +57,7 @@ public struct SessionPolicy: Hashable, Sendable, Codable {
     public var interactive: Bool
 
     public init(
-        profile: ExecutionProfile = .standard,
-        budget: ExecutionBudget? = nil,
+        budget: ExecutionBudget = .standard,
         network: NetworkPolicy = .askBeforeAccess,
         offline: Bool = false,
         readOnly: Bool = false,
@@ -68,8 +66,7 @@ public struct SessionPolicy: Hashable, Sendable, Codable {
         searchProviderHost: String? = nil,
         interactive: Bool = true
     ) {
-        self.profile = profile
-        self.budget = budget ?? .profile(profile)
+        self.budget = budget
         self.network = offline ? .offline : network
         self.offline = offline
         self.readOnly = readOnly

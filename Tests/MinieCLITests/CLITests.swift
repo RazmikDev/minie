@@ -12,61 +12,33 @@ import Testing
     @Test func bareWordsAreOneNaturalLanguageRequest() throws {
         guard case .request(let text) = try parse("explain", "this", "error").1 else { Issue.record("expected request"); return }
         #expect(text == "explain this error")
-        guard case .request(let run) = try parse("run", "find", "references").1 else { Issue.record("expected request"); return }
-        #expect(run == "find references")
+        guard case .request(let run) = try parse("run", "find", "references").1 else { Issue.record("former subcommands are requests"); return }
+        #expect(run == "run find references")
+        guard case .request("doctor my code") = try parse("doctor", "my", "code").1 else { Issue.record("a command word with more words is a request"); return }
     }
 
     @Test func globalOptionsParseAnywhere() throws {
-        let (options, command) = try parse("--offline", "summarize", "README.md", "--format", "jsonl", "--read-only", "--profile", "instant", "--non-interactive")
+        let (options, command) = try parse("--offline", "summarize", "README.md", "--format", "json", "--read-only", "--non-interactive")
         #expect(options.offline && options.readOnly && options.nonInteractive)
-        #expect(options.format == .jsonl)
-        #expect(options.profile == .instant)
-        guard case .summarize(let path, nil) = command else { Issue.record("expected summarize"); return }
-        #expect(path == "README.md")
-    }
-
-    @Test func execRequiresDoubleDashAndKeepsDashedArguments() throws {
-        guard case .exec(let program, let arguments, let timeout) = try parse("exec", "--", "ls", "-la", "--color") .1 else { Issue.record("expected exec"); return }
-        #expect(program == "ls")
-        #expect(arguments == ["-la", "--color"])
-        #expect(timeout == 0)
-        #expect(throws: UsageError.self) { try parse("exec", "ls") }
-    }
-
-    @Test func shellTakesOneQuotedLineAndATimeout() throws {
-        guard case .shell(let line, let timeout) = try parse("shell", "--timeout", "90", "ls | wc -l").1 else { Issue.record("expected shell"); return }
-        #expect(line == "ls | wc -l")
-        #expect(timeout == 90)
-        #expect(throws: UsageError.self) { try parse("shell", "ls", "|", "wc") }
-        #expect(throws: UsageError.self) { try parse("shell", "--timeout", "0", "ls") }
-    }
-
-    @Test func fetchTakesOneAddressAndOptionallyTheBrowser() throws {
-        guard case .fetch(let url, let browser) = try parse("fetch", "https://example.com", "--browser").1 else { Issue.record("expected fetch"); return }
-        #expect(url == "https://example.com")
-        #expect(browser)
-        #expect(throws: UsageError.self) { try parse("fetch") }
-    }
-
-    @Test func textReplaceNeedsFindAndWith() throws {
-        guard case .textReplace(let path, let find, let replacement) = try parse("text", "replace", "a.txt", "--find", "x", "--with", "y").1 else {
-            Issue.record("expected replace"); return
-        }
-        #expect((path, find, replacement) == ("a.txt", "x", "y"))
-        #expect(throws: UsageError.self) { try parse("text", "replace", "a.txt", "--find", "x") }
+        #expect(options.format == .json)
+        guard case .request("summarize README.md") = command else { Issue.record("expected request"); return }
     }
 
     @Test func invalidOptionsAreUsageErrors() {
-        #expect(throws: UsageError.self) { try parse("--format", "xml", "hi") }
-        #expect(throws: UsageError.self) { try parse("--bogus") }
-        #expect(throws: UsageError.self) { try parse("--profile") }
+        for removed in ["markdown", "jsonl", "xml"] {
+            #expect(throws: UsageError.self) { try parse("--format", removed, "hi") }
+        }
+        #expect(throws: UsageError.self) { try parse("--format") }
+        for removed in ["--bogus", "--agent", "--profile", "--timeout"] {
+            #expect(throws: UsageError.self) { try parse(removed, "hi") }
+        }
     }
 
     @Test func noCommandStartsTheChatAndARequestIsOneTime() throws {
         guard case .chat = try parse().1 else { Issue.record("expected chat"); return }
-        let (options, command) = try parse("--offline", "--agent")
+        let (options, command) = try parse("--offline")
         guard case .chat = command else { Issue.record("options alone still start the chat"); return }
-        #expect(options.offline && options.agent)
+        #expect(options.offline)
         guard case .request("do something") = try parse("do something").1 else { Issue.record("expected request"); return }
         guard case .help = try parse("--help").1 else { Issue.record("expected help"); return }
         guard case .help = try parse("help").1 else { Issue.record("expected help"); return }
@@ -74,7 +46,7 @@ import Testing
 
     @Test func toolsIsADeterministicCommand() throws {
         guard case .tools = try parse("tools", "--offline").1 else { Issue.record("expected tools"); return }
-        #expect(throws: UsageError.self) { try parse("tools", "extra") }
+        guard case .request = try parse("tools", "for", "images").1 else { Issue.record("more words make a request"); return }
     }
 }
 
@@ -131,14 +103,15 @@ import Testing
         #expect(ExitCode.of(result(.failed, .permissionDenied), signal: nil) == 3)
         #expect(ExitCode.of(result(.failed, .modelUnavailable), signal: nil) == 4)
         #expect(ExitCode.of(result(.failed, .toolExecutionFailed), signal: nil) == 5)
-        #expect(ExitCode.of(result(.failed, .budgetExceeded), signal: nil) == 7)
+        #expect(ExitCode.of(result(.failed, .budgetExceeded), signal: nil) == 5)
+        #expect(ExitCode.of(result(.failed, .timeout), signal: nil) == 5)
         #expect(ExitCode.of(result(.cancelled), signal: SIGINT) == 130)
         #expect(ExitCode.of(result(.cancelled), signal: SIGTERM) == 143)
     }
 
-    /// A useful partial result is 6 even when its unmet requirement has another code.
-    @Test func partialWinsOverFailureCode() {
-        #expect(ExitCode.of(result(.partial, .permissionDenied, value: .text("x")), signal: nil) == 6)
+    /// An incomplete result is 5 even when its unmet requirement has another code.
+    @Test func partialIsAFailureWhateverItsCode() {
+        #expect(ExitCode.of(result(.partial, .permissionDenied, value: .text("x")), signal: nil) == 5)
     }
 }
 

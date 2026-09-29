@@ -9,7 +9,7 @@ import MinieCore
 /// - `risky`: everything else. Privileged execution plus what the arguments show (deletes, writes, hosts), with the
 ///   reasons the approval prompt names. Runs after approval, unsandboxed.
 /// - `prohibited`: no place in an assistant's work (erasing disks, deleting the home folder, sudo). `CallVetting`
-///   refuses these from the model; typed by the user (`minie exec`) they are approved once each.
+///   refuses these from the model; any that reach a command tool anyway are approved once each.
 public struct CommandAssessment: Hashable, Sendable {
     public enum Level: Int, Hashable, Sendable, Comparable {
         case readOnly, risky, prohibited
@@ -274,7 +274,7 @@ public enum CommandClassifier {
     }
 
     /// `git` subcommands that only inspect. Configuration-triggered programs (pager, fsmonitor, hooks, external
-    /// diff, credential helpers) are switched off through the environment, as `GitTool` does with flags.
+    /// diff, credential helpers) are switched off through the environment (`GitWords.configEnvironment`).
     private static func gitReadRule(_ words: Arguments, reading: Stage) -> Stage? {
         let all = words.all
         // `-c key=value` can point Git at any program.
@@ -306,7 +306,7 @@ public enum CommandClassifier {
         }
         guard inspecting else { return nil }
         var stage = reading
-        stage.environment = GitTool.configEnvironment
+        stage.environment = GitWords.configEnvironment
         return stage
     }
 
@@ -566,4 +566,19 @@ public enum GitWords {
         guard let index = words.firstIndex(of: subcommand) else { return [] }
         return Array(words[(index + 1)...])
     }
+
+    /// Configuration-triggered programs switched off through the environment (spec §15.4), for Git run as a
+    /// command: the arguments stay as typed.
+    static let configEnvironment: [String: String] = {
+        let settings = [
+            ("core.pager", "cat"), ("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"), ("diff.external", ""),
+            ("credential.helper", ""), ("protocol.allow", "never"),
+        ]
+        var environment = ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "GIT_PAGER": "cat", "GIT_CONFIG_COUNT": String(settings.count)]
+        for (index, (key, value)) in settings.enumerated() {
+            environment["GIT_CONFIG_KEY_\(index)"] = key
+            environment["GIT_CONFIG_VALUE_\(index)"] = value
+        }
+        return environment
+    }()
 }

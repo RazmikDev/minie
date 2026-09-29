@@ -61,10 +61,6 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
         // The user's own words travel along, so a lossy rewrite cannot drop the actual question.
         let workContext = goal == message ? [] : ["The user wrote: \(message.singleLine)"]
 
-        if request.forceAct {
-            await decided("worker, as asked (--agent)")
-            return .worker(WorkRequest(goal: goal, context: workContext, mayChange: verdict.changesMac), reason: "forced")
-        }
         switch verdict.effectiveAction {
         case .respond:
             await decided("answer from the conversation")

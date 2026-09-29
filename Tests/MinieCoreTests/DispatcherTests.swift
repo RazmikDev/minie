@@ -239,13 +239,10 @@ actor OrderLog {
 }
 
 @Suite struct UnlimitedBudgetTests {
-    /// Profiles bound fan-out (tasks, tool calls) but neither model generations nor time.
-    @Test func profilesLimitNeitherGenerationsNorTime() {
-        for profile in ExecutionProfile.allCases {
-            let budget = ExecutionBudget.profile(profile)
-            #expect(budget.maxGenerations == nil && budget.deadline == nil, "\(profile)")
-        }
-        #expect(ExecutionBudget.profile(.standard).tightened(by: .capped).maxGenerations == 2, "an explicit cap still tightens")
+    /// The standard budget bounds fan-out (tasks, tool calls) but neither model generations nor time.
+    @Test func standardLimitsNeitherGenerationsNorTime() {
+        #expect(ExecutionBudget.standard.maxGenerations == nil && ExecutionBudget.standard.deadline == nil)
+        #expect(ExecutionBudget.standard.tightened(by: .capped).maxGenerations == 2, "an explicit cap still tightens")
     }
 
     @Test func manyGenerationsRunWithoutACap() async throws {
@@ -343,7 +340,7 @@ actor OrderLog {
     }
 
     @Test func budgetsSavedWithoutAGenerationTimeoutStillDecode() throws {
-        var json = try JSONValue.encode(ExecutionBudget.profile(.standard))
+        var json = try JSONValue.encode(ExecutionBudget.standard)
         if case .object(var fields) = json { fields["generationTimeout"] = nil; json = .object(fields) }
         #expect(try json.decode(ExecutionBudget.self).generationTimeout == .seconds(120))
     }

@@ -53,13 +53,13 @@ import Testing
 }
 
 @Suite struct ToolSelectionTests {
-    func run(_ kind: TaskKind, _ text: String, input: some Encodable, in workspace: Workspace, model: StepModel, profile: ExecutionProfile = .standard, budget: ExecutionBudget? = nil) async -> SessionResult {
+    func run(_ kind: TaskKind, _ text: String, input: some Encodable, in workspace: Workspace, model: StepModel, budget: ExecutionBudget = .standard) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
         let request = SessionRequest(text: text, rootKind: kind, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
-        return await dispatcher.run(request, policy: SessionPolicy(profile: profile, budget: budget, workspaceRoots: [workspace.root], interactive: false))
+        return await dispatcher.run(request, policy: SessionPolicy(budget: budget, workspaceRoots: [workspace.root], interactive: false))
     }
 
-    func think(_ text: String, in workspace: Workspace, model: StepModel, budget: ExecutionBudget? = nil) async throws -> (Decision, [ModelRequest]) {
+    func think(_ text: String, in workspace: Workspace, model: StepModel, budget: ExecutionBudget = .standard) async throws -> (Decision, [ModelRequest]) {
         let result = await run(WorkflowKind.think, text, input: ThinkRequest(), in: workspace, model: model, budget: budget)
         return (try #require(result.output?.decoded(Decision.self)), model.model.requests)
     }

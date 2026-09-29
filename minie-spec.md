@@ -147,20 +147,20 @@ Examples:
 ```bash
 minie
 minie "Explain this error"
-minie summarize README.md
-minie inspect .
-minie review
-minie search "Swift actor isolation"
-minie run "Find references to DeprecatedAPI"
+minie "Summarize README.md"
+minie "Review my staged changes"
+git diff | minie "What does this change do?"
 minie doctor
 ```
+
+Everything that needs the model is a request: the thinker decides whether it needs tools, and the worker runs them. There are no per-tool subcommands; `tools` and `doctor` are the only commands, and they never use the model.
 
 Required CLI properties:
 
 - immediate argument parsing;
 - lazy model initialization;
 - streaming output;
-- plain-text, Markdown, and JSON output modes;
+- plain-text and JSON output modes;
 - shell-pipeline compatibility;
 - meaningful exit codes;
 - cancellation through standard signals;
@@ -171,29 +171,19 @@ CLI command contracts:
 | Command | Meaning |
 |---|---|
 | `minie` | Interactive multi-turn chat (the default with no command); one session per submitted turn |
-| `minie chat` | Same as `minie` |
-| `minie "request"` | One-time action: one natural-language session; exit after the result |
-| `minie summarize PATH` | Summarize bounded document content |
-| `minie inspect [PATH]` | Explain a file/folder; default to the current directory |
-| `minie review` | Review staged and unstaged tracked changes separately, without modifying them; report untracked files but do not ingest them automatically |
-| `minie search "query"` | Explicit internet search; still subject to network policy |
-| `minie run "request"` | Alias for a natural-language session; does not mean raw shell execution |
-| `minie exec -- PROGRAM ARG...` | Explicit executable/argument invocation through shell permission checks |
-| `minie files list [PATH]` | Deterministic directory listing without a model |
-| `minie text replace PATH --find TEXT --with TEXT` | Deterministic exact replacement through mutation permission checks |
-| `minie git status` | Deterministic Git inspection without a model |
+| `minie "request"` | One-time request: one natural-language session (a one-turn chat); exit after the result |
 | `minie tools` | Deterministic list of every declared tool and how it runs under the given options (at once, after approval, or blocked and why); the same catalog the model reads through the `list_tools` meta-tool |
 | `minie doctor` | Deterministic capability/configuration diagnostics |
 
-Global options MUST include `--format text|markdown|json|jsonl`, `--profile instant|standard|thorough`, `--offline`, `--read-only`, and `--non-interactive`. Text and Markdown stream answer content to stdout; progress, diagnostics, and interactive prompts use stderr or the controlling terminal. JSON returns one final versioned result object; JSONL streams versioned events and exactly one final result. Neither machine-readable format may contain terminal escapes or human progress text on stdout.
+Global options are `--format text|json`, `--offline`, `--read-only`, and `--non-interactive`: the settings a person or script must control, never the model. How much work a request takes is the thinker's decision, not an option. Text streams answer content to stdout; progress, diagnostics, and interactive prompts use stderr or the controlling terminal. JSON returns one final versioned result object, with no terminal escapes or human progress text on stdout.
 
 Read piped stdin as bounded input data, never as permission responses. Interactive approval requires a controlling terminal; otherwise an unapproved operation returns `permissionRequired` immediately. Preconfigured scoped grants work in automation; `--non-interactive` is not blanket approval.
 
-Exit codes: `0` completed, `2` invalid invocation/input, `3` permission required/denied, `4` required capability unavailable, `5` execution failure, `6` useful but partial result, `7` budget/timeout exhaustion without a useful result, `130` SIGINT cancellation, `143` SIGTERM cancellation. Use the final result status first: a useful partial result is `6` even when its unmet requirement has another code. For `exec`, include the child exit code separately in the result; a nonzero child exit maps to Minie code `5`.
+Exit codes: `0` completed, `2` invalid invocation/input, `3` permission required/denied, `4` required capability unavailable, `5` failed or incomplete (including budget or timeout exhaustion), `130` SIGINT cancellation, `143` SIGTERM cancellation. Use the final result status first: a partial result is `5` even when its unmet requirement has another code.
 
 ### 6.2 Terminal Chat Mode
 
-`minie` (or `minie chat`) provides persistent multi-turn interaction inside the terminal.
+`minie` provides persistent multi-turn interaction inside the terminal.
 
 It must support:
 
@@ -401,14 +391,14 @@ The dispatcher owns all asynchronous work: ordering, priority, ownership, concur
 
 These are initial tunable defaults, not claims about model capacity:
 
-| Limit | Instant | Standard (default) | Thorough |
-|---|---:|---:|---:|
-| Session elapsed deadline | 60 s | 180 s | 600 s |
-| Total admitted tasks, including root | 8 | 32 | 64 |
-| Total model generations, including retries/tool continuations | 2 | 12 | 32 |
-| Total tool invocations, including retries | 8 | 32 | 96 |
+| Limit | Every session |
+|---|---:|
+| Session elapsed deadline | none |
+| Total admitted tasks, including root | 32 |
+| Total model generations, including retries/tool continuations | none |
+| Total tool invocations, including retries | 32 |
 
-All profiles also enforce: maximum depth 4, maximum 8 direct children per task, at most 2 retries after the original task attempt, one active mutation per runtime instance, and the input/output caps in §13. More complex work remains available by explicitly configuring larger budgets. The runtime must never raise a budget autonomously.
+The local model costs nothing per call, so generations and time are unlimited by default; tasks and tool calls stay bounded so recursion and loops finish. Every session also enforces: maximum depth 4, maximum 8 direct children per task, at most 2 retries after the original task attempt, one active mutation per runtime instance, and the input/output caps in §13. More complex work remains available by explicitly configuring larger budgets. The runtime must never raise a budget autonomously.
 
 The session owns authoritative counters; children draw from the same counters and cannot each receive a fresh session allowance. Retries preserve task IDs and increment attempt numbers; model/tool work consumed by failed attempts still counts. Tool adapters have no independent retry loops. Model-internal tool continuations also count and must be observable or replaced with an explicit bounded loop.
 
@@ -825,14 +815,13 @@ Use independent settings, not mutually exclusive modes:
 
 | Dimension | Values | Default |
 |---|---|---|
-| Execution depth | Instant, Standard, Thorough | Standard, tuned close to Instant |
 | Network scope and consent | Policies in §15.5 | Ask before access |
 | Workspace mutation | Read-only or permission-controlled | Permission-controlled |
 | Resource policy | Performance, Balanced, Battery saver | Balanced |
 
-Instant uses the smallest relevant context, aims for one model call, avoids planning unless required, and performs no speculative search. Standard permits useful search and small task graphs. Thorough allows broader retrieval and extra validation within larger finite budgets (§11). All preserve the same authorization rules.
+How much work a request takes is not a setting: the thinker decides, within the session budget (§11.2).
 
-Offline and Read-only remain visible user-facing switches and can combine with any depth/resource profile. Battery saver may reduce concurrency and work budgets and avoid browser rendering; it must disclose any resulting partial outcome. Performance cannot increase permissions or session budgets. Profile changes during a session may tighten limits; increasing limits or relaxing policy requires an explicit user action.
+Offline and Read-only remain visible user-facing switches and can combine with any resource profile. Battery saver may reduce concurrency and work budgets and avoid browser rendering; it must disclose any resulting partial outcome. Performance cannot increase permissions or session budgets. Profile changes during a session may tighten limits; increasing limits or relaxing policy requires an explicit user action.
 
 Configuration precedence: built-in defaults → user configuration → explicit interface/CLI choices, subject to hard platform/policy restrictions. A session captures effective settings at admission; permission revocation is effective immediately. Repository files are task data and MUST NOT silently grant permissions or change network/model settings.
 
@@ -998,7 +987,7 @@ Bounded non-coding subagents and small dependency graphs are part of this releas
 | A08 | Timeout after possible mutation | State reconciliation or `effectUnknown`; no blind replay |
 | A09 | JSON/JSONL with piped stdin | Parseable versioned output, no stdout progress pollution, no hanging permission prompt |
 | A10 | Search-only/domain policy and redirect | Search returns snippets; unauthorized page fetch/redirect denied before request; no secret/private excerpt in query without disclosure permission |
-| A11 | Offline + read-only + Thorough | Typed reads and local inference work; arbitrary shell/browser cannot bypass either restriction |
+| A11 | Offline + read-only | Typed reads and local inference work; arbitrary shell/browser cannot bypass either restriction |
 | A12 | App and CLI open the same saved conversation | Ownership is enforced; history stays consistent without a daemon; interrupted sessions do not replay effects |
 | A13 | Native app parity | Attach, stream, cancel, approve, inspect sources/artifacts, save/reopen history, and inspect diagnostics through shared contracts |
 | A14 | Real search and HTTP extraction | Configured provider returns typed results; fetched content is locally processed with inspectable sources; missing provider credentials degrade clearly |
