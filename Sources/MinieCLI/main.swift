@@ -13,7 +13,7 @@ do {
     exit(ExitCode.invalidInput)
 }
 let (options, command) = parsed
-let minieVersion = "0.1.0-dev"
+let minieVersion = "0.4.0"
 
 switch command {
 case .help:
