@@ -7,21 +7,21 @@ import MinieTools
 /// when it sees real names.
 struct Grounding {
     /// Standard user folders a request may name ("my Downloads folder").
-    static let knownFolders = ["Downloads", "Desktop", "Documents", "Pictures", "Music", "Movies", "Public", "Library"]
+    fileprivate static let knownFolders = ["Downloads", "Desktop", "Documents", "Pictures", "Music", "Movies", "Public", "Library"]
 
-    static func knownFolder(in request: String) -> String? {
+    private static func knownFolder(in request: String) -> String? {
         let words = Set(request.split(whereSeparator: { !$0.isLetter }).map { $0.lowercased() })
         return knownFolders.first { words.contains($0.lowercased()) }.map { "~/\($0)" }
     }
 
     /// Where a searched-for name is declared.
-    struct Definition {
+    private struct Definition {
         var path: String
         var line: Int
     }
 
     /// What a pre-search found: the rendered matches and the best definition site.
-    struct SearchResult {
+    private struct SearchResult {
         var observed: ToolRunner.Observed
         var definition: Definition?
     }
@@ -123,14 +123,14 @@ enum SearchTerms {
         var isFileName: Bool
     }
 
-    static let commonCapitalized: Set<String> = Set([
+    private static let commonCapitalized: Set<String> = Set([
         "I", "Mac", "Minie", "Swift", "Apple", "What", "Which", "Where", "Who", "How", "Why", "When", "Find", "Show",
         "List", "Please", "The", "A", "An", "Is", "Are", "Does", "Do", "Can", "Could", "Tell", "Give", "Read",
     ]).union(Grounding.knownFolders).union(calendarNames)
 
     /// Weekday and month names: a goal with a resolved date ("Monday, 28 September 2026") names no identifier, and
     /// searching the folder for "Monday" and "September" found only noise.
-    static let calendarNames: Set<String> = {
+    private static let calendarNames: Set<String> = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = Locale(identifier: "en_US_POSIX")
         return Set(calendar.weekdaySymbols + calendar.shortWeekdaySymbols + calendar.monthSymbols + calendar.shortMonthSymbols)

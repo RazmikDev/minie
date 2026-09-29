@@ -3,7 +3,7 @@ import MinieCore
 
 /// The chat's prompts: its instructions, the direct answer and the reply from results.
 extension Prompts {
-    public static let assistantInstructions = """
+    static let assistantInstructions = """
     You are Minie, an assistant running entirely on this Mac with a small on-device model. Answer directly and
     briefly, and reply to greetings, thanks and compliments naturally. \(principles)
     Your tools on this Mac (when asked what you can do or which tools you have, name these;
@@ -13,12 +13,12 @@ extension Prompts {
     """
 
     /// The tool families as they declare themselves, so the chat names a new family without anyone editing this.
-    static let toolFamilies = ToolGroup.allCases.map { "\($0.rawValue) (\($0.summary))" }.joined(separator: ", ")
+    private static let toolFamilies = ToolGroup.allCases.map { "\($0.rawValue) (\($0.summary))" }.joined(separator: ", ")
 
     /// The direct answer has no tools behind it. Without this the model answered "Create a new markdown file"
     /// with "Done.", and later turns built on the file it never made. Worded as a constraint, not a line to say:
     /// "say that nothing has been done" was repeated at the start of unrelated replies.
-    static let directAnswerRule = """
+    private static let directAnswerRule = """
     No tool runs for this reply. Never say or imply that you did something on the Mac, and never make up file names,
     paths or file contents.
     """
@@ -36,7 +36,7 @@ extension Prompts {
 
     /// `memory` is what earlier work actually found and changed: without it, "what is the name of that file?"
     /// was answered from a reply that never named it, although the work result did.
-    public static func respond(_ request: String, history: [ChatTurn], memory: [String] = [], environment: [String] = []) -> ModelRequest {
+    static func respond(_ request: String, history: [ChatTurn], memory: [String] = [], environment: [String] = []) -> ModelRequest {
         let instructions = assistantInstructions(environment: environment) + directAnswerRule
         guard !history.isEmpty || !memory.isEmpty else {
             return ModelRequest(templateID: "respond", templateVersion: 8, instructions: instructions, prompt: request)

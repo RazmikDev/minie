@@ -2,13 +2,13 @@ import Foundation
 import MinieCore
 
 /// Worker (or the chat) → extractor: one large tool output and what the worker is looking for.
-public struct ExtractRequest: Codable, Sendable, Hashable {
-    public var goal: String
+struct ExtractRequest: Codable, Sendable, Hashable {
+    var goal: String
     /// Which call produced the text, e.g. `read_file(/path/Package.swift)`.
-    public var label: String
+    var label: String
     /// Default source for facts (path or tool); line numbers are appended when the extractor gives them.
-    public var source: String
-    public var text: String
+    var source: String
+    var text: String
 }
 
 extension ExtractRequest: ActorRequest {
@@ -17,9 +17,9 @@ extension ExtractRequest: ActorRequest {
 }
 
 /// Extractor → worker.
-public struct Extract: Codable, Sendable, Hashable {
-    public var relevant: Bool
-    public var facts: [Finding]
+struct Extract: Codable, Sendable, Hashable {
+    var relevant: Bool
+    var facts: [Finding]
 
-    public static let maxFacts = 8
+    static let maxFacts = 8
 }

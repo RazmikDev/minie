@@ -9,20 +9,20 @@ import MinieCore
 //   S <status>               A <the worker's conclusion>
 
 /// Chat (or a parent worker) → worker: a self-contained task. The worker never sees the conversation.
-public struct WorkRequest: Codable, Sendable, Hashable {
-    public var goal: String
+struct WorkRequest: Codable, Sendable, Hashable {
+    var goal: String
     /// Facts from the conversation the worker needs (short lines).
-    @Default public var context: [String]
+    @Default var context: [String]
     /// The user asked for changes (create, move, edit, run).
-    @Default public var mayChange: Bool
+    @Default var mayChange: Bool
     /// Tools already selected for this task (a parent worker passes its own); empty means the worker asks the
     /// tools selector. The file tools are always offered on top.
-    @Default public var tools: [ActorTool]
+    @Default var tools: [ActorTool]
     /// Part of a parent worker's split. A subtask is done directly: it never splits again, so the work cannot
     /// multiply (a sub-worker splitting into three more re-read the same files many times).
-    @Default public var isSubtask: Bool
+    @Default var isSubtask: Bool
 
-    public init(goal: String, context: [String] = [], mayChange: Bool = false, tools: [ActorTool] = [], isSubtask: Bool = false) {
+    init(goal: String, context: [String] = [], mayChange: Bool = false, tools: [ActorTool] = [], isSubtask: Bool = false) {
         self.goal = goal
         self.context = context
         self.mayChange = mayChange
@@ -30,7 +30,7 @@ public struct WorkRequest: Codable, Sendable, Hashable {
         self.isSubtask = isSubtask
     }
 
-    public var rendered: String {
+    var rendered: String {
         (["G \(goal)"] + context.map { "W \($0)" }).joined(separator: "\n")
     }
 }

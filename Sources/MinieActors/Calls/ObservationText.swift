@@ -62,7 +62,7 @@ enum ObservationText {
         }.joined(separator: "\n")
     }
 
-    static let codeExtensions: Set<String> = ["swift", "m", "mm", "c", "h", "cpp", "hpp", "rs", "go", "py", "js", "ts", "tsx", "kt", "java", "rb"]
+    private static let codeExtensions: Set<String> = ["swift", "m", "mm", "c", "h", "cpp", "hpp", "rs", "go", "py", "js", "ts", "tsx", "kt", "java", "rb"]
 
     static func isCode(_ path: String) -> Bool {
         codeExtensions.contains((path as NSString).pathExtension.lowercased())

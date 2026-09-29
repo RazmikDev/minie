@@ -20,7 +20,7 @@ struct CallVetting {
     var readOnly = false
 
     /// Search text that matches nearly everything and answers nothing ("search for files named file").
-    static let vagueQueries: Set<String> = [
+    private static let vagueQueries: Set<String> = [
         "file", "files", "folder", "folders", "directory", "directories", "name", "names", "text", "content",
         "contents", "type", "types", "kind", "tool", "tools", "something", "anything", "everything", "it", "this",
         "that", "here", "item", "items", "data", "info", "information",
@@ -155,13 +155,13 @@ struct CallVetting {
         (roots.isEmpty ? [workingDirectory] : roots).map { CanonicalPath.resolved($0) }
     }
 
-    func isInsideRoots(_ path: String) -> Bool {
+    private func isInsideRoots(_ path: String) -> Bool {
         effectiveRoots.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
     /// Whether `path` occurs in `text` as a whole path: "/a/b" is not named by "/a/b/c" (the thinker's task text
     /// carries the working folder's full path, and every parent folder is a prefix of it).
-    static func containsWholePath(_ text: String, _ path: String) -> Bool {
+    private static func containsWholePath(_ text: String, _ path: String) -> Bool {
         var start = text.startIndex
         while let range = text.range(of: path, range: start ..< text.endIndex) {
             let after = text[range.upperBound...]

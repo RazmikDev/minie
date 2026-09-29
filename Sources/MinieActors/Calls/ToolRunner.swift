@@ -52,7 +52,7 @@ struct ToolRunner {
         }
     }
 
-    func perform(_ call: ToolCall, limit: Int) async throws -> Observed {
+    private func perform(_ call: ToolCall, limit: Int) async throws -> Observed {
         if call.tool.changesFiles { return try await change(call) }
         if call.tool.readsWeb { return try await readWeb(call, limit: limit) }
         guard call.tool.takesPath else { return try await read(call.tool, path: workingDirectory, query: call.query, limit: limit) }

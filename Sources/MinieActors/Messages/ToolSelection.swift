@@ -2,12 +2,12 @@ import Foundation
 import MinieCore
 
 /// Worker → tools selector: which tools a task needs.
-public struct ToolSelectRequest: Codable, Sendable, Hashable {
-    public var query: String
+struct ToolSelectRequest: Codable, Sendable, Hashable {
+    var query: String
     /// File-changing tools may be selected.
-    @Default public var mayChange: Bool
+    @Default var mayChange: Bool
 
-    public init(query: String, mayChange: Bool = false) {
+    init(query: String, mayChange: Bool = false) {
         self.query = query
         self.mayChange = mayChange
     }
@@ -19,10 +19,10 @@ extension ToolSelectRequest: ActorRequest {
 }
 
 /// Tools selector → worker: tool names only, in declaration order; the caller writes the arguments.
-public struct ToolSelection: Codable, Sendable, Hashable {
-    @Default public var tools: [ActorTool]
+struct ToolSelection: Codable, Sendable, Hashable {
+    @Default var tools: [ActorTool]
 
-    public init(tools: [ActorTool] = []) {
+    init(tools: [ActorTool] = []) {
         self.tools = tools
     }
 }

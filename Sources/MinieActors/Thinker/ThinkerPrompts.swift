@@ -3,7 +3,7 @@ import MinieCore
 
 /// The thinker's prompts: the decision in passes and the read-only calls of the tools path.
 extension Prompts {
-    public static let decideInstructions = """
+    private static let decideInstructions = """
     You are Minie's thinker. Minie runs in a folder on the user's Mac. Read the conversation and the facts, think the
     latest message through (what is needed, what is known, what is missing), and choose how Minie handles it:
     - respond: nothing on this Mac needs to be looked at or done; the conversation, general knowledge or the facts
@@ -51,7 +51,7 @@ extension Prompts {
         return ModelRequest(templateID: "think.decide", templateVersion: 13, instructions: decideInstructions, prompt: prompt, maximumResponseTokens: 500, temperature: 0)
     }
 
-    public static let lookupInstructions = """
+    private static let lookupInstructions = """
     You are Minie's thinker, writing the read-only calls that answer a task with the tools listed: only the calls it
     needs, at most three independent ones, with concrete arguments (paths exactly as listed, search text that names
     what to find, a command's arguments as separate list items).

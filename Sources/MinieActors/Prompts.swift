@@ -5,7 +5,7 @@ import MinieCore
 /// This file is the shared core every actor's prompts are built on; each actor's own prompts are an extension in its
 /// folder (`ChatPrompts`, `ThinkerPrompts`, `WorkerPrompts`, `ToolsSelectorPrompts`, `ExtractorPrompts`), next to the
 /// guided output types they produce.
-public enum Prompts {
+enum Prompts {
     /// One labeled block of a scratchpad as a prompt shows it: the call or subtask, and what it returned.
     struct Entry {
         var label: String

@@ -5,7 +5,7 @@ import MinieTools
 /// The tools the worker may call, and the thinker may prepare for the chat's tools path, by the names the model uses.
 /// Each carries how it is called and what it does, so the schema, the prompt's tool list and the dispatch stay in
 /// step from one declaration.
-public enum ActorTool: String, CaseIterable, Codable, Sendable, Hashable {
+enum ActorTool: String, CaseIterable, Codable, Sendable, Hashable {
     case listDirectory = "list_directory"
     case readFile = "read_file"
     case searchNames = "search_file_names"

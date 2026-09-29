@@ -3,7 +3,7 @@ import MinieCore
 
 /// The tools selector's one pick.
 extension Prompts {
-    public static let selectInstructions = """
+    private static let selectInstructions = """
     You are Minie's tool selector. Name only the tools the task needs, by name, and nothing else.
     """
 

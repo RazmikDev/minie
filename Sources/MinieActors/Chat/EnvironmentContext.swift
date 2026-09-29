@@ -8,7 +8,7 @@ struct EnvironmentContext {
     var lines: [String]
     var sources: [SourceReference]
 
-    static let computerTerms: Set<String> = [
+    private static let computerTerms: Set<String> = [
         "mac", "macs", "macbook", "imac", "computer", "machine", "laptop", "desktop", "chip", "cpu", "processor",
         "cores", "core", "memory", "ram", "disk", "storage", "ssd", "battery", "charging", "plugged", "macos",
         "uptime", "hardware", "specs", "specifications", "thermal",

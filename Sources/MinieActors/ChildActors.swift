@@ -19,7 +19,7 @@ struct ChildActors {
     }
 
     /// Whether `count` extractors fit the budget while keeping a decision and the reply.
-    func canCondense(count: Int) async -> Bool {
+    private func canCondense(count: Int) async -> Bool {
         await affords(children: count)
     }
 
@@ -30,7 +30,7 @@ struct ChildActors {
 
     /// How many extractor windows one large output may span: several when the budget can pay for an extractor
     /// splitting it across child extractors (and the extractor's own task and generation), else one.
-    func extractionWindows() async -> Int {
+    private func extractionWindows() async -> Int {
         await affords(children: ExtractorActor.maxChunks + 2, depthBelow: 2) ? ExtractorActor.maxChunks : 1
     }
 

@@ -13,20 +13,20 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
     static let subtaskName = "Sub-worker"
     /// A worker may have changed the Mac before it failed, so it is never simply run again.
     static let retrySafety = RetrySafety.requiresReconciliation
-    static let maxRounds = 5
+    private static let maxRounds = 5
     /// The harness plans subtasks once the scratchpad passes this share of its budget.
-    static let pressureRatio = 0.7
+    private static let pressureRatio = 0.7
 
-    private(set) var request: WorkRequest
-    let tools: ToolRunner
-    let grounding: Grounding
-    let children: ChildActors
+    private var request: WorkRequest
+    private let tools: ToolRunner
+    private let grounding: Grounding
+    private let children: ChildActors
     /// The scratchpad (observations) shares roughly 40 % of the context window across all rounds.
-    let observationBudget: Int
+    private let observationBudget: Int
     /// The gate every call crosses before it runs.
-    private(set) var vetting: CallVetting
+    private var vetting: CallVetting
     /// What the worker may call: the selected tools plus the file tools, within its change intent.
-    private(set) var offered: [ActorTool]
+    private var offered: [ActorTool]
     private var scratchpad = Scratchpad()
 
     init(_ context: TaskContext, request: WorkRequest) async {
@@ -203,7 +203,7 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
     // MARK: Running calls
 
     /// Rejections the model may correct before the loop stops.
-    static let maxRejections = 3
+    private static let maxRejections = 3
 
     /// Calls that pass the vetting gate and were not made before, at most `maxParallelCalls`. Each rejected call is
     /// recorded as a failed observation with its reason, so the model sees why and the report lists it.

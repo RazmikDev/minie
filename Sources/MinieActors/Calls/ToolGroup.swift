@@ -2,7 +2,7 @@ import Foundation
 
 /// Minie's tools in families, with what each family is for. The tools selector lists the worker's tools this way
 /// in its pick (`tools.select`), the file tools are offered to every worker, and `list_tools` reports every family.
-public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
+enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
     /// Listing, reading, searching and inspecting files and folders.
     case files
     /// Date and time, this Mac, language and region.

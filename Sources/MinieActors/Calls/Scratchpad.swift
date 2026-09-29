@@ -48,7 +48,7 @@ struct Observation {
     /// `list_tools`, which says what this session blocks): a paraphrase could only lose its meaning, so it is kept
     /// whole rather than condensed into loose facts. A condensed status once turned deleted and renamed files into
     /// "created" ones.
-    var isStructured: Bool {
+    fileprivate var isStructured: Bool {
         call?.gitSubcommand == "status" || call?.tool == .listTools
     }
 }
@@ -85,11 +85,6 @@ struct Scratchpad {
     /// Whether `call` was made before and failed.
     func failedBefore(_ call: ToolCall) -> Bool {
         failures.contains(call.dedupeKey)
-    }
-
-    /// Keeps the calls that were not made yet, in order, at most `limit`.
-    mutating func admitting(_ calls: [ToolCall], limit: Int) -> [ToolCall] {
-        Array(calls.filter { admit($0) }.prefix(limit))
     }
 
     mutating func record(_ call: ToolCall, _ attempt: ToolRunner.Attempt, thought: String? = nil, grounding: Bool = false) {

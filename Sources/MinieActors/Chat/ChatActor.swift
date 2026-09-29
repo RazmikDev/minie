@@ -18,7 +18,7 @@ final class ChatActor: LocalActor, TaskActor, @unchecked Sendable {
         super.init(context, role: Self.name)
     }
 
-    static func requestTokens(_ message: String) -> Int {
+    private static func requestTokens(_ message: String) -> Int {
         TokenEstimate.tokens(message) + TokenEstimate.tokens(Prompts.assistantInstructions)
     }
 

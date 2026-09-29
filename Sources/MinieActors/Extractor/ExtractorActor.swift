@@ -7,7 +7,7 @@ import MinieCore
 final class ExtractorActor: LocalActor, TaskActor, @unchecked Sendable {
     static let name = "Extractor"
     static let maxChunks = 4
-    static let maxMergedFacts = 12
+    private static let maxMergedFacts = 12
 
     private let request: ExtractRequest
 

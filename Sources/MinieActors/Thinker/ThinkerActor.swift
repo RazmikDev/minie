@@ -152,7 +152,7 @@ final class ThinkerActor: LocalActor, TaskActor, @unchecked Sendable {
 
     /// The Git repository the folder is in: the nearest folder upward holding `.git` (a folder, or a file in a
     /// worktree). The listing skips hidden entries, so without this "the changes" read as file contents.
-    static func repositoryRoot(of folder: String) -> String? {
+    private static func repositoryRoot(of folder: String) -> String? {
         var url = URL(filePath: folder).standardizedFileURL
         while true {
             if FileManager.default.fileExists(atPath: url.appending(path: ".git").path) { return url.path }

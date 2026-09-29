@@ -3,7 +3,7 @@ import MinieCore
 
 /// The worker's prompts: each reason–act step, a new file's content, and the plan when memory runs short.
 extension Prompts {
-    public static let workerStepInstructions = """
+    private static let workerStepInstructions = """
     You are Minie's worker. Each step, write one short thought, then call tools or answer. Call independent tools
     together. Answer when you know enough or nothing more can be found; the thought then states the answer itself,
     with the exact names and values found. Use paths exactly as listings show them, relative to the current folder,
@@ -47,7 +47,7 @@ extension Prompts {
         return ModelRequest(templateID: "worker.step", templateVersion: 10, instructions: workerStepInstructions, prompt: prompt, maximumResponseTokens: 800, temperature: 0)
     }
 
-    public static let fileContentInstructions = """
+    private static let fileContentInstructions = """
     You write the complete text of a new file exactly as it will be saved: only its content, with no explanation,
     code fences or title line that is not part of the file. Use only names, paths and values from the task and the
     facts. \(untrusted)
@@ -63,7 +63,7 @@ extension Prompts {
     }
 
     /// What kind of text a file name calls for, so a ".md" file is not written as a shell script.
-    static func fileKind(_ path: String) -> String? {
+    private static func fileKind(_ path: String) -> String? {
         switch (path as NSString).pathExtension.lowercased() {
         case "md", "markdown": "a Markdown document"
         case "txt": "a plain text file"
@@ -82,7 +82,7 @@ extension Prompts {
         }
     }
 
-    public static let planInstructions = """
+    private static let planInstructions = """
     You are the planning step of Minie's worker; its working memory is nearly full. Split what is still unresolved
     into at most 3 independent subtasks. Each goes to a fresh worker that sees only its text, so include every name
     and path it needs; skip work already done.
