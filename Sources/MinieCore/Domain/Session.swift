@@ -7,22 +7,19 @@ public struct SessionRequest: Hashable, Sendable, Codable {
     public var input: JSONValue
     public var interface: InterfaceKind
     public var workingDirectory: String?
-    public var conversationID: ConversationID?
 
     public init(
         text: String,
         rootKind: TaskKind,
         input: JSONValue = .null,
         interface: InterfaceKind,
-        workingDirectory: String? = nil,
-        conversationID: ConversationID? = nil
+        workingDirectory: String? = nil
     ) {
         self.text = text
         self.rootKind = rootKind
         self.input = input
         self.interface = interface
         self.workingDirectory = workingDirectory
-        self.conversationID = conversationID
     }
 }
 
@@ -32,7 +29,6 @@ public struct SessionResult: Hashable, Sendable, Codable {
 
     public var schemaVersion: Int = SessionResult.schemaVersion
     public var sessionID: SessionID
-    public var conversationID: ConversationID?
     public var status: CompletionStatus
     public var output: ResultValue?
     public var sources: [SourceReference]
@@ -45,9 +41,8 @@ public struct SessionResult: Hashable, Sendable, Codable {
     /// The final result of every task in the session, for diagnostics.
     public var taskCount: Int
 
-    public init(sessionID: SessionID, conversationID: ConversationID?, root: TaskResult, usage: BudgetUsage, taskCount: Int, extraWarnings: [TaskWarning] = [], extraEffects: [EffectRecord] = []) {
+    public init(sessionID: SessionID, root: TaskResult, usage: BudgetUsage, taskCount: Int, extraWarnings: [TaskWarning] = [], extraEffects: [EffectRecord] = []) {
         self.sessionID = sessionID
-        self.conversationID = conversationID
         self.status = root.status
         self.output = root.value
         self.sources = root.sources

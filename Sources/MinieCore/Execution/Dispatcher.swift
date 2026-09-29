@@ -38,11 +38,6 @@ public actor Dispatcher {
         let session = SessionState(id: sessionID, request: request, policy: policy, sink: sink)
         sessions[sessionID] = session
         await session.emitter.emit(payload: .sessionStarted(request: request.text, interface: request.interface))
-        do {
-            try environment.sessionStore?.recordSessionStarted(sessionID, request: request, owner: environment.ownerID)
-        } catch {
-            await session.emitter.emit(payload: .warning(warning: TaskWarning("storage", "Session history could not be recorded.")))
-        }
 
         let root = MinieTask(parentID: nil, depth: 0, kind: request.rootKind, title: request.text, input: request.input, priority: .interactive)
         session.rootID = root.id
@@ -66,17 +61,11 @@ public actor Dispatcher {
         session.ledger.setElapsed(elapsed(session))
         let result = SessionResult(
             sessionID: sessionID,
-            conversationID: request.conversationID,
             root: rootResult,
             usage: session.ledger.usage,
             taskCount: session.tasks.count,
             extraEffects: session.effects
         )
-        do {
-            try environment.sessionStore?.recordSessionFinished(result)
-        } catch {
-            await session.emitter.emit(payload: .warning(warning: TaskWarning("storage", "Session result could not be persisted.")))
-        }
         await session.emitter.emit(payload: .sessionFinished(result: result))
         sessions[sessionID] = nil
         finishedSnapshots.append((sessionID, Array(session.tasks.values)))

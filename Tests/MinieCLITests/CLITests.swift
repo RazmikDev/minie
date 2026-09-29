@@ -89,7 +89,6 @@ import Testing
     func result(_ status: CompletionStatus, _ code: FailureCode? = nil, value: ResultValue? = nil) -> SessionResult {
         SessionResult(
             sessionID: SessionID(),
-            conversationID: nil,
             root: TaskResult(status: status, value: value, failures: code.map { [TaskFailure($0, "x")] } ?? []),
             usage: BudgetUsage(),
             taskCount: 1

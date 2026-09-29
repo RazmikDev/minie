@@ -10,7 +10,7 @@ public enum NetworkScope: Hashable, Sendable, Codable {
 
 /// Consent mode for network access in scope.
 public enum NetworkConsent: String, Hashable, Sendable, Codable {
-    case ask, session, persistent
+    case ask, session
 }
 
 public struct NetworkPolicy: Hashable, Sendable, Codable {
@@ -30,7 +30,6 @@ public struct NetworkPolicy: Hashable, Sendable, Codable {
         NetworkPolicy(scope: .approvedDomains(domains.map { $0.lowercased() }), consent: .session)
     }
     public static let allowForSession = NetworkPolicy(scope: .any, consent: .session)
-    public static let alwaysAllow = NetworkPolicy(scope: .any, consent: .persistent)
 }
 
 public enum ResourceProfile: String, Hashable, Sendable, Codable {

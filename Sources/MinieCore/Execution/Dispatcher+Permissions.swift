@@ -46,8 +46,7 @@ extension Dispatcher {
     }
 
     private func evaluate(_ request: PermissionRequest, in session: SessionState) -> PermissionEvaluation {
-        let persistent = (try? environment.grantStore?.persistentGrants()) ?? []
-        return engine.evaluate(request, policy: session.policy, grants: session.grants + persistent)
+        engine.evaluate(request, policy: session.policy, grants: session.grants)
     }
 
     /// Asks the user, bounded by the approval timeout. A cancelled session denies and ends the caller's work.
@@ -86,10 +85,6 @@ extension Dispatcher {
                 break
             case .session:
                 session.grants.append(.covering(request, lifetime: .session))
-            case .persistent:
-                let grant = PermissionGrant.covering(request, lifetime: .persistent)
-                session.grants.append(grant)
-                try? environment.grantStore?.saveGrant(grant)
             }
         case .deny:
             if expired {

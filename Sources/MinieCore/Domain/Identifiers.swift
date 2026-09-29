@@ -30,7 +30,6 @@ public struct Identifier<Tag>: Hashable, Sendable, Codable, CustomStringConverti
     }
 }
 
-public enum ConversationTag {}
 public enum SessionTag {}
 public enum TaskTag {}
 public enum ToolInvocationTag {}
@@ -41,7 +40,6 @@ public enum GrantTag {}
 public enum FileSnapshotTag {}
 public enum ChunkTag {}
 
-public typealias ConversationID = Identifier<ConversationTag>
 public typealias SessionID = Identifier<SessionTag>
 public typealias TaskID = Identifier<TaskTag>
 public typealias ToolInvocationID = Identifier<ToolInvocationTag>

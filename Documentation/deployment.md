@@ -13,8 +13,7 @@ install -m 755 .build/release/minie ~/.local/bin/minie   # or /usr/local/bin wit
 minie doctor
 ```
 
-- The binary is self-contained: no bundled resources, system `sqlite3` only.
-- State lives in `~/Library/Application Support/Minie/minie.sqlite`; reinstalling the binary leaves it alone.
+- The binary is self-contained: no bundled resources and no state of its own on disk (ADR-0013). A `minie.sqlite` left in `~/Library/Application Support/Minie/` by earlier builds is no longer read and can be deleted.
 - The linker ad-hoc signs the binary; `minie doctor` reports "ad-hoc signed (development build)". Phase 0.6 showed this reaches the on-device model from Terminal without an app bundle.
 
 ## Distribution (TODO)

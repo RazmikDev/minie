@@ -25,7 +25,7 @@ enum Doctor {
         var detail: String
     }
 
-    static func run(format: OutputFormat, storePath: String?, storeError: String?) async -> Int32 {
+    static func run(format: OutputFormat) async -> Int32 {
         var checks: [Check] = []
         let info = ProcessInfo.processInfo
         let version = info.operatingSystemVersion
@@ -70,11 +70,6 @@ enum Doctor {
         }
         checks.append(Check(name: "search", status: .unavailable, detail: "no search provider configured (not implemented yet)"))
         checks.append(Check(name: "network policy", status: .info, detail: "ask before access (default)"))
-        if let storePath {
-            checks.append(Check(name: "history store", status: .ok, detail: storePath))
-        } else {
-            checks.append(Check(name: "history store", status: .unavailable, detail: storeError ?? "unavailable"))
-        }
         checks.append(Check(name: "code signing", status: .info, detail: signingState()))
         checks.append(Check(name: "sandbox", status: .info, detail: info.environment["APP_SANDBOX_CONTAINER_ID"] == nil ? "not sandboxed" : "sandboxed"))
         checks.append(Check(name: "terminal", status: .info, detail: TerminalPrompter.isAvailable ? "interactive approvals available" : "no controlling terminal; approvals return permissionRequired"))

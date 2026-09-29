@@ -1,7 +1,7 @@
 import Foundation
 
 public enum GrantLifetime: String, Hashable, Sendable, Codable, CaseIterable {
-    case once, session, persistent
+    case once, session
 }
 
 /// A request shown to the user (or answered by existing grants) before an effectful invocation.
@@ -120,7 +120,7 @@ public struct PermissionGrant: Hashable, Sendable, Codable {
             effects: request.effects.effects,
             pathScopes: request.effects.paths,
             hostScopes: request.effects.hosts,
-            exactArguments: lifetime == .persistent ? nil : request.normalizedArguments,
+            exactArguments: request.normalizedArguments,
             lifetime: lifetime
         )
     }

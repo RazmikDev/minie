@@ -5,14 +5,11 @@ import MinieModels
 import MinieTools
 import MinieActors
 
-/// The composed runtime of one `minie` process: the store, the dispatcher with every handler, the session policy
+/// The composed runtime of one `minie` process: the dispatcher with every handler, the session policy
 /// derived from the options, and the signal routing that cancels the active session.
 final class CLIRuntime: Sendable {
     let constants: RuntimeConstants
     let options: GlobalOptions
-    let store: SQLiteStore?
-    /// Why the store could not be opened, for `minie doctor`.
-    let storeError: String?
     let dispatcher: Dispatcher
     let policy: SessionPolicy
     private let signals: SignalController
@@ -20,27 +17,11 @@ final class CLIRuntime: Sendable {
     init(options: GlobalOptions, constants: RuntimeConstants) {
         self.options = options
         self.constants = constants
-        var storeError: String?
-        let store: SQLiteStore? = {
-            do {
-                let store = try SQLiteStore(path: try SQLiteStore.defaultURL().path)
-                try store.recoverInterruptedSessions()
-                return store
-            } catch {
-                storeError = "\(error)"
-                return nil
-            }
-        }()
-        self.store = store
-        self.storeError = storeError
-
         let interactive = !options.nonInteractive && TerminalPrompter.isAvailable
         dispatcher = Dispatcher(environment: RuntimeEnvironment(
             handlers: Actors.handlers(),
             model: AppleModelClient(),
             prompter: interactive ? TerminalPrompter() : nil,
-            sessionStore: store,
-            grantStore: store,
             constants: constants
         ))
         policy = SessionPolicy(

@@ -14,11 +14,7 @@ public struct RuntimeEnvironment: Sendable {
     public var model: (any ModelClient)?
     public var clock: any MonotonicClock
     public var prompter: (any PermissionPrompter)?
-    public var sessionStore: (any SessionStore)?
-    public var grantStore: (any GrantStore)?
     public var limits: ConcurrencyLimits
-    /// Identifies this process for ownership records.
-    public var ownerID: String
     /// Facts fixed at process start (start time, working folder, …), available to every task.
     public var constants: RuntimeConstants
 
@@ -27,20 +23,14 @@ public struct RuntimeEnvironment: Sendable {
         model: (any ModelClient)? = nil,
         clock: any MonotonicClock = SystemClock(),
         prompter: (any PermissionPrompter)? = nil,
-        sessionStore: (any SessionStore)? = nil,
-        grantStore: (any GrantStore)? = nil,
         limits: ConcurrencyLimits = .default,
-        ownerID: String = ProcessOwner.current,
         constants: RuntimeConstants = .capture(interface: .test, version: "dev")
     ) {
         self.handlers = Dictionary(handlers.map { ($0.kind, $0) }, uniquingKeysWith: { _, last in last })
         self.model = model
         self.clock = clock
         self.prompter = prompter
-        self.sessionStore = sessionStore
-        self.grantStore = grantStore
         self.limits = limits
-        self.ownerID = ownerID
         self.constants = constants
     }
 }

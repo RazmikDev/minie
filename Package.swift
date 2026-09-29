@@ -19,10 +19,7 @@ let package = Package(
         .executable(name: "minie", targets: ["MinieCLI"]),
     ],
     targets: [
-        .target(
-            name: "MinieCore",
-            linkerSettings: [.linkedLibrary("sqlite3")]
-        ),
+        .target(name: "MinieCore"),
         .target(name: "MinieModels", dependencies: ["MinieCore"]),
         .target(name: "MinieTools", dependencies: ["MinieCore"]),
         // The actors (chat, thinker, worker, tools selector, extractor), the messages between them and the calls

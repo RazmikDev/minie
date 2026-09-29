@@ -274,7 +274,7 @@ Use a small set of modules with one-way dependencies:
 
 | Module | Responsibility | Depends on |
 |---|---|---|
-| `MinieCore` | Domain types, dispatcher, context selection, budgets, permissions, persistence contracts, event stream | Foundation, SQLite store adapter; no UI or model SDK types in public contracts |
+| `MinieCore` | Domain types, dispatcher, context selection, budgets, permissions, persistence contracts, event stream | Foundation; no UI or model SDK types in public contracts. No persistent store yet (ADR-0013) |
 | `MinieModels` | Apple model adapter and SDK schema mapping | Core, Foundation Models |
 | `MinieTools` | Files, text, shell, Git, search, HTTP, later browser adapter | Core, relevant platform APIs |
 | `MinieActors` | The actors (chat, thinker, worker, tools selector, extractor), the messages between them, their prompts and guided-generation types, and the calls they make; model-agnostic through Core's `ModelClient` (ADR-0003, ADR-0012) | Core, Tools |
@@ -332,6 +332,8 @@ Before each model invocation, the context builder selects only:
 Old turns and large raw outputs SHOULD be replaced in model context by structured state rather than repeatedly summarized prose. Do not silently rewrite the visible conversation history.
 
 ### 10.1 Storage and ownership
+
+> Not built yet (ADR-0013): Minie has no persistent store. The chat's history lives in the process, approvals last at most one session, and there is no crash recovery. The requirements below apply when saved conversations are built.
 
 - A conversation allows one active session at a time. Different conversations may execute concurrently within the process-wide limits in §17.
 - Temporary conversations retain no history after closing, except user-exported artifacts. Saved conversations persist messages, compact facts with provenance, session results, artifact metadata, and schema version locally. Saving history does not save a live model session.

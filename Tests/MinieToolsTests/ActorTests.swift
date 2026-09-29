@@ -111,8 +111,8 @@ import Testing
     }
 
     @Test func searchTermsFindIdentifiersQuotesAndFileNames() {
-        let terms = SearchTerms.extract("Where is the SQLiteStore class, and does \"lease expiry\" appear in Package.swift? What is Swift?")
-        #expect(terms.map(\.text) == ["lease expiry", "SQLiteStore", "Package.swift"])
+        let terms = SearchTerms.extract("Where is the ToolRunner class, and does \"lease expiry\" appear in Package.swift? What is Swift?")
+        #expect(terms.map(\.text) == ["lease expiry", "ToolRunner", "Package.swift"])
         #expect(terms.first { $0.text == "Package.swift" }?.isFileName == true)
         #expect(SearchTerms.extract("What's in my Downloads folder?").isEmpty)
         #expect(SearchTerms.extract("Which files mention Private Cloud Compute, and what does ADR-0001 say?").map(\.text) == ["Private Cloud Compute", "ADR-0001"])

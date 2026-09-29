@@ -61,7 +61,7 @@ struct Grounding {
                 scratchpad.record(search, .success(tools.labeled(found.observed, for: search)))
             }
         }
-        // Read the definition site: questions like "what tables does SQLiteStore create" need its body.
+        // Read the definition site: questions like "what does ToolRunner.resolve repair" need its body.
         if let definition {
             let read = ToolCall(tool: .readFile, path: definition.path)
             let limit = await children.rawLimit(share: (observationBudget - scratchpad.usedBytes) * 2 / 3)

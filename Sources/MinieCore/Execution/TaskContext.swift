@@ -292,11 +292,9 @@ public struct TaskContext: Sendable {
         }
     }
 
-    /// Destructive or unknown effects are approved once; arbitrary execution never gets a blanket persistent grant.
+    /// Destructive or unknown effects are approved once; everything else may also be allowed for the session.
     static func allowedLifetimes(for effects: ToolEffects) -> [GrantLifetime] {
-        if effects.isUnknown || effects.effects.contains(.destructive) { return [.once] }
-        if effects.effects.contains(.privilegedExecution) { return [.once, .session] }
-        return GrantLifetime.allCases
+        effects.isUnknown || effects.effects.contains(.destructive) ? [.once] : GrantLifetime.allCases
     }
 
     // MARK: Children and artifacts

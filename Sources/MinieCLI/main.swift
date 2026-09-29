@@ -34,7 +34,7 @@ case .help, .version:
     break
 
 case .doctor:
-    exit(await Doctor.run(format: options.format, storePath: runtime.store?.database.path, storeError: runtime.storeError))
+    exit(await Doctor.run(format: options.format))
 
 case .tools:
     exit(await ToolsCommand.run(format: options.format, policy: runtime.policy))

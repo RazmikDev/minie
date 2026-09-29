@@ -41,7 +41,6 @@ struct TerminalPrompter: PermissionPrompter {
             switch lifetime {
             case .once: "[y] once"
             case .session: "[s] this session\(scope)"
-            case .persistent: "[a] always\(scope)"
             }
         }
         text += "  Allow? \(choices.joined(separator: "  "))  [N] no: "
@@ -49,7 +48,6 @@ struct TerminalPrompter: PermissionPrompter {
         switch answer.lowercased() {
         case "y" where request.allowedLifetimes.contains(.once), "yes" where request.allowedLifetimes.contains(.once): return .allow(.once)
         case "s" where request.allowedLifetimes.contains(.session): return .allow(.session)
-        case "a" where request.allowedLifetimes.contains(.persistent): return .allow(.persistent)
         default: return .deny
         }
     }

@@ -43,20 +43,3 @@ extension [SourceReference] {
         return filter { seen.insert("\($0.kind)|\($0.identity)|\($0.locator ?? "")").inserted }
     }
 }
-
-/// Distinguishes observed facts, model inferences and unresolved assumptions (spec §13).
-public enum FactKind: String, Hashable, Sendable, Codable {
-    case observed, inferred, assumption
-}
-
-public struct Fact: Hashable, Sendable, Codable {
-    public var kind: FactKind
-    public var statement: String
-    public var sources: [SourceReference]
-
-    public init(kind: FactKind, statement: String, sources: [SourceReference]) {
-        self.kind = kind
-        self.statement = statement
-        self.sources = sources
-    }
-}
