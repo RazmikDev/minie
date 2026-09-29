@@ -67,7 +67,8 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
             await decided("answer from the conversation")
             return .respond("model: answer directly")
         case .tools:
-            if let calls = await prepareLookup(goal: goal), !calls.isEmpty {
+            // The calls are written from the goal alone: the days it names travel resolved, as for a worker.
+            if let calls = await prepareLookup(goal: goal, dates: await namedDates(in: [goal])), !calls.isEmpty {
                 await decided("tools: \(calls.map(\.signature).joined(separator: ", "))")
                 return .tools(calls, goal: goal, reason: "model: tools")
             }
@@ -114,7 +115,8 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
     private func decisionPrompt(_ request: ThinkRequest, message: String, entries: [String], earlier: [ThinkerVerdict]) async -> ModelRequest {
         func prompt(_ history: [ChatTurn], _ memory: [String]) -> ModelRequest {
             Prompts.decide(message, history: history, memory: memory, environment: request.environment,
-                           workingDirectory: context.workingDirectory, entries: entries, constants: context.constants,
+                           workingDirectory: context.workingDirectory, entries: entries, repository: Self.repositoryRoot(of: context.workingDirectory),
+                           constants: context.constants,
                            earlier: earlier.map(\.rendered))
         }
         let fixed = prompt([], [])
@@ -127,10 +129,10 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
 
     /// The read-only calls for the goal, written in one generation over the lookup tools and vetted. Nil when the
     /// budget cannot pay for it; empty when nothing usable came out.
-    private func prepareLookup(goal: String) async -> [ToolCall]? {
+    private func prepareLookup(goal: String, dates: String?) async -> [ToolCall]? {
         guard await affords(generations: 1, reserve: 1) else { return nil }
         let tools = AgentTool.lookupTools
-        let prompt = Prompts.lookup(task: goal, tools: tools, workingDirectory: context.workingDirectory, entries: await folderEntries())
+        let prompt = Prompts.lookup(task: goal, dates: dates, tools: tools, workingDirectory: context.workingDirectory, entries: await folderEntries())
         guard let lookup = await generate(prompt, schema: LookupCalls.schema(tools: tools), as: LookupCalls.self) else { return [] }
         let vetting = CallVetting(workingDirectory: context.workingDirectory, allowed: CallVetting.allowed(mayChange: false, readOnly: true),
                                   roots: context.policy.workspaceRoots, request: context.request.text + "\n" + goal, readOnly: true)
@@ -152,6 +154,18 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
         let outcome = try? await context.invoke(DateResolverTool(), .init(text: texts.joined(separator: "\n")))
         guard let resolved = outcome?.value, !resolved.dates.isEmpty else { return nil }
         return "Dates in this task, resolved (use these exactly): \(resolved.summary)"
+    }
+
+    /// The Git repository the folder is in: the nearest folder upward holding `.git` (a folder, or a file in a
+    /// worktree). The listing skips hidden entries, so without this "the changes" read as file contents.
+    static func repositoryRoot(of folder: String) -> String? {
+        var url = URL(filePath: folder).standardizedFileURL
+        while true {
+            if FileManager.default.fileExists(atPath: url.appending(path: ".git").path) { return url.path }
+            let parent = url.deletingLastPathComponent()
+            guard parent.path != url.path else { return nil }
+            url = parent
+        }
     }
 
     /// The current folder's top-level entries (one deterministic read inside the workspace, never a prompt).

@@ -94,7 +94,8 @@ struct Scratchpad {
     mutating func record(_ call: ToolCall, _ attempt: ToolRunner.Attempt, thought: String? = nil, grounding: Bool = false) {
         switch attempt {
         case .success(let observed):
-            observations.append(Observation(origin: .call(call), text: observed.text, thought: thought, source: observed.source, grounding: grounding))
+            observations.append(Observation(origin: .call(call), text: observed.text, thought: thought, source: observed.source,
+                                            problems: observed.problem.map { [$0] } ?? [], grounding: grounding))
             sources += observed.sources
             if observed.failed { failures.insert(call.dedupeKey) }
         case .failure(let failure):

@@ -93,7 +93,10 @@ enum ObservationText {
     static func command(line: String, in directory: String, output: ProcessOutput) -> String {
         let status = output.exitStatus.map { "exit status \($0)" } ?? "terminated by signal \(output.terminatingSignal ?? 0)"
         var text = "$ \(line)   (in \(directory), \(status))\n"
-        text += output.stdout.isEmpty ? "[no output]\n" : output.stdout
+        // "[no output]" only when the program printed nothing at all: with an error on stderr it read as "returned
+        // no output" and hid the error.
+        if output.stdout.isEmpty, output.stderr.isEmpty { text += "[no output]\n" }
+        text += output.stdout
         if !output.stderr.isEmpty { text += "\n[stderr]\n" + output.stderr }
         if output.stdoutTruncated || output.stderrTruncated { text += "\n[output truncated]" }
         return text

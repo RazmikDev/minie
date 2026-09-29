@@ -195,6 +195,19 @@ import Testing
         #expect(!result.effects.contains { $0.toolName == "shell" || $0.toolName == "exec" })
     }
 
+    @Test func aFailedCommandReachesTheReplyAsAProblem() async throws {
+        let workspace = try Workspace()
+        try workspace.write("notes.txt", "alpha\n")
+        let model = StepModel([
+            StepModel.round(Self.call("run_command", ".", command: ["grep -c a missing.txt"]), Self.call("run_command", ".", command: ["grep -c zzz notes.txt"])),
+        ])
+        _ = await ask("How many lines of missing.txt contain an a? Use grep.", in: workspace, model: model, prompter: ScriptedPrompter([]), offline: true)
+        let reply = try #require(StepModelInspection.answerPrompt(model))
+        #expect(reply.contains("Problems:") && reply.contains("`grep -c a missing.txt` exited with status 2: grep: missing.txt"), "the error, not \"no output\"")
+        #expect(!reply.contains("`grep -c zzz notes.txt` exited"), "a non-zero exit without an error is an answer (no match), not a problem")
+        #expect(!reply.contains("[no output]\n\n[stderr]"))
+    }
+
     @Test func aRepeatedFailedCommandGoesBackToTheModelToCorrect() async throws {
         let workspace = try Workspace()
         try workspace.write("notes.txt", "alpha\nbeta\ngamma\n")
