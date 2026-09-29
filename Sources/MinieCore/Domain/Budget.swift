@@ -71,14 +71,3 @@ public struct ConcurrencyLimits: Hashable, Sendable {
 
     public static let `default` = ConcurrencyLimits()
 }
-
-/// What is left of the session's counters; actors use it to decide whether a child actor is affordable.
-public struct BudgetRemaining: Hashable, Sendable {
-    public var toolCalls: Int
-    public var tasks: Int
-
-    public init(toolCalls: Int, tasks: Int) {
-        self.toolCalls = toolCalls
-        self.tasks = tasks
-    }
-}

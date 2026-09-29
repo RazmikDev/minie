@@ -37,9 +37,9 @@ public struct TaskContext: Sendable {
     /// The folder `.` refers to for this request: the request's own, else the one Minie started in.
     public var workingDirectory: String { request.workingDirectory ?? constants.workingDirectory }
 
-    /// Session counters left (shared by every task of the session).
-    public func remainingBudget() async -> BudgetRemaining {
-        await dispatcher.remainingBudget(sessionID: sessionID)
+    /// Tasks the session may still start (shared by every task of the session).
+    public func remainingTasks() async -> Int {
+        await dispatcher.remainingTasks(sessionID: sessionID)
     }
 
     // MARK: Model

@@ -179,8 +179,8 @@ public actor Dispatcher {
         sessions[sessionID]?.isCancelled ?? true
     }
 
-    func remainingBudget(sessionID: SessionID) -> BudgetRemaining {
-        sessions[sessionID]?.ledger.remaining ?? BudgetRemaining(toolCalls: 0, tasks: 0)
+    func remainingTasks(sessionID: SessionID) -> Int {
+        sessions[sessionID]?.ledger.remainingTasks ?? 0
     }
 
     // MARK: - Effects and events

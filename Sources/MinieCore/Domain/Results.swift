@@ -154,7 +154,4 @@ public struct TaskResult: Hashable, Sendable, Codable {
     public static func cancelled(effects: [EffectRecord] = []) -> TaskResult {
         TaskResult(status: .cancelled, effects: effects)
     }
-
-    /// A value exists that is useful to the requester.
-    public var hasUsefulOutput: Bool { value != nil }
 }

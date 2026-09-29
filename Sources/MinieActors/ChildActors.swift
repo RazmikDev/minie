@@ -13,7 +13,7 @@ struct ChildActors {
     /// has tasks left for each of them.
     func affords(children count: Int, tasksEach: Int = 1, depthBelow: Int = 1) async -> Bool {
         guard context.task.depth + depthBelow <= context.policy.budget.maxDepth else { return false }
-        return await context.remainingBudget().tasks >= count * tasksEach
+        return await context.remainingTasks() >= count * tasksEach
     }
 
     /// Whether `count` extractors fit the budget.
