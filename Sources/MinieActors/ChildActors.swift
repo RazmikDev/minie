@@ -1,9 +1,10 @@
 import Foundation
 import MinieCore
 
-/// The child actors a worker, and the chat's tools path, start (ADR-0005): extractors that condense large
-/// outputs in fresh contexts, and sub-workers for subtasks. Each runs only when the session budget pays for it while still
-/// leaving a decision and the reply; depth is bounded by the session policy.
+/// The child actors a worker, and the chat's tools path, start (ADR-0005): extractors that condense large outputs
+/// in fresh contexts, and sub-workers for subtasks. Each runs only when the session budget pays for it while still
+/// leaving a decision and the reply; depth is bounded by the session policy. Starting children is all it does:
+/// the actor that owns it decides when, and asks the model itself.
 struct ChildActors {
     let context: TaskContext
     /// Bytes one extractor can read in its own window.
@@ -30,7 +31,7 @@ struct ChildActors {
     /// How many extractor windows one large output may span: several when the budget can pay for an extractor
     /// splitting it across child extractors (and the extractor's own task and generation), else one.
     func extractionWindows() async -> Int {
-        await affords(children: ExtractHandler.maxChunks + 2, depthBelow: 2) ? ExtractHandler.maxChunks : 1
+        await affords(children: ExtractorActor.maxChunks + 2, depthBelow: 2) ? ExtractorActor.maxChunks : 1
     }
 
     /// Raw size to fetch for a call: what extractors can condense (several windows when the budget allows
@@ -59,7 +60,7 @@ struct ChildActors {
                 source: observation.source ?? observation.name,
                 text: observation.text.clipped(to: extractCapacity * windows)
             )
-            return TaskSpec(key: "extract\(index)", kind: ActorKind.extractor, title: "Condense \(observation.name)", input: (try? JSONValue.encode(message)) ?? .null)
+            return TaskSpec(message, key: "extract\(index)", title: "Condense \(observation.name)")
         }
         await context.progress(affordable.count == 1
             ? "Extractor condensing \(scratchpad.observations[affordable[0]].name) (\(scratchpad.observations[affordable[0]].text.utf8.count / 1024 + 1) KB)"
@@ -85,14 +86,6 @@ struct ChildActors {
         }
     }
 
-    /// Asks the model to plan the unresolved rest as subtasks; nil when the generation fails or names none.
-    func plan(_ request: WorkRequest, known: [String]) async -> [String]? {
-        guard let raw = try? await context.generateStructured(Prompts.plan(request, known: known), schema: PlanOutput.schema),
-              let output = try? raw.decode(PlanOutput.self) else { return nil }
-        let subtasks = output.namedSubtasks
-        return subtasks.isEmpty ? nil : subtasks
-    }
-
     /// Queues subtasks as child workers (fresh contexts, run concurrently by the dispatcher) and turns each
     /// `WorkReport` into one compact observation.
     func runSubtasks(_ subtasks: [String], parent: WorkRequest) async -> [Observation] {
@@ -101,7 +94,7 @@ struct ChildActors {
         let requests = subtasks.map { WorkRequest(goal: $0, context: ["part of: \(parent.goal.singleLine)"], mayChange: parent.mayChange, tools: parent.tools, isSubtask: true) }
         await context.progress("Queued \(requests.count) subtask\(requests.count == 1 ? "" : "s") for fresh workers", kind: .actor)
         let specs = requests.enumerated().map { index, request in
-            TaskSpec(key: "sub\(index)", kind: ActorKind.worker, title: "Subtask: \(request.goal.singleLine)", input: (try? JSONValue.encode(request)) ?? .null)
+            TaskSpec(request, key: "sub\(index)", title: "Subtask: \(request.goal.singleLine)")
         }
         let results = (try? await context.runChildren(specs)) ?? [:]
         return requests.enumerated().map { index, request in

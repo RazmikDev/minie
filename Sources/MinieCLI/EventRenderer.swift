@@ -102,8 +102,9 @@ actor EventRenderer: EventSink {
         guard let id = event.taskID else { return }
         let parent = parentID.flatMap { actors[$0] }
         if actors[id] == nil {
-            var name = Self.actorName(kind, parentName: parent?.name)
-            if Self.fansOut(name) {
+            let traced = Actors.traceName(of: kind, under: parent?.name)
+            var name = traced?.name ?? kind.rawValue
+            if traced?.fansOut == true {
                 let key = "\(parentID.map { "\($0)" } ?? "")/\(name)"
                 siblings[key, default: 0] += 1
                 // An extractor's own parts are numbered under it ("Extractor 1.2"), not as new siblings.
@@ -134,23 +135,6 @@ actor EventRenderer: EventSink {
             if let started = actor.started { line += " · \(ThinkingLog.duration(event.timestamp.timeIntervalSince(started))) total" }
             log(line, kind: .actor, depth: parent.depth, mark: ThinkingLog.handBack(completed: state == "completed"))
         }
-    }
-
-    /// How the log names the actor of a task kind.
-    static func actorName(_ kind: TaskKind, parentName: String?) -> String {
-        switch kind {
-        case ActorKind.chat: "Chat"
-        case ActorKind.thinker: "Thinker"
-        case ActorKind.worker: parentName?.hasPrefix("Worker") == true || parentName?.hasPrefix("Sub-worker") == true ? "Sub-worker" : "Worker"
-        case ActorKind.toolsSelector: "ToolsSelector"
-        case ActorKind.extractor: "Extractor"
-        default: kind.rawValue
-        }
-    }
-
-    /// Actors that run as several siblings at once, numbered in the log.
-    static func fansOut(_ name: String) -> Bool {
-        name == "Extractor" || name == "Sub-worker"
     }
 
     /// The task title without a leading "Worker: " that repeats the actor's name.

@@ -35,6 +35,11 @@ public struct WorkRequest: Codable, Sendable, Hashable {
     }
 }
 
+extension WorkRequest: ActorRequest {
+    typealias Response = WorkReport
+    static var recipient: TaskKind { ActorKind.worker }
+}
+
 /// One fact with where it came from.
 public struct Finding: Codable, Sendable, Hashable {
     public var text: String
@@ -50,7 +55,7 @@ public struct Finding: Codable, Sendable, Hashable {
     }
 }
 
-/// Worker → root: what was found, changed and what failed. Never raw tool output.
+/// Worker → chat (or its parent worker): what was found, changed and what failed. Never raw tool output.
 public struct WorkReport: Codable, Sendable, Hashable {
     public enum Status: String, Codable, Sendable {
         case done, partial, failed
@@ -81,11 +86,4 @@ public struct WorkReport: Codable, Sendable, Hashable {
         self.commands = commands
         self.problems = problems
     }
-}
-
-/// The worker's result with its provenance, as the roots and the worker task see it.
-struct WorkOutcome: Sendable {
-    var report: WorkReport
-    var warnings: [TaskWarning] = []
-    var sources: [SourceReference] = []
 }

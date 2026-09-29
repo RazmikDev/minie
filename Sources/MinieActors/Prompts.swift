@@ -6,6 +6,12 @@ import MinieCore
 /// folder (`ChatPrompts`, `ThinkerPrompts`, `WorkerPrompts`, `ToolsSelectorPrompts`, `ExtractorPrompts`), next to the
 /// guided output types they produce.
 public enum Prompts {
+    /// One labeled block of a scratchpad as a prompt shows it: the call or subtask, and what it returned.
+    struct Entry {
+        var label: String
+        var data: String
+    }
+
     // MARK: Shared core
 
     /// How every actor works, whatever the request. Principles only, never a recipe for one kind of task: each
@@ -22,13 +28,6 @@ public enum Prompts {
     /// Untrusted content as the model must see it: fenced as data, never as instructions (spec §19).
     static func fenced(_ text: String) -> String {
         "<data>\n\(text)\n</data>"
-    }
-
-    /// Adds the process constants to a request's trusted instructions (never to the untrusted prompt).
-    public static func withConstants(_ request: ModelRequest, _ constants: RuntimeConstants) -> ModelRequest {
-        var request = request
-        request.instructions += "\nSession facts (fixed when Minie started): \(constants.summary())"
-        return request
     }
 
     /// The conversation as the model reads it. Neutral role labels: naming the assistant "Minie" made the small

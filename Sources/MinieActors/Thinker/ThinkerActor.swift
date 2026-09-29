@@ -2,21 +2,7 @@ import Foundation
 import MinieCore
 import MinieTools
 
-/// The thinker as a dispatcher task: `ThinkRequest` → `Decision`.
-public struct ThinkHandler: TaskHandler {
-    public let kind = ActorKind.thinker
-    public let retrySafety = RetrySafety.idempotent
-
-    public init() {}
-
-    public func run(_ context: TaskContext) async throws -> TaskResult {
-        let input = (try? context.task.input.decode(ThinkRequest.self)) ?? ThinkRequest()
-        let decision = await ThinkerActor(context).decide(input)
-        return .completed(.structured(try JSONValue.encode(decision)))
-    }
-}
-
-/// The thinker (spec §12: intent classifier + planner; ADR-0011). Every message is handled the same way, whatever
+/// The thinker (`ThinkRequest` → `Decision`; spec §12: intent classifier + planner; ADR-0011). Every message is handled the same way, whatever
 /// it is about: the model reads what the chat sees (the whole history, the results of earlier work, the
 /// environment facts, the folder's entries), thinks it through and chooses the response strategy, one of three
 /// actions the chat carries out: respond (answer now), tools (a few read-only lookups, then answer) or worker (a
@@ -27,17 +13,25 @@ public struct ThinkHandler: TaskHandler {
 /// wording rule routes a message: the model's reading is followed, and the one constraint the code adds is that a
 /// change to this Mac needs a worker, since neither a direct answer nor a read-only lookup can make one. For `tools` the thinker writes the calls in one more generation (`think.calls`) and vets them; if none
 /// survive, the task goes to a worker.
-final class ThinkerActor: LocalActor, @unchecked Sendable {
+final class ThinkerActor: LocalActor, TaskActor, @unchecked Sendable {
+    static let name = "Thinker"
     /// Extra passes the model may ask for after the first.
     static let maxExtraPasses = 3
+
+    private let request: ThinkRequest
     /// The chat's share of the window in the last decision prompt.
     private var contextUse: ContextUse?
 
-    init(_ context: TaskContext) {
-        super.init(context, role: "Thinker")
+    init(_ context: TaskContext, request: ThinkRequest) {
+        self.request = request
+        super.init(context, role: Self.name)
     }
 
-    func decide(_ request: ThinkRequest) async -> Decision {
+    func run() async throws -> ActorOutcome<Decision> {
+        ActorOutcome(value: await decide(request))
+    }
+
+    private func decide(_ request: ThinkRequest) async -> Decision {
         var decision = await choose(request)
         decision.contextUse = contextUse
         // A worker has no clock and never sees the conversation: the dates its task names travel as the days they
@@ -104,7 +98,7 @@ final class ThinkerActor: LocalActor, @unchecked Sendable {
     /// One guided pass over the decision prompt, with the earlier passes' thinking in it; its thought is shown.
     private func pass(_ request: ThinkRequest, message: String, entries: [String], earlier: [ThinkerVerdict]) async -> ThinkerVerdict? {
         let prompt = await decisionPrompt(request, message: message, entries: entries, earlier: earlier)
-        let verdict = await generate(prompt, schema: ThinkerVerdict.schema, as: ThinkerVerdict.self)
+        let verdict = try? await generate(prompt, schema: ThinkerVerdict.schema, as: ThinkerVerdict.self)
         if let verdict { await thought(verdict.thoughtText) }
         return verdict
     }
@@ -133,7 +127,7 @@ final class ThinkerActor: LocalActor, @unchecked Sendable {
         guard await affords(generations: 1, reserve: 1) else { return nil }
         let tools = ActorTool.lookupTools
         let prompt = Prompts.lookup(task: goal, dates: dates, tools: tools, workingDirectory: context.workingDirectory, entries: await folderEntries())
-        guard let lookup = await generate(prompt, schema: LookupCalls.schema(tools: tools), as: LookupCalls.self) else { return [] }
+        guard let lookup = try? await generate(prompt, schema: LookupCalls.schema(tools: tools), as: LookupCalls.self) else { return [] }
         let vetting = CallVetting(workingDirectory: context.workingDirectory, allowed: CallVetting.allowed(mayChange: false, readOnly: true),
                                   roots: context.policy.workspaceRoots, request: context.request.text + "\n" + goal, readOnly: true)
         var calls: [ToolCall] = []

@@ -1,24 +1,32 @@
 import Foundation
 import MinieCore
 
-/// The extractor. Text that fits its window is condensed by one guided generation; larger text is split
-/// into chunks handled by child extractors (recursively, within depth and budget), whose facts are merged.
-public struct ExtractHandler: TaskHandler {
-    public let kind = ActorKind.extractor
-    public let retrySafety = RetrySafety.idempotent
-
+/// The extractor (`ExtractRequest` → `Extract`): condenses one large output into the facts that help the goal, in a
+/// fresh context. Text that fits its window is condensed by one guided generation (`worker.extract`); larger text is
+/// split into chunks handled by child extractors (recursively, within depth and budget), whose facts are merged.
+final class ExtractorActor: LocalActor, TaskActor, @unchecked Sendable {
+    static let name = "Extractor"
     static let maxChunks = 4
     static let maxMergedFacts = 12
 
-    public init() {}
+    private let request: ExtractRequest
 
-    public func run(_ context: TaskContext) async throws -> TaskResult {
-        let request = try context.task.input.decode(ExtractRequest.self)
-        let capacity = TokenEstimate.bytes(forTokens: await context.contextSize() / 2)
+    init(_ context: TaskContext, request: ExtractRequest) {
+        self.request = request
+        super.init(context, role: Self.name)
+    }
+
+    /// Extractors run side by side, one per large output or chunk; the trace numbers them.
+    static func traceName(under parent: String?) -> ActorName {
+        ActorName(name, fansOut: true)
+    }
+
+    func run() async throws -> ActorOutcome<Extract> {
+        let capacity = TokenEstimate.bytes(forTokens: await contextTokens() / 2)
 
         // Child extractors fit if the tree has depth left and the session can pay for each chunk plus the reply.
         if request.text.utf8.count > capacity, await ChildActors(context: context, extractCapacity: capacity).affords(children: Self.maxChunks) {
-            return try await splitAndMerge(request, capacity: capacity, context: context)
+            return try await splitAndMerge(capacity: capacity)
         }
         var bounded = request
         var warnings: [TaskWarning] = []
@@ -26,12 +34,11 @@ public struct ExtractHandler: TaskHandler {
             bounded.text = request.text.prefixBytes(capacity)
             warnings.append(.truncated("Only the first \(capacity / 1024) KB of \(request.label) were condensed."))
         }
-        let raw = try await context.generateStructured(Prompts.extract(bounded), schema: ExtractOutput.schema)
-        let extract = try raw.decode(ExtractOutput.self).extract(source: request.source)
-        return TaskResult(status: .completed, value: .structured(try JSONValue.encode(extract)), warnings: warnings)
+        let output = try await generate(Prompts.extract(bounded), schema: ExtractOutput.schema, as: ExtractOutput.self)
+        return ActorOutcome(value: output.extract(source: request.source), warnings: warnings)
     }
 
-    func splitAndMerge(_ request: ExtractRequest, capacity: Int, context: TaskContext) async throws -> TaskResult {
+    private func splitAndMerge(capacity: Int) async throws -> ActorOutcome<Extract> {
         let chunks = Chunker.split(request.text, maxBytes: capacity, firstLine: 1)
         let used = Array(chunks.prefix(Self.maxChunks))
         await context.progress("Extractor splitting \(request.label) into \(used.count) parts", kind: .actor)
@@ -39,7 +46,7 @@ public struct ExtractHandler: TaskHandler {
             var part = request
             part.text = chunk.text
             part.label = "\(request.label) part \(index + 1)/\(used.count)"
-            return TaskSpec(key: "part\(index)", kind: ActorKind.extractor, title: "Condense \(part.label)", input: (try? JSONValue.encode(part)) ?? .null)
+            return TaskSpec(part, key: "part\(index)", title: "Condense \(part.label)")
         }
         let results = try await context.runChildren(specs)
         var merged: [Finding] = []
@@ -64,7 +71,6 @@ public struct ExtractHandler: TaskHandler {
         if chunks.count > used.count {
             warnings.append(.truncated("\(request.label): only the first \(used.count) of \(chunks.count) parts were condensed."))
         }
-        let extract = Extract(relevant: !merged.isEmpty, facts: Array(merged.prefix(Self.maxMergedFacts)))
-        return TaskResult(status: .completed, value: .structured(try JSONValue.encode(extract)), warnings: warnings)
+        return ActorOutcome(value: Extract(relevant: !merged.isEmpty, facts: Array(merged.prefix(Self.maxMergedFacts))), warnings: warnings)
     }
 }

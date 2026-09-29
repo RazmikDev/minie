@@ -5,10 +5,8 @@ import MinieCore
 struct LookupCalls: Codable, Hashable, Sendable {
     @Default var calls: LossyArray<ToolCall>
 
-    static let maxCalls = 3
-
     func runnable(among tools: [ActorTool]) -> [ToolCall] {
-        Array(calls.elements.filter { tools.contains($0.tool) }.compactMap { $0.validated() }.prefix(Self.maxCalls))
+        Array(calls.elements.filter { tools.contains($0.tool) }.compactMap { $0.validated() }.prefix(Decision.maxLookupCalls))
     }
 
     static func schema(tools: [ActorTool]) -> StructuredSchema {
@@ -21,7 +19,7 @@ struct LookupCalls: Codable, Hashable, Sendable {
             call.append(.init("command", .array(of: .string(), maxItems: 12), description: "For run_command only: a read-only command, the program and its arguments as separate items, e.g. [\"git\", \"status\"]. Empty otherwise."))
         }
         return .object(name: "Lookup", description: "The read-only calls to make.", properties: [
-            .init("calls", .array(of: .object(name: "LookupCall", properties: call), maxItems: maxCalls), description: "Up to 3 independent calls with concrete arguments."),
+            .init("calls", .array(of: .object(name: "LookupCall", properties: call), maxItems: Decision.maxLookupCalls), description: "Up to 3 independent calls with concrete arguments."),
         ])
     }
 }

@@ -3,12 +3,6 @@ import MinieCore
 
 /// The worker's prompts: each reason–act step, a new file's content, and the plan when memory runs short.
 extension Prompts {
-    /// One labeled block of the worker's scratchpad as the step prompt shows it.
-    struct Entry {
-        var label: String
-        var data: String
-    }
-
     public static let workerStepInstructions = """
     You are Minie's worker. Each step, write one short thought, then call tools or answer. Call independent tools
     together. Answer when you know enough or nothing more can be found; the thought then states the answer itself,

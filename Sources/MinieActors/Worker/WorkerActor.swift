@@ -1,13 +1,18 @@
 import Foundation
 import MinieCore
 
-/// The worker (ADR-0004, ADR-0005, ADR-0008, ADR-0011): takes a task and solves it, the same way whatever the
+/// The worker (`WorkRequest` → `WorkReport`; ADR-0004, ADR-0005, ADR-0008, ADR-0011): takes a task and solves it, the same way whatever the
 /// task is about. Its context is only the `WorkRequest`, never the conversation. It asks the tools selector which
 /// tools the task needs (a parent's selection is inherited), grounds itself deterministically, then reasons in
 /// rounds whose calls cross the vetting gate and run in parallel through the dispatcher. The model may hand
 /// independent parts to sub-workers (`split`); large outputs are condensed by extractors, and a context
 /// monitor hands the unresolved rest to fresh sub-workers when working memory runs short.
-final class WorkerActor: LocalActor, @unchecked Sendable {
+final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
+    static let name = "Worker"
+    /// A worker that runs one part of a parent worker's task.
+    static let subtaskName = "Sub-worker"
+    /// A worker may have changed the Mac before it failed, so it is never simply run again.
+    static let retrySafety = RetrySafety.requiresReconciliation
     static let maxRounds = 5
     /// The harness plans subtasks once the scratchpad passes this share of its budget.
     static let pressureRatio = 0.7
@@ -34,7 +39,13 @@ final class WorkerActor: LocalActor, @unchecked Sendable {
         grounding = Grounding(tools: tools, children: children, observationBudget: observationBudget)
         offered = ActorTool.offered(for: request)
         vetting = Self.vetting(context, request: request, offered: offered)
-        super.init(context, role: context.task.depth > 1 ? "Sub-worker" : "Worker")
+        super.init(context, role: request.isSubtask ? Self.subtaskName : Self.name)
+    }
+
+    /// A worker started by a worker is a sub-worker, one of several siblings the trace numbers.
+    static func traceName(under parent: String?) -> ActorName {
+        let underWorker = parent.map { $0.hasPrefix(name) || $0.hasPrefix(subtaskName) } ?? false
+        return underWorker ? ActorName(subtaskName, fansOut: true) : ActorName(name, fansOut: false)
     }
 
     private static func vetting(_ context: TaskContext, request: WorkRequest, offered: [ActorTool]) -> CallVetting {
@@ -46,7 +57,7 @@ final class WorkerActor: LocalActor, @unchecked Sendable {
 
     private var goal: String { request.goal }
 
-    func run() async throws -> WorkOutcome {
+    func run() async throws -> ActorOutcome<WorkReport> {
         await selectTools()
         await grounding.run(goal: goal, into: &scratchpad)
         let conclusion: String?
@@ -67,8 +78,8 @@ final class WorkerActor: LocalActor, @unchecked Sendable {
     /// multiplied the work (three sub-workers, one of them splitting into three more, each re-reading the same files).
     private var maySplit: Bool { !request.isSubtask }
 
-    private func outcome(_ report: WorkReport) -> WorkOutcome {
-        WorkOutcome(report: report, warnings: scratchpad.warnings, sources: scratchpad.sources.deduplicated())
+    private func outcome(_ report: WorkReport) -> ActorOutcome<WorkReport> {
+        ActorOutcome(value: report, status: report.status.completion, warnings: scratchpad.warnings, sources: scratchpad.sources.deduplicated())
     }
 
     /// Ends the rounds early: the report says so, and the log shows where control went.
@@ -83,9 +94,8 @@ final class WorkerActor: LocalActor, @unchecked Sendable {
     /// cannot pay for it (then every tool the change intent allows is offered, as before).
     private func selectTools() async {
         guard request.tools.isEmpty, await affords(generations: 1, reserve: 3) else { return }
-        let selected = try? await delegate(ActorKind.toolsSelector, key: "select", title: "Select tools",
-                                           input: ToolSelectRequest(query: goal, mayChange: request.mayChange), as: ToolSelection.self)
-        guard let tools = selected?.output?.tools, !tools.isEmpty else { return }
+        let selected = try? await delegate(ToolSelectRequest(query: goal, mayChange: request.mayChange), key: "select", title: "Select tools")
+        guard let tools = selected?.response?.tools, !tools.isEmpty else { return }
         request.tools = tools
         offered = ActorTool.offered(for: request)
         vetting = Self.vetting(context, request: request, offered: offered)
@@ -94,7 +104,7 @@ final class WorkerActor: LocalActor, @unchecked Sendable {
     // MARK: Reason–act rounds
 
     /// Runs rounds until the model answers, the budget or memory runs out, or a step cannot be used. Returns the
-    /// model's conclusion when it chose `answer`. One generation stays reserved for the root's reply.
+    /// model's conclusion when it chose `answer`. One generation stays reserved for the chat's reply.
     private func reason() async throws -> String? {
         var planned = false
         for round in 1 ... Self.maxRounds {
@@ -105,7 +115,7 @@ final class WorkerActor: LocalActor, @unchecked Sendable {
             if !planned, maySplit, Double(scratchpad.usedBytes) > Double(observationBudget) * Self.pressureRatio, await children.canSplit(count: 1) {
                 planned = true
                 await context.progress("Working memory \(scratchpad.usedBytes * 100 / max(1, observationBudget))% full; planning subtasks", kind: .actor)
-                if let subtasks = await children.plan(request, known: scratchpad.knownFacts(limit: 1_200)) {
+                if let subtasks = await planRemaining(known: scratchpad.knownFacts(limit: 1_200)) {
                     await decided("hand the rest to \(subtasks.count) sub-worker\(subtasks.count == 1 ? "" : "s")")
                     scratchpad.abbreviateRawOutputs()
                     scratchpad.append(contentsOf: await children.runSubtasks(subtasks, parent: request))
@@ -169,20 +179,25 @@ final class WorkerActor: LocalActor, @unchecked Sendable {
     /// the budget ends.
     private func decide(canSplit: Bool) async throws -> WorkerStep? {
         let prompt = Prompts.workerStep(request, workingDirectory: tools.workingDirectory, scratchpad: scratchpad.promptEntries, canSplit: canSplit, constants: context.constants)
-        let raw: JSONValue
         do {
-            raw = try await context.generateStructured(prompt, schema: WorkerStep.schema(tools: offered, mayChange: request.mayChange))
+            return try await generate(prompt, schema: WorkerStep.schema(tools: offered, mayChange: request.mayChange), as: WorkerStep.self)
         } catch let failure as TaskFailure {
             // Any model failure (invalid output, timeout, busy, budget) stops the rounds with a warning; the caller
             // still reports what was found.
             await stop(failure.message)
             return nil
-        }
-        guard let decision = try? raw.decode(WorkerStep.self) else {
+        } catch let error where error is DecodingError || error is EncodingError {
             await stop("the model's next step could not be understood.")
             return nil
         }
-        return decision
+    }
+
+    /// When working memory runs short: the model plans the unresolved rest as subtasks (`worker.plan`); nil when
+    /// the generation fails or names none.
+    private func planRemaining(known: [String]) async -> [String]? {
+        guard let plan = try? await generate(Prompts.plan(request, known: known), schema: PlanOutput.schema, as: PlanOutput.self) else { return nil }
+        let subtasks = plan.namedSubtasks
+        return subtasks.isEmpty ? nil : subtasks
     }
 
     // MARK: Running calls
@@ -245,14 +260,14 @@ final class WorkerActor: LocalActor, @unchecked Sendable {
     /// File text is written in its own generation: it gets a full output budget instead of squeezing into the
     /// decision, and the user approves exactly the text that was written.
     private func writeContent(for call: ToolCall) async -> Result<String, TaskFailure> {
-        // One generation for the text and one for the root's reply must remain.
+        // One generation for the text and one for the chat's reply must remain.
         guard await context.remainingBudget().generations >= 2 else {
             return .failure(TaskFailure(.budgetExceeded, "Not enough budget left to write the content of \(call.path)."))
         }
         await context.progress("Writing the content of \(call.path)", kind: .tool)
         do {
             // Only facts: status and problem records are not file material (they leaked into files as "S done").
-            let text = try await context.generateText(Prompts.fileContent(request, path: call.path, known: scratchpad.facts(limit: 1_500)))
+            let text = try await generateText(Prompts.fileContent(request, path: call.path, known: scratchpad.facts(limit: 1_500)))
             let content = text.strippingCodeFence
             guard !content.isEmpty else { return .failure(TaskFailure(.invalidStructuredOutput, "The model wrote no content for \(call.path).")) }
             return .success(content)

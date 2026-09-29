@@ -11,6 +11,11 @@ public struct ExtractRequest: Codable, Sendable, Hashable {
     public var text: String
 }
 
+extension ExtractRequest: ActorRequest {
+    typealias Response = Extract
+    static var recipient: TaskKind { ActorKind.extractor }
+}
+
 /// Extractor → worker.
 public struct Extract: Codable, Sendable, Hashable {
     public var relevant: Bool

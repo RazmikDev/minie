@@ -200,3 +200,35 @@ final class ScriptedModel: Sendable {
         #expect(ToolRunner.relative("/elsewhere/B.swift", to: "/work/proj") == "/elsewhere/B.swift")
     }
 }
+
+/// The actors are registered once, and everything else is derived from their declarations.
+@Suite struct ActorRegistryTests {
+    @Test func everyActorHasOneHandlerForItsKind() {
+        let kinds = Actors.handlers().map(\.kind)
+        #expect(Set(kinds) == [ActorKind.chat, ActorKind.thinker, ActorKind.toolsSelector, ActorKind.worker, ActorKind.extractor])
+        #expect(kinds.count == Set(kinds).count, "one handler per actor")
+    }
+
+    @Test func eachRequestIsAddressedToTheActorThatAnswersIt() {
+        #expect(ChatRequest.recipient == ChatActor.kind)
+        #expect(ThinkRequest.recipient == ThinkerActor.kind)
+        #expect(ToolSelectRequest.recipient == ToolsSelectorActor.kind)
+        #expect(WorkRequest.recipient == WorkerActor.kind)
+        #expect(ExtractRequest.recipient == ExtractorActor.kind)
+    }
+
+    @Test func theTraceNamesEachActorFromItsDeclaration() {
+        #expect(Actors.traceName(of: ActorKind.chat, under: nil) == ActorName("Chat", fansOut: false))
+        #expect(Actors.traceName(of: ActorKind.thinker, under: "Chat") == ActorName("Thinker", fansOut: false))
+        #expect(Actors.traceName(of: ActorKind.toolsSelector, under: "Worker") == ActorName("ToolsSelector", fansOut: false))
+        #expect(Actors.traceName(of: ActorKind.worker, under: "Chat") == ActorName("Worker", fansOut: false))
+        #expect(Actors.traceName(of: ActorKind.worker, under: "Worker") == ActorName("Sub-worker", fansOut: true))
+        #expect(Actors.traceName(of: ActorKind.extractor, under: "Sub-worker 2") == ActorName("Extractor", fansOut: true))
+        #expect(Actors.traceName(of: "files.list", under: nil) == nil, "a kind no actor handles has no actor name")
+    }
+
+    @Test func onlyTheWorkerIsNeverSimplyRunAgain() {
+        #expect(WorkerActor.retrySafety == .requiresReconciliation)
+        #expect([ChatActor.retrySafety, ThinkerActor.retrySafety, ToolsSelectorActor.retrySafety, ExtractorActor.retrySafety].allSatisfy { $0 == .idempotent })
+    }
+}

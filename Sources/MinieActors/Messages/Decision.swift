@@ -1,10 +1,10 @@
 import Foundation
 import MinieCore
 
-/// Root → thinker: the message (the session request) with what the root knows: the conversation it keeps and the
-/// environment facts its reply sees. Headless roots send the conversation empty.
+/// Chat → thinker: the message (the session request) with what the chat knows: the conversation it keeps and the
+/// environment facts its reply sees. A one-time request sends the conversation empty.
 public struct ThinkRequest: Codable, Sendable, Hashable {
-    /// The root's whole chat, oldest first. The thinker reads as much of it as fits, newest turns first: a
+    /// The chat's whole conversation, oldest first. The thinker reads as much of it as fits, newest turns first: a
     /// correction ("but Tuesday is today") means something only against what came before.
     @Default public var history: [ChatTurn]
     /// Trusted facts about now, this Mac and this session, as the reply sees them (today's date, the dates the
@@ -18,8 +18,17 @@ public struct ThinkRequest: Codable, Sendable, Hashable {
     }
 }
 
+extension ThinkRequest: ActorRequest {
+    typealias Response = Decision
+    static var recipient: TaskKind { ActorKind.thinker }
+}
+
 /// Thinker → chat: which of the three actions the chat takes for the message.
 public struct Decision: Codable, Sendable, Hashable {
+    /// The most read-only calls one `tools` decision carries: the thinker writes at most this many, and the chat
+    /// runs at most this many.
+    static let maxLookupCalls = 3
+
     public enum Kind: String, Codable, Sendable, CaseIterable, DefaultValue {
         /// The chat answers from the conversation, knowledge and environment facts; nothing is looked up or changed.
         case respond

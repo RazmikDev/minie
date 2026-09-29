@@ -13,6 +13,11 @@ public struct ToolSelectRequest: Codable, Sendable, Hashable {
     }
 }
 
+extension ToolSelectRequest: ActorRequest {
+    typealias Response = ToolSelection
+    static var recipient: TaskKind { ActorKind.toolsSelector }
+}
+
 /// Tools selector → worker: tool names only, in declaration order; the caller writes the arguments.
 public struct ToolSelection: Codable, Sendable, Hashable {
     @Default public var tools: [ActorTool]

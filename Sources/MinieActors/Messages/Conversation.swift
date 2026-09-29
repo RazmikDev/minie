@@ -12,6 +12,11 @@ public struct ChatRequest: Codable, Sendable {
     }
 }
 
+extension ChatRequest: ActorRequest {
+    typealias Response = Reply
+    static var recipient: TaskKind { ActorKind.chat }
+}
+
 /// One exchange of a conversation, as an interface keeps it and the actors read it.
 public struct ChatTurn: Codable, Sendable, Hashable {
     public enum Role: String, Codable, Sendable { case user, assistant }
@@ -37,7 +42,7 @@ public struct ChatTurn: Codable, Sendable, Hashable {
     var tokens: Int { TokenEstimate.tokens(text) + (found.map(TokenEstimate.tokens) ?? 0) + 4 }
 }
 
-/// Root → interface: what a chat turn or a headless request produced. Only `reply` is for the user; `memory` is
+/// Chat → interface: what a chat turn or a one-time request produced. Only `reply` is for the user; `memory` is
 /// the compact results the reply's turn keeps for later turns; `report` is the worker's, for machine-readable
 /// output; `contextUse` is how much of the model's window the chat took this turn.
 public struct Reply: Codable, Sendable, Hashable {
@@ -51,11 +56,6 @@ public struct Reply: Codable, Sendable, Hashable {
         self.memory = memory
         self.report = report
         self.contextUse = contextUse
-    }
-
-    /// The task's structured value.
-    var value: ResultValue {
-        .structured((try? JSONValue.encode(self)) ?? ["reply": .string(reply)])
     }
 }
 
