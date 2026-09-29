@@ -63,6 +63,8 @@ struct Scratchpad {
     private(set) var sources: [SourceReference] = []
     private(set) var warnings: [TaskWarning] = []
     private var seen: Set<String> = []
+    /// Calls that failed or exited non-zero: repeating one unchanged cannot help, so it goes back to the model.
+    private var failures: Set<String> = []
     /// Calls the vetting gate refused so far.
     private(set) var rejections = 0
 
@@ -79,6 +81,11 @@ struct Scratchpad {
         seen.insert(call.dedupeKey).inserted
     }
 
+    /// Whether `call` was made before and failed.
+    func failedBefore(_ call: ToolCall) -> Bool {
+        failures.contains(call.dedupeKey)
+    }
+
     /// Keeps the calls that were not made yet, in order, at most `limit`.
     mutating func admitting(_ calls: [ToolCall], limit: Int) -> [ToolCall] {
         Array(calls.filter { admit($0) }.prefix(limit))
@@ -89,7 +96,9 @@ struct Scratchpad {
         case .success(let observed):
             observations.append(Observation(origin: .call(call), text: observed.text, thought: thought, source: observed.source, grounding: grounding))
             sources += observed.sources
+            if observed.failed { failures.insert(call.dedupeKey) }
         case .failure(let failure):
+            failures.insert(call.dedupeKey)
             let blocked = failure.code == .permissionRequired || failure.code == .permissionDenied
             observations.append(Observation(origin: .call(call), text: "Not available: \(failure.message)", thought: thought, failed: true, blocked: blocked))
             warnings.append(TaskWarning(failure.code.rawValue, failure.message))

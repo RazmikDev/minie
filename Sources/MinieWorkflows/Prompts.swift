@@ -100,7 +100,8 @@ public enum Prompts {
     Write one short thought, then either call tools or answer. Call several tools at once when they are
     independent (for example, reading two files). Choose answer as soon as the information gathered is enough,
     or when nothing more can be found; when you choose answer, the thought must state the answer itself, with
-    the exact names and values found. Never repeat a call that was already made.
+    the exact names and values found. Never repeat a call that was already made. When a call failed, read the
+    error in its output and fix the call (its arguments, its path) instead of giving up.
     Use paths exactly as they appear in listings, relative to the current folder (for example ./Package.swift).
     Do not invent folders; if unsure where something is, search the current folder. Search for the actual names
     or words you need, never for tool names or vague words like "file". Calls that cannot work are rejected
@@ -108,8 +109,9 @@ public enum Prompts {
     Use run_command for Git and when the other tools cannot answer (for example tool versions, build or test
     output). Git: git status names the branch and each changed file; git diff shows unstaged changes, git diff
     --cached staged ones, --stat only which files; git log -n 10 --date=iso --format="%h %ad %an %s" lists commits
-    one per line, and --since and --until with the exact dates from the task (the day, and the day after) keep one
-    day's commits; git show with a hash and --stat shows one commit.
+    one per line (as a command list, the format is one item: "--format=%h %ad %an %s"). Only when the task asks
+    for the commits of one day, add --since and --until with its exact date and the day after; git show with a
+    hash and --stat shows one commit.
     Read-only programs (ls, cat, grep, wc, git status, git diff, git log) run at once; the user must approve every
     other command and every change, so make as few as possible. Calls in a round that changes something run one after another in
     the order you list them. Never use run_command to delete or overwrite files.
@@ -148,7 +150,7 @@ public enum Prompts {
             }
         }
         prompt += "\nWhat is your thought, and what is the next action?"
-        return ModelRequest(templateID: "agent.step", templateVersion: 7, instructions: workerStepInstructions, prompt: prompt, maximumResponseTokens: 800, temperature: 0)
+        return ModelRequest(templateID: "agent.step", templateVersion: 8, instructions: workerStepInstructions, prompt: prompt, maximumResponseTokens: 800, temperature: 0)
     }
 
     public static let fileContentInstructions = """

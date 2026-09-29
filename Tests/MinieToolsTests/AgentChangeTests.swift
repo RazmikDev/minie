@@ -195,6 +195,25 @@ import Testing
         #expect(!result.effects.contains { $0.toolName == "shell" || $0.toolName == "exec" })
     }
 
+    @Test func aRepeatedFailedCommandGoesBackToTheModelToCorrect() async throws {
+        let workspace = try Workspace()
+        try workspace.write("notes.txt", "alpha\nbeta\ngamma\n")
+        let failing = Self.call("run_command", ".", command: ["grep -c a missing.txt"])
+        let model = StepModel([
+            StepModel.round(failing),
+            StepModel.round(failing, thought: "Trying again."),
+            StepModel.round(Self.call("run_command", ".", command: ["grep -c a notes.txt"]), thought: "The file is notes.txt."),
+        ])
+        let result = await ask("How many lines of notes.txt contain an a? Use grep.", in: workspace, model: model, prompter: ScriptedPrompter([]), offline: true)
+        #expect(result.status == .completed)
+        let steps = model.model.requests.filter { $0.templateID == "agent.step" }
+        #expect(steps.count >= 3, "the repeat did not end the rounds")
+        #expect(steps[2].prompt.contains("already ran and failed"), "the model is told why the repeat was not run")
+        let reply = try #require(StepModelInspection.answerPrompt(model))
+        #expect(reply.contains("$ grep -c a notes.txt") && reply.contains("3"))
+        #expect(!result.warnings.contains { $0.message.contains("repeated a call") })
+    }
+
     @Test func prohibitedCommandsAreRejectedBeforeAnyPrompt() async throws {
         let workspace = try Workspace()
         let prompter = ScriptedPrompter([.allow(.once)])

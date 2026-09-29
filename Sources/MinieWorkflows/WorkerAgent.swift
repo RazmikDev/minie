@@ -197,7 +197,15 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
         for call in calls {
             switch vetting.vet(call) {
             case .success(let call):
-                if scratchpad.admit(call) { passed.append(call) }
+                if scratchpad.admit(call) {
+                    passed.append(call)
+                } else if scratchpad.failedBefore(call) {
+                    // A failed call repeated unchanged fails again. Like a rejection, it goes back to the model with
+                    // the reason, so the next round can correct the arguments instead of ending the rounds.
+                    let rejection = CallVetting.Rejection(call, "it already ran and failed; read the error in its output and change the arguments, or try another call")
+                    await context.progress(rejection.message, kind: .note)
+                    scratchpad.reject(rejection, thought: thought)
+                }
             case .failure(let rejection):
                 guard scratchpad.admit(rejection.call) else { continue }
                 await context.progress(rejection.message, kind: .note)
