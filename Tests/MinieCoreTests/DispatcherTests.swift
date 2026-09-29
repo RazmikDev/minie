@@ -81,8 +81,8 @@ func makeRequest(_ kind: TaskKind, _ text: String = "request") -> SessionRequest
             return .completed(.structured(["completed": .number(Double(completed)), "exhausted": .number(Double(exhausted))]))
         }
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, child], model: model))
-        // Instant allows 2 generations for the whole session.
-        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(profile: .instant))
+        // The capped budget allows 2 generations for the whole session.
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(budget: .capped))
         guard case .structured(let value) = result.output else { Issue.record("no output"); return }
         #expect(value["completed"]?.intValue == 2)
         #expect(value["exhausted"]?.intValue == 2)
@@ -100,8 +100,8 @@ func makeRequest(_ kind: TaskKind, _ text: String = "request") -> SessionRequest
             }
         }
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, child]))
-        // Instant: 8 tasks including root → 8 children cannot fit.
-        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(profile: .instant))
+        // Capped: 8 tasks including root → 8 children cannot fit.
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(budget: .capped))
         #expect(result.failures.first?.code == .budgetExceeded)
         #expect(result.usage.tasks == 1)
     }
@@ -217,4 +217,29 @@ func makeRequest(_ kind: TaskKind, _ text: String = "request") -> SessionRequest
 actor OrderLog {
     var entries: [String] = []
     func append(_ entry: String) { entries.append(entry) }
+}
+
+@Suite struct UnlimitedBudgetTests {
+    /// Profiles bound fan-out (tasks, tool calls) but neither model generations nor time.
+    @Test func profilesLimitNeitherGenerationsNorTime() {
+        for profile in ExecutionProfile.allCases {
+            let budget = ExecutionBudget.profile(profile)
+            #expect(budget.maxGenerations == nil && budget.deadline == nil, "\(profile)")
+        }
+        #expect(ExecutionBudget.profile(.standard).tightened(by: .capped).maxGenerations == 2, "an explicit cap still tightens")
+    }
+
+    @Test func manyGenerationsRunWithoutACap() async throws {
+        let model = FakeModel(reply: "x")
+        let root = ClosureHandler("root") { context in
+            for _ in 0 ..< 40 { _ = try await context.generateText(ModelRequest(templateID: "t", templateVersion: 1, instructions: "", prompt: "p")) }
+            let left = await context.remainingBudget().generations
+            return .completed(.text(left == .max ? "unlimited" : "\(left)"))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root], model: model))
+        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
+        #expect(result.status == .completed)
+        #expect(result.usage.generations == 40)
+        #expect(result.output == .text("unlimited"))
+    }
 }

@@ -1,11 +1,14 @@
 import Foundation
 
 /// The session deadline (spec §11.2): monotonic, includes queueing, and pauses only while the whole session is
-/// waiting for the user's permission. A watchdog task cancels the session when it expires.
+/// waiting for the user's permission. A watchdog task cancels the session when it expires. Without a deadline
+/// (the default) no watchdog runs; elapsed time is still tracked for the result.
 extension Dispatcher {
-    func remainingTime(sessionID: SessionID) -> Duration {
+    /// Time left before the deadline; nil when the session has none.
+    func remainingTime(sessionID: SessionID) -> Duration? {
         guard let session = sessions[sessionID] else { return .zero }
-        return max(.zero, session.policy.budget.deadline - elapsed(session))
+        guard let deadline = session.policy.budget.deadline else { return nil }
+        return max(.zero, deadline - elapsed(session))
     }
 
     func elapsed(_ session: SessionState) -> Duration {
@@ -28,7 +31,8 @@ extension Dispatcher {
     }
 
     private func armWatchdog(_ session: SessionState) {
-        let remaining = max(.zero, session.policy.budget.deadline - session.deadline.elapsed(now: clock.now()))
+        guard let deadline = session.policy.budget.deadline else { return }
+        let remaining = max(.zero, deadline - session.deadline.elapsed(now: clock.now()))
         let id = session.id
         let clock = self.clock
         session.watchdog = Task {
@@ -41,7 +45,8 @@ extension Dispatcher {
 
     func deadlineReached(_ sessionID: SessionID) {
         guard let session = sessions[sessionID], !session.finished, session.deadline.isRunning else { return }
-        guard elapsed(session) >= session.policy.budget.deadline else {
+        guard let deadline = session.policy.budget.deadline else { return }
+        guard elapsed(session) >= deadline else {
             // Early wake-up (e.g. clock skew between watchdog and accounting): fold elapsed time in and re-arm.
             session.deadline.pause(now: clock.now())
             updateDeadlineClock(session)

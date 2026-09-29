@@ -88,7 +88,7 @@ actor Gate {
             return .completed(nil)
         }
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [useful, useless], clock: clock))
-        let policy = SessionPolicy(profile: .instant)
+        let policy = SessionPolicy(budget: .capped)
 
         let first = Task { await dispatcher.run(makeRequest("useful"), policy: policy) }
         try await clock.waitForSleepers(1)
@@ -193,7 +193,7 @@ actor Gate {
         let applied = Counter()
         let prompter = SlowPrompter(clock: clock, wait: .seconds(120), decision: .allow(.once))
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [Self.writer(Self.writeTool(applied: applied))], clock: clock, prompter: prompter))
-        let run = Task { await dispatcher.run(makeRequest("write"), policy: SessionPolicy(profile: .instant)) }
+        let run = Task { await dispatcher.run(makeRequest("write"), policy: SessionPolicy(budget: .capped)) }
         // Watchdog stops while paused; only the prompter (and approval-timeout timer) sleep.
         try await prompter.waitUntilAsked()
         try await clock.waitForSleepers(2)
@@ -268,7 +268,8 @@ final class SlowPrompter: PermissionPrompter, Sendable {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [handler], clock: clock, prompter: prompter))
         let run = Task { await dispatcher.run(makeRequest("write"), policy: SessionPolicy()) }
         while attempts.current == 0 { try await Task.sleep(for: .milliseconds(1)) }
-        try await clock.waitForSleepers(2)
+        // Only the tool's timeout sleeps: sessions have no deadline watchdog by default.
+        try await clock.waitForSleepers(1)
         await clock.advance(by: .seconds(6))
         let result = await run.value
         #expect(result.failures.first?.code == .effectUnknown)
@@ -288,7 +289,8 @@ final class SlowPrompter: PermissionPrompter, Sendable {
         }
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [handler], clock: clock))
         let run = Task { await dispatcher.run(makeRequest("read"), policy: SessionPolicy(workspaceRoots: ["/w"])) }
-        try await clock.waitForSleepers(2)
+        // Only the tool's timeout sleeps: sessions have no deadline watchdog by default.
+        try await clock.waitForSleepers(1)
         await clock.advance(by: .seconds(2))
         let result = await run.value
         #expect(result.failures.first?.code == .timeout)

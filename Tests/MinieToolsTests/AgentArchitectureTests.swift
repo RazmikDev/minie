@@ -49,10 +49,10 @@ final class ScriptedModel: Sendable {
 }
 
 @Suite struct AgentArchitectureTests {
-    func run(_ text: String, in workspace: Workspace, model: ScriptedModel, input: ChatHandler.Input = .init(), profile: ExecutionProfile = .standard) async -> SessionResult {
+    func run(_ text: String, in workspace: Workspace, model: ScriptedModel, input: ChatHandler.Input = .init(), profile: ExecutionProfile = .standard, budget: ExecutionBudget? = nil) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model))
         let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, input: (try? JSONValue.encode(input)) ?? .null, interface: .test, workingDirectory: workspace.root)
-        return await dispatcher.run(request, policy: SessionPolicy(profile: profile, workspaceRoots: [workspace.root], interactive: false))
+        return await dispatcher.run(request, policy: SessionPolicy(profile: profile, budget: budget, workspaceRoots: [workspace.root], interactive: false))
     }
 
     static func bigFile(lines: Int) -> String {
@@ -154,7 +154,7 @@ final class ScriptedModel: Sendable {
         let workspace = try Workspace()
         try workspace.write("big.log", Self.bigFile(lines: 400))
         let model = ScriptedModel(rounds: [Self.read("big.log")])
-        let result = await run("what is in the log file big.log?", in: workspace, model: model, profile: .instant)
+        let result = await run("what is in the log file big.log?", in: workspace, model: model, budget: .capped)
         #expect(model.prompts("worker.extract").isEmpty)
         #expect(result.usage.generations <= 2)
     }

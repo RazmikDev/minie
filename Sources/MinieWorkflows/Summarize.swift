@@ -40,7 +40,7 @@ public struct SummarizeHandler: TaskHandler {
         let chunks = Chunker.split(file.text, maxBytes: chunkBytes, firstLine: file.lines?.lowerBound ?? 1)
         let budget = context.policy.budget
         // One child per chunk plus a final synthesis generation must fit the session's limits.
-        let maxChunks = min(budget.maxChildrenPerTask, budget.maxGenerations - 1, budget.maxTasks - 1)
+        let maxChunks = min(budget.maxChildrenPerTask, (budget.maxGenerations ?? .max) - 1, budget.maxTasks - 1)
         guard maxChunks >= 1 else {
             throw TaskFailure(.budgetExceeded, "The \(context.policy.profile.rawValue) profile cannot summarize a document this large; try --profile standard.")
         }

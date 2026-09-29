@@ -44,7 +44,8 @@ public struct TaskContext: Sendable {
         await dispatcher.remainingBudget(sessionID: sessionID)
     }
 
-    public func remainingTime() async -> Duration {
+    /// Time left before the session deadline; nil when the session has none (the default).
+    public func remainingTime() async -> Duration? {
         await dispatcher.remainingTime(sessionID: sessionID)
     }
 
@@ -153,7 +154,8 @@ public struct TaskContext: Sendable {
         return try await withWork { try await pool.withSlot(priority: task.priority) {
             let remaining = await dispatcher.remainingTime(sessionID: sessionID)
             let configured = descriptor.timeout ?? policy.budget.defaultToolTimeout
-            let timeout = min(configured, remaining)
+            // A tool never outlives the session deadline when there is one; its own timeout always applies.
+            let timeout = remaining.map { min(configured, $0) } ?? configured
             let context = ToolExecutionContext(
                 sessionID: sessionID,
                 taskID: taskID,

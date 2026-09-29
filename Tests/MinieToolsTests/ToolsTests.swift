@@ -168,7 +168,7 @@ final class EditingPrompter: PermissionPrompter, Sendable {
         #expect(standard.usage.generations == standard.sources.count + 1)
 
         var instant = workspace.policy
-        instant.budget = .profile(.instant)
+        instant.budget = .capped
         let partial = await run(WorkflowKind.summarize, input: try JSONValue.encode(SummarizeHandler.Input(path: path)), policy: instant, model: model)
         #expect(partial.status == .partial)
         #expect(partial.usage.generations <= 2)

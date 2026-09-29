@@ -231,10 +231,10 @@ final class StepModel: Sendable {
 }
 
 @Suite struct AgentLoopTests {
-    func ask(_ text: String, in workspace: Workspace, model: StepModel, profile: ExecutionProfile = .standard, prompter: (any PermissionPrompter)? = nil) async -> SessionResult {
+    func ask(_ text: String, in workspace: Workspace, model: StepModel, profile: ExecutionProfile = .standard, budget: ExecutionBudget? = nil, prompter: (any PermissionPrompter)? = nil) async -> SessionResult {
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: Workflows.handlers(), model: model.model, prompter: prompter))
         let request = SessionRequest(text: text, rootKind: WorkflowKind.chat, interface: .test, workingDirectory: workspace.root)
-        var policy = SessionPolicy(profile: profile, workspaceRoots: [workspace.root])
+        var policy = SessionPolicy(profile: profile, budget: budget, workspaceRoots: [workspace.root])
         policy.interactive = prompter != nil
         return await dispatcher.run(request, policy: policy)
     }
@@ -368,7 +368,7 @@ final class StepModel: Sendable {
         let workspace = try Workspace()
         try workspace.write("a.txt", "a\n")
         let model = StepModel([StepModel.step("read_file", "a.txt"), StepModel.step("list_directory", "."), StepModel.step("file_info", "a.txt")])
-        let result = await ask("what is in the file a.txt", in: workspace, model: model, profile: .instant)
+        let result = await ask("what is in the file a.txt", in: workspace, model: model, budget: .capped)
         #expect(result.status == .completed)
         #expect(result.usage.generations == 2, "one step plus the final answer within Instant's two generations")
     }

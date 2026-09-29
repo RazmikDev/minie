@@ -1,0 +1,433 @@
+<title>Minie Agent Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ground: #f3f5f8;
+    --panel: #ffffff;
+    --ink: #18202c;
+    --muted: #5a6474;
+    --rule: #d3d9e2;
+    --band: #e8ecf2;
+    --chat: #2d5bc9;
+    --chat-t: #e7edfb;
+    --think: #7a48b3;
+    --think-t: #f1eaf9;
+    --work: #b25d1a;
+    --work-t: #f9eee4;
+    --select: #2a7a55;
+    --select-t: #e3f2ea;
+    --gate: #56606e;
+    --gate-t: #eceff3;
+    --display: "IBM Plex Sans Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+    --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --ground: #11151c;
+      --panel: #181d26;
+      --ink: #e4e8ee;
+      --muted: #9aa4b3;
+      --rule: #2f3744;
+      --band: #1d232d;
+      --chat: #86a6f2;
+      --chat-t: #1b2542;
+      --think: #b996e8;
+      --think-t: #261d36;
+      --work: #eaa46b;
+      --work-t: #2f2318;
+      --select: #71c99d;
+      --select-t: #162a20;
+      --gate: #a3adbb;
+      --gate-t: #222833;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --ground: #11151c;
+    --panel: #181d26;
+    --ink: #e4e8ee;
+    --muted: #9aa4b3;
+    --rule: #2f3744;
+    --band: #1d232d;
+    --chat: #86a6f2;
+    --chat-t: #1b2542;
+    --think: #b996e8;
+    --think-t: #261d36;
+    --work: #eaa46b;
+    --work-t: #2f2318;
+    --select: #71c99d;
+    --select-t: #162a20;
+    --gate: #a3adbb;
+    --gate-t: #222833;
+  }
+
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font: 15px/1.6 var(--body);
+    padding-inline: 20px;
+    padding-block: 40px 64px;
+  }
+  main { max-width: 1040px; margin: 0 auto; display: grid; gap: 44px; }
+  header { display: grid; gap: 10px; max-width: 68ch; }
+  .eyebrow {
+    font: 500 12px/1 var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  h1, h2 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; line-height: 1.15; }
+  h1 { font-size: clamp(30px, 5vw, 42px); }
+  h2 { font-size: 22px; }
+  p { margin: 0; }
+  .lede { color: var(--muted); font-size: 16.5px; max-width: 64ch; }
+  section { display: grid; gap: 14px; }
+  section > p, section > ol { max-width: 68ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.88em; }
+
+  figure {
+    margin: 0;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 18px;
+    display: grid;
+    gap: 12px;
+  }
+  .scroll { overflow-x: auto; }
+  figure svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+  figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
+
+  /* Diagram vocabulary, styled from the page tokens so both themes read. */
+  svg text { fill: currentColor; font-family: var(--body); }
+  .t-title { font-size: 14px; font-weight: 600; }
+  .t-sub { font-size: 11.5px; fill: var(--muted); }
+  .t-mono { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+  .t-edge { font-size: 11.5px; fill: var(--muted); paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+  .t-bracket { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.04em; }
+  .edge { fill: none; stroke: currentColor; stroke-width: 1.4; }
+  .dash { stroke-dasharray: 5 4; }
+  .node { fill: var(--panel); stroke: var(--rule); stroke-width: 1.2; }
+  .n-chat { fill: var(--chat-t); stroke: var(--chat); stroke-width: 1.5; }
+  .n-chat-dash { fill: var(--chat-t); stroke: var(--chat); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .n-think { fill: var(--think-t); stroke: var(--think); stroke-width: 1.5; }
+  .n-work { fill: var(--work-t); stroke: var(--work); stroke-width: 1.5; }
+  .n-select { fill: var(--select-t); stroke: var(--select); stroke-width: 1.5; }
+  .n-gate { fill: var(--gate-t); stroke: var(--gate); stroke-width: 1.5; }
+  .n-band { fill: var(--band); stroke: var(--rule); stroke-width: 1.2; }
+  .n-base { fill: var(--panel); stroke: currentColor; stroke-width: 1.5; }
+  .c-select { stroke: var(--select); }
+  .c-think { stroke: var(--think); }
+  .f-select { fill: var(--select); }
+  .f-think { fill: var(--think); }
+
+  ol.gates { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; counter-reset: gate; }
+  ol.gates li {
+    counter-increment: gate;
+    display: grid;
+    grid-template-columns: 2.2em 1fr;
+    gap: 10px;
+    align-items: baseline;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+  }
+  ol.gates li::before {
+    content: counter(gate);
+    font: 600 13px/1 var(--mono);
+    color: var(--muted);
+  }
+  ol.gates b { font-weight: 600; }
+
+  .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 500 11.5px/1.3 var(--mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--band); }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  th.num { text-align: right; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: 0; border: 1.5px solid; }
+  .sw-chat { background: var(--chat-t); border-color: var(--chat); }
+  .sw-think { background: var(--think-t); border-color: var(--think); }
+  .sw-work { background: var(--work-t); border-color: var(--work); }
+  .sw-select { background: var(--select-t); border-color: var(--select); }
+  .sw-gate { background: var(--gate-t); border-color: var(--gate); }
+</style>
+
+<main>
+  <header>
+    <span class="eyebrow">minie · ADR-0008 · on-device model</span>
+    <h1>Minie Agent Architecture</h1>
+    <p class="lede">Every message takes the same path: the chat asks the thinker, the thinker picks one of three actions, and the chat carries it out. Each role is a local-model agent running as its own dispatcher task.</p>
+  </header>
+
+  <section>
+    <h2>One turn, end to end</h2>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 1000 590" role="img" aria-label="A message goes from the interface to the chat agent, which asks the thinker for a decision. The chat then answers directly, runs a few read-only calls itself, or waits for a worker. The thinker and workers ask the tools selector for tool names. Workers split into sub-workers and hand large outputs to extractors. Every call passes the call vetting gate, and every agent runs on the dispatcher.">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"></path>
+            </marker>
+          </defs>
+
+          <!-- Row 1: interface, chat, thinker -->
+          <rect class="node" x="20" y="40" width="160" height="90" rx="8"></rect>
+          <text class="t-title" x="100" y="70" text-anchor="middle">Interface</text>
+          <text class="t-mono" x="100" y="90" text-anchor="middle">minie chat</text>
+          <text class="t-mono" x="100" y="108" text-anchor="middle">minie "request"</text>
+
+          <rect class="n-chat" x="260" y="40" width="180" height="90" rx="8"></rect>
+          <text class="t-title" x="350" y="70" text-anchor="middle">ChatAgent</text>
+          <text class="t-mono" x="350" y="89" text-anchor="middle">chat</text>
+          <text class="t-sub" x="350" y="110" text-anchor="middle">holds the conversation</text>
+
+          <rect class="n-think" x="560" y="40" width="180" height="90" rx="8"></rect>
+          <text class="t-title" x="650" y="70" text-anchor="middle">ThinkerAgent</text>
+          <text class="t-mono" x="650" y="89" text-anchor="middle">think</text>
+          <text class="t-sub" x="650" y="110" text-anchor="middle">rules, then one decision</text>
+
+          <line class="edge" x1="180" y1="70" x2="258" y2="70" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="219" y="62" text-anchor="middle">message</text>
+          <line class="edge" x1="260" y1="104" x2="182" y2="104" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="219" y="122" text-anchor="middle">reply</text>
+
+          <line class="edge" x1="440" y1="70" x2="558" y2="70" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="499" y="62" text-anchor="middle">history + memory</text>
+          <line class="edge" x1="560" y1="104" x2="442" y2="104" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="499" y="122" text-anchor="middle">Decision</text>
+
+          <!-- Tools selector, shared by thinker and worker -->
+          <rect class="n-select" x="820" y="150" width="160" height="100" rx="8"></rect>
+          <text class="t-title" x="900" y="178" text-anchor="middle">ToolsSelector</text>
+          <text class="t-mono" x="900" y="197" text-anchor="middle">tools.select</text>
+          <text class="t-sub" x="900" y="217" text-anchor="middle">groups picked in parallel</text>
+          <text class="t-sub" x="900" y="235" text-anchor="middle">returns names only</text>
+
+          <line class="edge" x1="740" y1="112" x2="818" y2="170" marker-start="url(#arrow)" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="790" y="134">task / names</text>
+          <line class="edge" x1="740" y1="292" x2="818" y2="240" marker-start="url(#arrow)" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="790" y="278">task / names</text>
+
+          <!-- The chat carries out the decision -->
+          <line class="edge" x1="350" y1="130" x2="350" y2="200"></line>
+          <line class="edge" x1="110" y1="200" x2="650" y2="200"></line>
+          <line class="edge" x1="110" y1="200" x2="110" y2="278" marker-end="url(#arrow)"></line>
+          <line class="edge" x1="350" y1="200" x2="350" y2="278" marker-end="url(#arrow)"></line>
+          <line class="edge" x1="650" y1="200" x2="650" y2="278" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="230" y="192" text-anchor="middle">chat carries out the decision</text>
+          <text class="t-edge" x="118" y="246">respond</text>
+          <text class="t-edge" x="358" y="246">tools</text>
+          <text class="t-edge" x="658" y="246">worker</text>
+
+          <rect class="node" x="20" y="280" width="180" height="70" rx="8"></rect>
+          <text class="t-title" x="110" y="306" text-anchor="middle">Direct answer</text>
+          <text class="t-mono" x="110" y="324" text-anchor="middle">respond</text>
+          <text class="t-sub" x="110" y="341" text-anchor="middle">one generation, no tools</text>
+
+          <rect class="n-chat-dash" x="260" y="280" width="180" height="70" rx="8"></rect>
+          <text class="t-title" x="350" y="306" text-anchor="middle">Chat runs the calls</text>
+          <text class="t-sub" x="350" y="324" text-anchor="middle">up to 3, read-only, parallel</text>
+          <text class="t-mono" x="350" y="341" text-anchor="middle">then chat.reply</text>
+
+          <rect class="n-work" x="560" y="280" width="180" height="80" rx="8"></rect>
+          <text class="t-title" x="650" y="306" text-anchor="middle">WorkerAgent</text>
+          <text class="t-mono" x="650" y="325" text-anchor="middle">worker</text>
+          <text class="t-sub" x="650" y="345" text-anchor="middle">selects, splits, reasons</text>
+
+          <!-- Worker's report back to the chat -->
+          <polyline class="edge dash" points="700,280 700,165 420,165 420,132" marker-end="url(#arrow)"></polyline>
+          <text class="t-edge" x="560" y="158" text-anchor="middle">WorkReport, then chat.reply</text>
+
+          <!-- Worker's children -->
+          <rect class="n-work" x="820" y="300" width="160" height="70" rx="8"></rect>
+          <text class="t-title" x="900" y="324" text-anchor="middle">Sub-workers</text>
+          <text class="t-sub" x="900" y="342" text-anchor="middle">2–3 in parallel</text>
+          <text class="t-sub" x="900" y="358" text-anchor="middle">inherit the tools</text>
+          <line class="edge" x1="740" y1="335" x2="818" y2="335" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="779" y="327" text-anchor="middle">split</text>
+
+          <rect class="node" x="820" y="400" width="160" height="70" rx="8"></rect>
+          <text class="t-title" x="900" y="424" text-anchor="middle">Extractors</text>
+          <text class="t-mono" x="900" y="442" text-anchor="middle">worker.extract</text>
+          <text class="t-sub" x="900" y="458" text-anchor="middle">condense large output</text>
+          <polyline class="edge" points="720,360 720,435 818,435" marker-end="url(#arrow)"></polyline>
+          <text class="t-edge" x="770" y="427" text-anchor="middle">condense</text>
+
+          <!-- The gate every call crosses -->
+          <rect class="n-gate" x="260" y="400" width="180" height="70" rx="8"></rect>
+          <text class="t-title" x="350" y="424" text-anchor="middle">CallVetting</text>
+          <text class="t-sub" x="350" y="442" text-anchor="middle">refuses calls that can't work</text>
+          <text class="t-mono" x="350" y="458" text-anchor="middle">then ToolRunner</text>
+          <line class="edge" x1="350" y1="350" x2="350" y2="398" marker-end="url(#arrow)"></line>
+          <polyline class="edge" points="600,360 600,435 442,435" marker-end="url(#arrow)"></polyline>
+          <text class="t-edge" x="521" y="427" text-anchor="middle">each round's calls</text>
+
+          <!-- Dispatcher -->
+          <rect class="n-band" x="20" y="510" width="960" height="64" rx="8"></rect>
+          <text class="t-title" x="40" y="537">Dispatcher</text>
+          <text class="t-sub" x="40" y="557">Every agent is a task: permissions and approvals · session budget · model and tool slots · cancellation</text>
+          <line class="edge" x1="350" y1="470" x2="350" y2="508" marker-end="url(#arrow)"></line>
+          <text class="t-edge" x="358" y="494">invoke</text>
+        </svg>
+      </div>
+      <figcaption>The chat is the only role that talks to the user, and the thinker only decides. The dashed box is work the chat does itself: it runs the thinker's lookup calls without a worker. Solid arrows are requests; the dashed arrow is the worker's report coming back.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>One superclass for every local-model agent</h2>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 1000 260" role="img" aria-label="LocalAgent is the superclass of ChatAgent, ThinkerAgent, WorkerAgent and ToolsSelector. It provides text and structured generation, budget checks, progress and delegation to child tasks.">
+          <rect class="n-base" x="350" y="20" width="300" height="96" rx="8"></rect>
+          <text class="t-title" x="500" y="46" text-anchor="middle">LocalAgent</text>
+          <text class="t-mono" x="500" y="67" text-anchor="middle">generateText · generate(schema)</text>
+          <text class="t-mono" x="500" y="85" text-anchor="middle">affords · announce · thought · delegate</text>
+          <text class="t-sub" x="500" y="104" text-anchor="middle">one instance per dispatcher task</text>
+
+          <polygon points="500,116 492,130 508,130" class="n-base"></polygon>
+          <line class="edge" x1="500" y1="130" x2="500" y2="145"></line>
+          <line class="edge" x1="130" y1="145" x2="880" y2="145"></line>
+          <line class="edge" x1="130" y1="145" x2="130" y2="170"></line>
+          <line class="edge" x1="380" y1="145" x2="380" y2="170"></line>
+          <line class="edge" x1="630" y1="145" x2="630" y2="170"></line>
+          <line class="edge" x1="880" y1="145" x2="880" y2="170"></line>
+
+          <rect class="n-chat" x="20" y="170" width="220" height="72" rx="8"></rect>
+          <text class="t-title" x="130" y="194" text-anchor="middle">ChatAgent</text>
+          <text class="t-sub" x="130" y="212" text-anchor="middle">history · acts on the decision</text>
+          <text class="t-mono" x="130" y="230" text-anchor="middle">chat</text>
+
+          <rect class="n-think" x="270" y="170" width="220" height="72" rx="8"></rect>
+          <text class="t-title" x="380" y="194" text-anchor="middle">ThinkerAgent</text>
+          <text class="t-sub" x="380" y="212" text-anchor="middle">rules · decision · tool review</text>
+          <text class="t-mono" x="380" y="230" text-anchor="middle">think</text>
+
+          <rect class="n-work" x="520" y="170" width="220" height="72" rx="8"></rect>
+          <text class="t-title" x="630" y="194" text-anchor="middle">WorkerAgent</text>
+          <text class="t-sub" x="630" y="212" text-anchor="middle">select · split · ground · reason</text>
+          <text class="t-mono" x="630" y="230" text-anchor="middle">worker</text>
+
+          <rect class="n-select" x="770" y="170" width="220" height="72" rx="8"></rect>
+          <text class="t-title" x="880" y="194" text-anchor="middle">ToolsSelector</text>
+          <text class="t-sub" x="880" y="212" text-anchor="middle">parallel picks, names only</text>
+          <text class="t-mono" x="880" y="230" text-anchor="middle">tools.select</text>
+        </svg>
+      </div>
+      <figcaption>The superclass owns how an agent talks to the model and starts other agents. A failed generation comes back as nothing, never as an action, so each role decides its own fallback. Subclasses add only their role's logic.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>How tools are chosen</h2>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 1000 200" role="img" aria-label="Tool selection: a task goes to the tools selector, which picks plausible groups by wording, runs one pick per group in parallel and returns tool names. On the chat's tools path the thinker reviews more than two names one by one, writes the calls and vets them.">
+          <defs>
+            <marker id="arrow3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"></path>
+            </marker>
+          </defs>
+          <line class="edge c-select" x1="186" y1="40" x2="658" y2="40"></line>
+          <line class="edge c-select" x1="186" y1="34" x2="186" y2="46"></line>
+          <line class="edge c-select" x1="658" y1="34" x2="658" y2="46"></line>
+          <text class="t-bracket f-select" x="422" y="30" text-anchor="middle">TOOLSSELECTOR</text>
+          <line class="edge c-think" x1="684" y1="40" x2="990" y2="40"></line>
+          <line class="edge c-think" x1="684" y1="34" x2="684" y2="46"></line>
+          <line class="edge c-think" x1="990" y1="34" x2="990" y2="46"></line>
+          <text class="t-bracket f-think" x="837" y="30" text-anchor="middle">THINKER · TOOLS PATH</text>
+
+          <rect class="node" x="20" y="60" width="140" height="110" rx="8"></rect>
+          <text class="t-title" x="90" y="92" text-anchor="middle">Task</text>
+          <text class="t-sub" x="90" y="112" text-anchor="middle">from the thinker</text>
+          <text class="t-sub" x="90" y="128" text-anchor="middle">or a worker</text>
+          <text class="t-mono" x="90" y="150" text-anchor="middle">ToolSelectRequest</text>
+
+          <rect class="n-select" x="186" y="60" width="140" height="110" rx="8"></rect>
+          <text class="t-title" x="256" y="92" text-anchor="middle">Group choice</text>
+          <text class="t-sub" x="256" y="112" text-anchor="middle">by wording, no model</text>
+          <text class="t-mono" x="256" y="132" text-anchor="middle">files · git · system</text>
+          <text class="t-mono" x="256" y="150" text-anchor="middle">commands · changes</text>
+
+          <rect class="n-select" x="352" y="60" width="140" height="110" rx="8"></rect>
+          <text class="t-title" x="422" y="92" text-anchor="middle">Parallel picks</text>
+          <text class="t-sub" x="422" y="112" text-anchor="middle">one per group</text>
+          <text class="t-sub" x="422" y="128" text-anchor="middle">sees only its tools</text>
+          <text class="t-mono" x="422" y="150" text-anchor="middle">tools.pick</text>
+
+          <rect class="n-select" x="518" y="60" width="140" height="110" rx="8"></rect>
+          <text class="t-title" x="588" y="92" text-anchor="middle">Tool names</text>
+          <text class="t-sub" x="588" y="112" text-anchor="middle">no arguments</text>
+          <text class="t-mono" x="588" y="132" text-anchor="middle">list_directory</text>
+          <text class="t-mono" x="588" y="150" text-anchor="middle">file_info</text>
+
+          <rect class="n-think" x="684" y="60" width="140" height="110" rx="8"></rect>
+          <text class="t-title" x="754" y="92" text-anchor="middle">Review</text>
+          <text class="t-sub" x="754" y="112" text-anchor="middle">one by one,</text>
+          <text class="t-sub" x="754" y="128" text-anchor="middle">only if more than 2</text>
+          <text class="t-mono" x="754" y="150" text-anchor="middle">think.review</text>
+
+          <rect class="n-think" x="850" y="60" width="140" height="110" rx="8"></rect>
+          <text class="t-title" x="920" y="92" text-anchor="middle">Calls</text>
+          <text class="t-sub" x="920" y="112" text-anchor="middle">arguments written,</text>
+          <text class="t-sub" x="920" y="128" text-anchor="middle">then vetted</text>
+          <text class="t-mono" x="920" y="150" text-anchor="middle">think.calls</text>
+
+          <line class="edge" x1="160" y1="115" x2="184" y2="115" marker-end="url(#arrow3)"></line>
+          <line class="edge" x1="326" y1="115" x2="350" y2="115" marker-end="url(#arrow3)"></line>
+          <line class="edge" x1="492" y1="115" x2="516" y2="115" marker-end="url(#arrow3)"></line>
+          <line class="edge" x1="658" y1="115" x2="682" y2="115" marker-end="url(#arrow3)"></line>
+          <line class="edge" x1="824" y1="115" x2="848" y2="115" marker-end="url(#arrow3)"></line>
+        </svg>
+      </div>
+      <figcaption>Each group pick costs one generation, so only groups the wording points at are consulted. Commands and changes are never picked for the read-only tools path. A worker takes the names instead of reviewing them: it is offered those tools plus the file tools, and it writes its own calls each round.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>What every call crosses</h2>
+    <p>No call runs because a model proposed it. These gates apply in order, whether the thinker, the chat or a worker made the call.</p>
+    <ol class="gates">
+      <li><span><b>Schema.</b> Each guided generation can only name the tools its role is offered, with the fields those tools use.</span></li>
+      <li><span><b>CallVetting.</b> Refuses incomplete arguments, tools not allowed for the task, vague or tool-name search text, missing paths, and existing paths for new files. It also refuses paths outside the workspace unless the request names them. A worker sees each refusal with its reason and can correct the call.</span></li>
+      <li><span><b>Deduplication.</b> A call already made is not repeated. Git status, log and diff count once per repository, whatever folder they name.</span></li>
+      <li><span><b>Dispatcher.</b> Permission checks, the session budget, model and tool slots, and cancellation, as for every task.</span></li>
+      <li><span><b>Your approval.</b> Every file change and command shows its exact effect, including the text it writes, and runs only after you allow it.</span></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Where it lives, and what it costs</h2>
+    <div class="tables">
+      <table>
+        <thead><tr><th>Role</th><th>Source</th></tr></thead>
+        <tbody>
+          <tr><td><span class="swatch sw-chat"></span>Chat</td><td class="mono">Chat.swift</td></tr>
+          <tr><td><span class="swatch sw-think"></span>Thinker</td><td class="mono">Thinker.swift</td></tr>
+          <tr><td><span class="swatch sw-work"></span>Worker</td><td class="mono">WorkerAgent.swift</td></tr>
+          <tr><td><span class="swatch sw-select"></span>Tools selector</td><td class="mono">ToolsSelector.swift, ToolGroups.swift</td></tr>
+          <tr><td><span class="swatch sw-gate"></span>Call gate</td><td class="mono">CallVetting.swift</td></tr>
+          <tr><td>Superclass</td><td class="mono">LocalAgent.swift</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <thead><tr><th>Measured turn</th><th>Path</th><th class="num">Generations</th></tr></thead>
+        <tbody>
+          <tr><td>What tools do you have?</td><td>respond</td><td class="num">1–2</td></tr>
+          <tr><td>Size of the directory</td><td>tools</td><td class="num">4</td></tr>
+          <tr><td>Inspect git status</td><td>tools</td><td class="num">5</td></tr>
+          <tr><td>Add hello world to a file</td><td>worker</td><td class="num">6</td></tr>
+          <tr><td>Create a Markdown file</td><td>worker</td><td class="num">8</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Measured on the on-device model on 29 September 2026. The Standard profile allows 12 generations per turn. A thinker decision costs no generation when its rules settle the message, as for greetings and thanks.</p>
+  </section>
+</main>

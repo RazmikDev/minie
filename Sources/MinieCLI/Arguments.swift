@@ -175,7 +175,8 @@ enum ArgumentParser {
 
     OPTIONS
       --format text|markdown|json|jsonl   Output format (default text)
-      --profile instant|standard|thorough Execution budget (default standard)
+      --profile instant|standard|thorough How much work a turn may fan out into (default standard);
+                                          model generations and time are not limited
       --offline                           Forbid all network access
       --read-only                         Forbid changes to files and external state
       --non-interactive                   Never prompt; unapproved operations fail with exit code 3

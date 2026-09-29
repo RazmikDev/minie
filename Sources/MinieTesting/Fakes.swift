@@ -267,3 +267,9 @@ public final class Counter: Sendable {
     public func raise(to candidate: Int) { value.withLock { $0 = max($0, candidate) } }
     public var current: Int { value.withLock { $0 } }
 }
+
+extension ExecutionBudget {
+    /// The former Instant limits (2 generations, 60 s, 8 tasks, 8 tool calls). Profiles no longer cap generations
+    /// or time, so tests of budget-aware behavior and of the ledger and watchdog set these explicitly.
+    public static let capped = ExecutionBudget(deadline: .seconds(60), maxTasks: 8, maxGenerations: 2, maxToolCalls: 8)
+}

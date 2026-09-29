@@ -6,10 +6,16 @@ public enum ExecutionProfile: String, Hashable, Sendable, Codable, CaseIterable 
 }
 
 /// Session-wide limits (spec §11.2). Initial tunable defaults, not claims about model capacity.
+///
+/// Model generations and the session deadline are unlimited by default (`nil`): the local model costs nothing per
+/// call, and the system is being measured without them. They can still be set explicitly, and the ledger enforces
+/// them when they are. Tasks, tool calls, depth and fan-out stay bounded: they keep recursion and loops finite.
 public struct ExecutionBudget: Hashable, Sendable, Codable {
-    public var deadline: Duration
+    /// Wall-clock limit for the whole session; nil means none.
+    public var deadline: Duration?
     public var maxTasks: Int
-    public var maxGenerations: Int
+    /// Model generations for the whole session; nil means unlimited.
+    public var maxGenerations: Int?
     public var maxToolCalls: Int
     public var maxDepth: Int
     public var maxChildrenPerTask: Int
@@ -19,9 +25,9 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
     public var approvalTimeout: Duration
 
     public init(
-        deadline: Duration,
+        deadline: Duration? = nil,
         maxTasks: Int,
-        maxGenerations: Int,
+        maxGenerations: Int? = nil,
         maxToolCalls: Int,
         maxDepth: Int = 4,
         maxChildrenPerTask: Int = 8,
@@ -44,18 +50,19 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
 
     public static func profile(_ profile: ExecutionProfile) -> ExecutionBudget {
         switch profile {
-        case .instant: ExecutionBudget(deadline: .seconds(60), maxTasks: 8, maxGenerations: 2, maxToolCalls: 8)
-        case .standard: ExecutionBudget(deadline: .seconds(180), maxTasks: 32, maxGenerations: 12, maxToolCalls: 32)
-        case .thorough: ExecutionBudget(deadline: .seconds(600), maxTasks: 64, maxGenerations: 32, maxToolCalls: 96)
+        // Profiles differ in how much work a turn may fan out into; none limits generations or time.
+        case .instant: ExecutionBudget(maxTasks: 8, maxToolCalls: 8)
+        case .standard: ExecutionBudget(maxTasks: 32, maxToolCalls: 32)
+        case .thorough: ExecutionBudget(maxTasks: 64, maxToolCalls: 96)
         }
     }
 
     /// Returns a budget no larger than either operand in every dimension.
     public func tightened(by other: ExecutionBudget) -> ExecutionBudget {
         ExecutionBudget(
-            deadline: min(deadline, other.deadline),
+            deadline: Self.tighter(deadline, other.deadline),
             maxTasks: min(maxTasks, other.maxTasks),
-            maxGenerations: min(maxGenerations, other.maxGenerations),
+            maxGenerations: Self.tighter(maxGenerations, other.maxGenerations),
             maxToolCalls: min(maxToolCalls, other.maxToolCalls),
             maxDepth: min(maxDepth, other.maxDepth),
             maxChildrenPerTask: min(maxChildrenPerTask, other.maxChildrenPerTask),
@@ -64,6 +71,17 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
             shellTimeout: min(shellTimeout, other.shellTimeout),
             approvalTimeout: min(approvalTimeout, other.approvalTimeout)
         )
+    }
+}
+
+extension ExecutionBudget {
+    /// The smaller of two optional limits, where nil means unlimited.
+    static func tighter<Value: Comparable>(_ a: Value?, _ b: Value?) -> Value? {
+        switch (a, b) {
+        case let (a?, b?): min(a, b)
+        case let (a?, nil): a
+        case let (nil, b): b
+        }
     }
 }
 

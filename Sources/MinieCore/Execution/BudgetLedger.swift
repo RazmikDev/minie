@@ -22,8 +22,8 @@ struct BudgetLedger: Sendable {
     }
 
     mutating func reserveGeneration(for task: MinieTask) throws(TaskFailure) {
-        guard usage.generations < limits.maxGenerations else {
-            throw exhausted("model generations", limit: limits.maxGenerations)
+        if let limit = limits.maxGenerations, usage.generations >= limit {
+            throw exhausted("model generations", limit: limit)
         }
         if let taskLimit = task.budget.maxGenerations, generationsByTask[task.id, default: 0] >= taskLimit {
             throw exhausted("model generations for this task", limit: taskLimit)
@@ -55,7 +55,8 @@ struct BudgetLedger: Sendable {
 
     var remaining: BudgetRemaining {
         BudgetRemaining(
-            generations: max(0, limits.maxGenerations - usage.generations),
+            // Unlimited reads as Int.max, so every "can we afford it" check passes without special cases.
+            generations: limits.maxGenerations.map { max(0, $0 - usage.generations) } ?? .max,
             toolCalls: max(0, limits.maxToolCalls - usage.toolCalls),
             tasks: max(0, limits.maxTasks - usage.tasks)
         )
