@@ -148,15 +148,6 @@ final class ScriptedModel: Sendable {
         #expect(reply.contains("Status: done"))
     }
 
-    @Test func cappedBudgetSkipsExtractors() async throws {
-        let workspace = try Workspace()
-        try workspace.write("big.log", Self.bigFile(lines: 400))
-        let model = ScriptedModel(rounds: [Self.read("big.log")])
-        let result = await run("what is in the log file big.log?", in: workspace, model: model, budget: .capped)
-        #expect(model.prompts("worker.extract").isEmpty)
-        #expect(result.usage.generations <= 2)
-    }
-
     @Test func memoryFromEarlierWorkReachesLaterReplies() async throws {
         let workspace = try Workspace()
         let model = ScriptedModel()

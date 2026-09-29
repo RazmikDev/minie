@@ -108,14 +108,6 @@ import Testing
         #expect(decision.calls == [ToolCall(tool: .runCommand, path: ".", command: ["git", "log", "-n", "5"])])
     }
 
-    /// Two generations pay for one reading and the reply, not for writing calls: the task goes to a worker.
-    @Test func aCappedBudgetThinksOnceAndKeepsTheReply() async throws {
-        let workspace = try Workspace()
-        let model = StepModel([], decide: Self.decide("tools", goal: "list", calls: [StepModel.call("list_directory", ".")]))
-        let (decision, requests) = try await think("list the files here", in: workspace, model: model, budget: .capped)
-        #expect(requests.map(\.templateID) == ["think.decide"])
-        #expect(decision.kind == .worker && decision.reason == "no lookup fits")
-    }
 }
 
 @Suite struct WorkerActorTests {

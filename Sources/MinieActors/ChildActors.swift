@@ -2,34 +2,32 @@ import Foundation
 import MinieCore
 
 /// The child actors a worker, and the chat's tools path, start (ADR-0005): extractors that condense large outputs
-/// in fresh contexts, and sub-workers for subtasks. Each runs only when the session budget pays for it while still
-/// leaving a decision and the reply; depth is bounded by the session policy. Starting children is all it does:
-/// the actor that owns it decides when, and asks the model itself.
+/// in fresh contexts, and sub-workers for subtasks, within the session's depth and task limits. Starting children
+/// is all it does: the actor that owns it decides when, and asks the model itself.
 struct ChildActors {
     let context: TaskContext
     /// Bytes one extractor can read in its own window.
     let extractCapacity: Int
 
-    /// The one affordability rule: `count` children fit when the tree has `depthBelow` more levels, every child's
-    /// generations and tasks are covered, and `reserve` generations (a decision plus the reply) remain.
-    func affords(children count: Int, generationsEach: Int = 1, tasksEach: Int = 1, depthBelow: Int = 1, reserve: Int = 2) async -> Bool {
+    /// The one affordability rule: `count` children fit when the tree has `depthBelow` more levels and the session
+    /// has tasks left for each of them.
+    func affords(children count: Int, tasksEach: Int = 1, depthBelow: Int = 1) async -> Bool {
         guard context.task.depth + depthBelow <= context.policy.budget.maxDepth else { return false }
-        let left = await context.remainingBudget()
-        return left.generations - count * generationsEach >= reserve && left.tasks >= count * tasksEach
+        return await context.remainingBudget().tasks >= count * tasksEach
     }
 
-    /// Whether `count` extractors fit the budget while keeping a decision and the reply.
+    /// Whether `count` extractors fit the budget.
     private func canCondense(count: Int) async -> Bool {
         await affords(children: count)
     }
 
-    /// Sub-workers need a level for themselves and one for their extractors, and about two generations each.
+    /// Sub-workers need a level for themselves and one for their extractors.
     func canSplit(count: Int) async -> Bool {
-        await affords(children: count, generationsEach: 2, tasksEach: 2, depthBelow: 2)
+        await affords(children: count, tasksEach: 2, depthBelow: 2)
     }
 
     /// How many extractor windows one large output may span: several when the budget can pay for an extractor
-    /// splitting it across child extractors (and the extractor's own task and generation), else one.
+    /// splitting it across child extractors (and the extractor's own task), else one.
     private func extractionWindows() async -> Int {
         await affords(children: ExtractorActor.maxChunks + 2, depthBelow: 2) ? ExtractorActor.maxChunks : 1
     }

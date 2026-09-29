@@ -163,8 +163,8 @@ public actor Dispatcher {
         return (session, task)
     }
 
-    func reserveGeneration(sessionID: SessionID, taskID: TaskID) throws {
-        try liveTask(sessionID: sessionID, taskID: taskID).0.ledger.reserveGeneration()
+    func countGeneration(sessionID: SessionID, taskID: TaskID) throws {
+        try liveTask(sessionID: sessionID, taskID: taskID).0.ledger.countGeneration()
     }
 
     func reserveToolCall(sessionID: SessionID, taskID: TaskID) throws {
@@ -180,7 +180,7 @@ public actor Dispatcher {
     }
 
     func remainingBudget(sessionID: SessionID) -> BudgetRemaining {
-        sessions[sessionID]?.ledger.remaining ?? BudgetRemaining(generations: 0, toolCalls: 0, tasks: 0)
+        sessions[sessionID]?.ledger.remaining ?? BudgetRemaining(toolCalls: 0, tasks: 0)
     }
 
     // MARK: - Effects and events

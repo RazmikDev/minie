@@ -31,7 +31,7 @@ class LocalActor: @unchecked Sendable {
         try await context.generateText(request, streamToUser: streamToUser)
     }
 
-    /// Guided generation decoded into `type`. Throws the model's failure (invalid structure, timeout, budget) or the
+    /// Guided generation decoded into `type`. Throws the model's failure (invalid structure, timeout, busy) or the
     /// decoding error; callers that only need to know whether the output is usable write `try?`, so a bad generation
     /// never becomes a made-up action.
     ///
@@ -40,11 +40,6 @@ class LocalActor: @unchecked Sendable {
     /// element in a list is dropped rather than discarding the whole answer (`LossyArray`).
     func generate<Output: Decodable>(_ request: ModelRequest, schema: StructuredSchema, as type: Output.Type) async throws -> Output {
         try await context.generateStructured(request, schema: schema).decode(type)
-    }
-
-    /// Whether `generations` more model calls fit while `reserve` remain for what must follow (a reply, a round).
-    func affords(generations: Int, reserve: Int = 1) async -> Bool {
-        await context.remainingBudget().generations - generations >= reserve
     }
 
     // MARK: Progress

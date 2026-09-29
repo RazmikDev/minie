@@ -2,13 +2,11 @@ import Foundation
 
 /// Session-wide limits (spec §11.2). Initial tunable defaults, not claims about model capacity.
 ///
-/// Model generations are unlimited by default (`nil`): the local model costs nothing per call. Tasks, tool calls,
-/// depth and fan-out stay bounded: they keep recursion and loops finite. There is no session deadline; every
-/// generation, tool call and approval has its own timeout.
+/// Tasks, tool calls, depth and fan-out are bounded: they keep recursion and loops finite. Model generations are not
+/// limited (the local model costs nothing per call), and there is no session deadline; every generation, tool call
+/// and approval has its own timeout.
 public struct ExecutionBudget: Hashable, Sendable, Codable {
     public var maxTasks: Int
-    /// Model generations for the whole session; nil means unlimited.
-    public var maxGenerations: Int?
     public var maxToolCalls: Int
     public var maxDepth: Int
     public var maxChildrenPerTask: Int
@@ -22,7 +20,6 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
 
     public init(
         maxTasks: Int,
-        maxGenerations: Int? = nil,
         maxToolCalls: Int,
         maxDepth: Int = 4,
         maxChildrenPerTask: Int = 8,
@@ -33,7 +30,6 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
         approvalTimeout: Duration = .seconds(300)
     ) {
         self.maxTasks = maxTasks
-        self.maxGenerations = maxGenerations
         self.maxToolCalls = maxToolCalls
         self.maxDepth = maxDepth
         self.maxChildrenPerTask = maxChildrenPerTask
@@ -44,7 +40,7 @@ public struct ExecutionBudget: Hashable, Sendable, Codable {
         self.approvalTimeout = approvalTimeout
     }
 
-    /// Every session's limits: how much work a turn may fan out into, with no limit on generations or time.
+    /// Every session's limits: how much work a turn may fan out into.
     public static let standard = ExecutionBudget(maxTasks: 32, maxToolCalls: 32)
 }
 
@@ -78,12 +74,10 @@ public struct ConcurrencyLimits: Hashable, Sendable {
 
 /// What is left of the session's counters; actors use it to decide whether a child actor is affordable.
 public struct BudgetRemaining: Hashable, Sendable {
-    public var generations: Int
     public var toolCalls: Int
     public var tasks: Int
 
-    public init(generations: Int, toolCalls: Int, tasks: Int) {
-        self.generations = generations
+    public init(toolCalls: Int, tasks: Int) {
         self.toolCalls = toolCalls
         self.tasks = tasks
     }

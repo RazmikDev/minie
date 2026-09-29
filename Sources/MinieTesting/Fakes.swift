@@ -258,9 +258,8 @@ public final class Counter: Sendable {
 }
 
 extension ExecutionBudget {
-    /// Tight limits (2 generations, 8 tasks, 8 tool calls) for tests of budget-aware behavior and of the ledger; the
-    /// standard budget caps no generations.
-    public static let capped = ExecutionBudget(maxTasks: 8, maxGenerations: 2, maxToolCalls: 8)
+    /// Tight limits (8 tasks, 8 tool calls) for tests of the ledger's admission rules.
+    public static let capped = ExecutionBudget(maxTasks: 8, maxToolCalls: 8)
     /// More fan-out than `standard`, for tests whose actors split into many child actors.
     public static let generous = ExecutionBudget(maxTasks: 64, maxToolCalls: 96)
 }

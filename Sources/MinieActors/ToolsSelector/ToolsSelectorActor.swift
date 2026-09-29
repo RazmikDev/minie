@@ -7,8 +7,6 @@ import MinieCore
 /// those plus the file tools.
 final class ToolsSelectorActor: LocalActor, TaskActor, @unchecked Sendable {
     static let name = "ToolsSelector"
-    /// Generations kept for what follows the selection (the worker's first step and the reply).
-    static let reserve = 2
 
     private let request: ToolSelectRequest
 
@@ -22,7 +20,6 @@ final class ToolsSelectorActor: LocalActor, TaskActor, @unchecked Sendable {
     }
 
     private func select() async -> ToolSelection {
-        guard await affords(generations: 1, reserve: Self.reserve) else { return ToolSelection() }
         let allowed = CallVetting.allowed(mayChange: request.mayChange, readOnly: false)
         let offered = ActorTool.workerTools.filter(allowed.contains)
         let pick = try? await generate(Prompts.select(tools: offered, task: request.query), schema: ToolSelectionOutput.schema(tools: offered), as: ToolSelectionOutput.self)

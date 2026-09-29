@@ -90,10 +90,10 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
 
     // MARK: Tools
 
-    /// Asks the tools selector which tools this task needs, unless a parent already selected them or the budget
-    /// cannot pay for it (then every tool the change intent allows is offered, as before).
+    /// Asks the tools selector which tools this task needs, unless a parent already selected them. Without a pick,
+    /// every tool the change intent allows is offered.
     private func selectTools() async {
-        guard request.tools.isEmpty, await affords(generations: 1, reserve: 3) else { return }
+        guard request.tools.isEmpty else { return }
         let selected = try? await delegate(ToolSelectRequest(query: goal, mayChange: request.mayChange), key: "select", title: "Select tools")
         guard let tools = selected?.response?.tools, !tools.isEmpty else { return }
         request.tools = tools
@@ -103,13 +103,11 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
 
     // MARK: Reason–act rounds
 
-    /// Runs rounds until the model answers, the budget or memory runs out, or a step cannot be used. Returns the
-    /// model's conclusion when it chose `answer`. One generation stays reserved for the chat's reply.
+    /// Runs rounds until the model answers, working memory runs out, or a step cannot be used. Returns the model's
+    /// conclusion when it chose `answer`.
     private func reason() async throws -> String? {
         var planned = false
         for round in 1 ... Self.maxRounds {
-            guard await context.remainingBudget().generations >= 2 else { await decided("stop: the generation budget is spent"); break }
-
             // Context monitor: when working memory runs short, plan the unresolved rest as subtasks for fresh
             // workers instead of squeezing more into this context (once per worker).
             if !planned, maySplit, Double(scratchpad.usedBytes) > Double(observationBudget) * Self.pressureRatio, await children.canSplit(count: 1) {
@@ -175,14 +173,13 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
         return nil
     }
 
-    /// One guided generation for the next step; nil (with a warning) when the model's output cannot be used or
-    /// the budget ends.
+    /// One guided generation for the next step; nil (with a warning) when the model's output cannot be used.
     private func decide(canSplit: Bool) async throws -> WorkerStep? {
         let prompt = Prompts.workerStep(request, workingDirectory: tools.workingDirectory, scratchpad: scratchpad.promptEntries, canSplit: canSplit, constants: context.constants)
         do {
             return try await generate(prompt, schema: WorkerStep.schema(tools: offered, mayChange: request.mayChange), as: WorkerStep.self)
         } catch let failure as TaskFailure {
-            // Any model failure (invalid output, timeout, busy, budget) stops the rounds with a warning; the caller
+            // Any model failure (invalid output, timeout, busy) stops the rounds with a warning; the caller
             // still reports what was found.
             await stop(failure.message)
             return nil
@@ -260,10 +257,6 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
     /// File text is written in its own generation: it gets a full output budget instead of squeezing into the
     /// decision, and the user approves exactly the text that was written.
     private func writeContent(for call: ToolCall) async -> Result<String, TaskFailure> {
-        // One generation for the text and one for the chat's reply must remain.
-        guard await context.remainingBudget().generations >= 2 else {
-            return .failure(TaskFailure(.budgetExceeded, "Not enough budget left to write the content of \(call.path)."))
-        }
         await context.progress("Writing the content of \(call.path)", kind: .tool)
         do {
             // Only facts: status and problem records are not file material (they leaked into files as "S done").

@@ -87,27 +87,6 @@ func makeRequest(_ kind: TaskKind, _ text: String = "request") -> SessionRequest
 }
 
 @Suite struct DispatcherBudgetTests {
-    @Test func generationBudgetIsSessionWideAcrossChildren() async throws {
-        let model = FakeModel(reply: "ok")
-        let child = ClosureHandler("child") { context in
-            _ = try await context.generateText(ModelRequest(templateID: "t", instructions: "", prompt: "x"))
-            return .completed(.text("done"))
-        }
-        let root = ClosureHandler("root") { context in
-            let results = try await context.runChildren((0 ..< 4).map { TaskSpec(key: "c\($0)", kind: "child", title: "c\($0)") })
-            let completed = results.values.filter { $0.status == .completed }.count
-            let exhausted = results.values.filter { $0.failures.contains { $0.code == .budgetExceeded } }.count
-            return .completed(.structured(["completed": .number(Double(completed)), "exhausted": .number(Double(exhausted))]))
-        }
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root, child], model: model))
-        // The capped budget allows 2 generations for the whole session.
-        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy(budget: .capped))
-        guard case .structured(let value) = result.output else { Issue.record("no output"); return }
-        #expect(value["completed"]?.intValue == 2)
-        #expect(value["exhausted"]?.intValue == 2)
-        #expect(result.usage.generations == 2)
-    }
-
     @Test func taskAdmissionIsAllOrNothing() async throws {
         let child = ClosureHandler("child") { _ in .completed(.text("x")) }
         let root = ClosureHandler("root") { context in
@@ -199,22 +178,16 @@ actor OrderLog {
 
 @Suite struct UnlimitedBudgetTests {
     /// The standard budget bounds fan-out (tasks, tool calls) but neither model generations nor time.
-    @Test func standardLimitsNeitherGenerationsNorTime() {
-        #expect(ExecutionBudget.standard.maxGenerations == nil)
-    }
-
     @Test func manyGenerationsRunWithoutACap() async throws {
         let model = FakeModel(reply: "x")
         let root = ClosureHandler("root") { context in
             for _ in 0 ..< 40 { _ = try await context.generateText(ModelRequest(templateID: "t", templateVersion: 1, instructions: "", prompt: "p")) }
-            let left = await context.remainingBudget().generations
-            return .completed(.text(left == .max ? "unlimited" : "\(left)"))
+            return .completed(.text("done"))
         }
         let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root], model: model))
         let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
         #expect(result.status == .completed)
         #expect(result.usage.generations == 40)
-        #expect(result.output == .text("unlimited"))
     }
 }
 

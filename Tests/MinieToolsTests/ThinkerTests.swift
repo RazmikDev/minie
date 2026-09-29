@@ -241,23 +241,6 @@ enum EventRendererLike {
         #expect(passes(model).last?.prompt.contains("Pass 3:") == true && passes(model).last?.prompt.contains("Pass 4:") == false)
     }
 
-    /// Three generations pay for one pass, the calls and the reply; another pass would take the reply's.
-    @Test func extraThinkingKeepsTheBudgetForWhatFollows() async throws {
-        let workspace = try Workspace()
-        try workspace.write("README.md", "hi\n")
-        let model = scripted([Pass(action: "tools", more: true), Pass(action: "respond")], calls: [StepModel.call("read_file", "README.md")])
-        let decided = try await think("what is in README.md?", in: workspace, model: model, budget: ExecutionBudget(maxTasks: 8, maxGenerations: 3, maxToolCalls: 8))
-        #expect(decided.kind == .tools)
-        #expect(model.requests.map(\.templateID) == ["think.decide", "think.calls"])
-    }
-
-    @Test func noBudgetMeansADirectAnswer() async throws {
-        let workspace = try Workspace()
-        let model = scripted([Pass(action: "worker")])
-        #expect(try await think("list the files here", in: workspace, model: model, budget: ExecutionBudget(maxTasks: 8, maxGenerations: 0, maxToolCalls: 8)).reason == "no usable decision")
-        #expect(model.requests.isEmpty)
-    }
-
     /// A later pass that reads a change request turns the decision into a worker that may make it.
     @Test func theLastPassCarriesTheChangeIntent() async throws {
         let workspace = try Workspace()

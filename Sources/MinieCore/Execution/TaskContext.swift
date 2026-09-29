@@ -106,19 +106,19 @@ public struct TaskContext: Sendable {
     /// Longest single wait for a busy model.
     static let busyWaitCap: Duration = .seconds(10)
 
-    /// Every generation: an available model, one reserved generation, the model slot, and a time limit.
+    /// Every generation: an available model, the model slot, and a time limit.
     ///
     /// The model serves one generation at a time (one model slot); every actor's request queues for it. Two rules
     /// keep that queue moving: a generation that exceeds `generationTimeout` is abandoned and frees the slot (it
     /// fails as a transient timeout), and a busy model (another session, the framework's own queue) is retried
-    /// with backoff outside the slot, so waiting never holds it. The budget is charged once per generation,
-    /// however many attempts it takes.
+    /// with backoff outside the slot, so waiting never holds it. A generation is counted once, however many attempts
+    /// it takes.
     ///
     /// Each generation is reported as a `generation` event for this task, with `purpose` (the prompt template),
     /// the wait for the slot and the time in it, so the trace shows which actor held the model and for how long.
     private func withGeneration<T: Sendable>(_ purpose: String, _ body: @escaping @Sendable (any ModelClient) async throws -> T) async throws -> T {
         let model = try await requireModel()
-        try await dispatcher.reserveGeneration(sessionID: sessionID, taskID: task.id)
+        try await dispatcher.countGeneration(sessionID: sessionID, taskID: task.id)
         let dispatcher = self.dispatcher
         let clock = dispatcher.clock
         let requested = clock.now()

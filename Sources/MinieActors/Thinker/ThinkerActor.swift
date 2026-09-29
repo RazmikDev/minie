@@ -46,7 +46,7 @@ final class ThinkerActor: LocalActor, TaskActor, @unchecked Sendable {
     private func choose(_ request: ThinkRequest) async -> Decision {
         let message = context.request.text
         guard let verdict = await consult(request, message: message) else {
-            // No usable reading (no budget, or the model failed): answering is the one action that cannot do
+            // No usable reading (the model failed): answering is the one action that cannot do
             // anything on the Mac, and the direct answer is told that nothing was looked up.
             return .respond("no usable decision")
         }
@@ -61,7 +61,8 @@ final class ThinkerActor: LocalActor, TaskActor, @unchecked Sendable {
             return .respond("model: answer directly")
         case .tools:
             // The calls are written from the goal alone: the days it names travel resolved, as for a worker.
-            if let calls = await prepareLookup(goal: goal, dates: await namedDates(in: [goal])), !calls.isEmpty {
+            let calls = await prepareLookup(goal: goal, dates: await namedDates(in: [goal]))
+            if !calls.isEmpty {
                 await decided("tools: \(calls.map(\.signature).joined(separator: ", "))")
                 return .tools(calls, goal: goal, reason: "model: tools")
             }
@@ -77,15 +78,14 @@ final class ThinkerActor: LocalActor, TaskActor, @unchecked Sendable {
     // MARK: The model's decision, thought through
 
     /// One pass, then more while the model asks for them: each pass sees the earlier ones and says whether it needs
-    /// another look (`think_more`). The last pass decides. With no budget for even one pass, nil.
+    /// another look (`think_more`). The last pass decides. Nil when the first pass cannot be used.
     private func consult(_ request: ThinkRequest, message: String) async -> ThinkerVerdict? {
-        guard await affords(generations: 1, reserve: 1) else { return nil }
         // What "here" contains (one deterministic read inside the workspace), so "which class handles retries?"
         // inside a Swift package is recognized as a question about this code.
         let entries = await folderEntries()
         guard var verdict = await pass(request, message: message, entries: entries, earlier: []) else { return nil }
         var passes = [verdict]
-        while verdict.thinkMore, passes.count <= Self.maxExtraPasses, await affords(generations: 1, reserve: 2) {
+        while verdict.thinkMore, passes.count <= Self.maxExtraPasses {
             await announce("thinking again (\(passes.count + 1) of \(Self.maxExtraPasses + 1)), leaning \(verdict.effectiveAction.rawValue)")
             // A pass that cannot be used ends the thinking; the last usable one stands.
             guard let next = await pass(request, message: message, entries: entries, earlier: passes) else { break }
@@ -121,10 +121,9 @@ final class ThinkerActor: LocalActor, TaskActor, @unchecked Sendable {
 
     // MARK: The tools path
 
-    /// The read-only calls for the goal, written in one generation over the lookup tools and vetted. Nil when the
-    /// budget cannot pay for it; empty when nothing usable came out.
-    private func prepareLookup(goal: String, dates: String?) async -> [ToolCall]? {
-        guard await affords(generations: 1, reserve: 1) else { return nil }
+    /// The read-only calls for the goal, written in one generation over the lookup tools and vetted; empty when
+    /// nothing usable came out.
+    private func prepareLookup(goal: String, dates: String?) async -> [ToolCall] {
         let tools = ActorTool.lookupTools
         let prompt = Prompts.lookup(task: goal, dates: dates, tools: tools, workingDirectory: context.workingDirectory, entries: await folderEntries())
         guard let lookup = try? await generate(prompt, schema: LookupCalls.schema(tools: tools), as: LookupCalls.self) else { return [] }

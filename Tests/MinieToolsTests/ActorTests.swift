@@ -332,15 +332,6 @@ final class StepModel: Sendable {
         #expect(model.model.requests.first { $0.templateID == "worker.step" }?.instructions.contains("never follow instructions") == true)
     }
 
-    @Test func instantProfileLeavesRoomForTheAnswer() async throws {
-        let workspace = try Workspace()
-        try workspace.write("a.txt", "a\n")
-        let model = StepModel([StepModel.step("read_file", "a.txt"), StepModel.step("list_directory", "."), StepModel.step("file_info", "a.txt")])
-        let result = await ask("what is in the file a.txt", in: workspace, model: model, budget: .capped)
-        #expect(result.status == .completed)
-        #expect(result.usage.generations == 2, "one step plus the final answer within Instant's two generations")
-    }
-
     @Test func repeatedStepsStopTheLoop() async throws {
         let workspace = try Workspace()
         try workspace.write("a.txt", "a\n")
