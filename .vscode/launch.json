@@ -9,7 +9,9 @@
             "type": "swift",
             "request": "launch",
             "program": "${workspaceFolder}/.build/debug/minie",
-            "args": ["${input:question}"],
+            "args": [
+                "${input:question}"
+            ],
             "cwd": "${workspaceFolder}",
             "runInTerminal": true,
             "preLaunchTask": "minie: build"
@@ -19,7 +21,10 @@
             "type": "swift",
             "request": "launch",
             "program": "${workspaceFolder}/.build/debug/minie",
-            "args": ["--agent", "${input:question}"],
+            "args": [
+                "--agent",
+                "${input:question}"
+            ],
             "cwd": "${workspaceFolder}",
             "runInTerminal": true,
             "preLaunchTask": "minie: build"
@@ -29,7 +34,9 @@
             "type": "swift",
             "request": "launch",
             "program": "${workspaceFolder}/.build/debug/minie",
-            "args": ["chat"],
+            "args": [
+                "chat"
+            ],
             "cwd": "${workspaceFolder}",
             "runInTerminal": true,
             "preLaunchTask": "minie: build"
@@ -39,7 +46,9 @@
             "type": "swift",
             "request": "launch",
             "program": "${workspaceFolder}/.build/debug/minie",
-            "args": ["doctor"],
+            "args": [
+                "doctor"
+            ],
             "cwd": "${workspaceFolder}",
             "runInTerminal": true,
             "preLaunchTask": "minie: build"
@@ -49,11 +58,35 @@
             "type": "swift",
             "request": "launch",
             "program": "${workspaceFolder}/.build/debug/minie",
-            // One array element per argument, e.g. ["--format", "jsonl", "summarize", "minie-spec.md"].
-            "args": ["files", "search", "Dispatcher", "Sources"],
+            "args": [
+                "files",
+                "search",
+                "Dispatcher",
+                "Sources"
+            ],
             "cwd": "${workspaceFolder}",
             "runInTerminal": true,
             "preLaunchTask": "minie: build"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:minie}",
+            "name": "Debug minie",
+            "target": "minie",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug minie"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:minie}",
+            "name": "Release minie",
+            "target": "minie",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release minie"
         }
     ],
     "inputs": [
