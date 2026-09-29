@@ -57,6 +57,6 @@ sentence of thought, then an action the code might overrule anyway.
 - Remaining word lists, both outside the thinker and worker: `EnvironmentContext.asksAboutComputer` (whether to
   spend the computer-info lookup) and `Grounding.knownFolder` / `SearchTerms` (which folder to list and which
   names to pre-search). Both gather context; neither routes.
-- The `agent-architecture.html` diagram still shows the ADR-0008 selector and review boxes and needs redrawing.
+- `agent-architecture.html` is redrawn for this design: the actors, one turn end to end, the thinker's passes and the worker's rounds.
 - To validate on the Mac: how often the model asks for another pass, and whether a later pass changes the action, and whether one pick over 15 to 21 tool names
   selects as well as the per-group picks did.
