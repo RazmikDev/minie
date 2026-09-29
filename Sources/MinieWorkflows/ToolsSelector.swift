@@ -29,7 +29,7 @@ final class ToolsSelector: LocalAgent, @unchecked Sendable {
     func select(_ request: ToolSelectRequest) async -> ToolSelection {
         guard await affords(generations: 1, reserve: Self.reserve) else { return ToolSelection() }
         let allowed = CallVetting.allowed(mayChange: request.mayChange, readOnly: false)
-        let offered = AgentTool.allCases.filter(allowed.contains)
+        let offered = AgentTool.workerTools.filter(allowed.contains)
         let pick = await generate(Prompts.select(tools: offered, task: request.query), schema: ToolSelectionOutput.schema(tools: offered), as: ToolSelectionOutput.self)
         let tools = pick?.picked(among: offered) ?? []
         await announce(tools.isEmpty ? "no tool fits" : tools.map(\.rawValue).joined(separator: ", "))

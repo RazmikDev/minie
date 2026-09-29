@@ -113,6 +113,9 @@ struct ToolRunner {
         case .localeInfo:
             let outcome = try await context.invoke(LocaleInfoTool(), .init())
             return Observed(text: outcome.value.summary, sources: outcome.sources)
+        case .listTools:
+            // Minie's own declarations and this session's policy: nothing on the Mac is read, so no gate applies.
+            return Observed(text: await ToolCatalog.current(policy: context.policy).text.clipped(to: limit), sources: [])
         case .runCommand, .fetchURL, .openPage, .createFile, .createFolder, .moveItem, .copyItem, .replaceText, .appendText:
             throw TaskFailure(.invalidInput, "\(tool.rawValue) is not a local read-only tool.")
         }

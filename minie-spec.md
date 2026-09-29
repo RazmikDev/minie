@@ -182,6 +182,7 @@ CLI command contracts:
 | `minie files list [PATH]` | Deterministic directory listing without a model |
 | `minie text replace PATH --find TEXT --with TEXT` | Deterministic exact replacement through mutation permission checks |
 | `minie git status` | Deterministic Git inspection without a model |
+| `minie tools` | Deterministic list of every declared tool and how it runs under the given options (at once, after approval, or blocked and why); the same catalog the model reads through the `list_tools` meta-tool |
 | `minie doctor` | Deterministic capability/configuration diagnostics |
 
 Global options MUST include `--format text|markdown|json|jsonl`, `--profile instant|standard|thorough`, `--offline`, `--read-only`, and `--non-interactive`. Text and Markdown stream answer content to stdout; progress, diagnostics, and interactive prompts use stderr or the controlling terminal. JSON returns one final versioned result object; JSONL streams versioned events and exactly one final result. Neither machine-readable format may contain terminal escapes or human progress text on stdout.

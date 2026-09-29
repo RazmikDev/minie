@@ -71,6 +71,31 @@ import Testing
         guard case .help = try parse("--help").1 else { Issue.record("expected help"); return }
         guard case .help = try parse("help").1 else { Issue.record("expected help"); return }
     }
+
+    @Test func toolsIsADeterministicCommand() throws {
+        guard case .tools = try parse("tools", "--offline").1 else { Issue.record("expected tools"); return }
+        #expect(throws: UsageError.self) { try parse("tools", "extra") }
+    }
+}
+
+@Suite struct ToolsCommandTests {
+    /// The family is named on its first line only; tools that run differently get their own mark.
+    @Test func rendersFamiliesWithAMarkPerWayOfRunning() {
+        let entry = { (name: String, availability: ToolCatalog.Availability, detail: String) in
+            ToolCatalog.Entry(name: name, call: "\(name)(query)", usage: "", availability: availability, detail: detail)
+        }
+        let catalog = ToolCatalog(families: [ToolCatalog.Family(name: "web", purpose: "pages", tools: [
+            entry("fetch_url", .approval, "each site after the user approves it"),
+            entry("open_page", .blocked, "safaridriver is not installed"),
+        ])])
+        #expect(ToolsCommand.render(catalog) == """
+        ✓ web  fetch_url
+               available with approval: each site after the user approves it
+        ✗      open_page
+               not available: safaridriver is not installed
+
+        """)
+    }
 }
 
 @Suite struct ChatContextLineTests {

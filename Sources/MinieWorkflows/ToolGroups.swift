@@ -1,7 +1,7 @@
 import Foundation
 
-/// The worker's tools in families, with what each family is for. The `ToolsSelector` lists them this way in its
-/// pick (`tools.select`), and the file tools are offered to every worker.
+/// Minie's tools in families, with what each family is for. The `ToolsSelector` lists the worker's tools this way
+/// in its pick (`tools.select`), the file tools are offered to every worker, and `list_tools` reports every family.
 public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
     /// Listing, reading, searching and inspecting files and folders.
     case files
@@ -13,15 +13,12 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
     case web
     /// Creating, moving, copying and editing files (the user approves each; only with change intent).
     case changes
+    /// Minie itself: its tools and how they run in this session (`list_tools`; never offered to a worker).
+    case minie
 
+    /// The family's tools, as each tool declares its family: never a list kept by hand.
     var tools: [AgentTool] {
-        switch self {
-        case .files: [.listDirectory, .readFile, .searchNames, .searchContents, .fileInfo]
-        case .system: [.currentTime, .resolveDates, .computerInfo, .localeInfo]
-        case .commands: [.runCommand]
-        case .web: [.fetchURL, .openPage]
-        case .changes: [.createFile, .createFolder, .moveItem, .copyItem, .replaceText, .appendText]
-        }
+        AgentTool.allCases.filter { $0.family == self }
     }
 
     /// What the group is for, as the matcher reads it.
@@ -32,11 +29,8 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
         case .commands: "running a command-line program: Git for the repository here (branch, changed files, diffs, commit history), a tool's version, a build or tests"
         case .web: "reading a web page or online document at a known address (URL), e.g. documentation or an article"
         case .changes: "creating files and folders, moving, copying or renaming them, replacing text in files and adding text at the end of a file"
+        case .minie: "Minie itself: which tools it has and how each runs in this session"
         }
-    }
-
-    static func of(_ tool: AgentTool) -> ToolGroup {
-        allCases.first { $0.tools.contains(tool) } ?? .files
     }
 
     /// Words that name a tool or belong to a non-file group's vocabulary ("run_command", "Git", "date", "version"):
@@ -53,6 +47,18 @@ public enum ToolGroup: String, CaseIterable, Codable, Sendable, Hashable {
         "internet", "article", "blog", "docs", "documentation", "page", "pages", "www",
     ]
 
+    /// A few words for the chat's instructions, which every answer carries: the purpose is the selector's.
+    var summary: String {
+        switch self {
+        case .files: "reading and searching files and folders"
+        case .system: "the date and time, this Mac, language and region"
+        case .commands: "command-line programs, Git among them"
+        case .web: "reading web pages"
+        case .changes: "creating, moving, copying and editing files"
+        case .minie: "its own tools"
+        }
+    }
+
     static func isToolVocabulary(_ term: String) -> Bool {
         let word = term.lowercased()
         return AgentTool(rawValue: word) != nil || vocabulary.contains(word)
@@ -64,7 +70,7 @@ extension AgentTool {
     /// look around), or everything when nothing was picked. File-changing tools only with change intent. Order
     /// follows the declaration, so prompts stay stable.
     static func offered(for request: WorkRequest) -> [AgentTool] {
-        let base: Set<AgentTool> = request.tools.isEmpty ? Set(allCases) : Set(request.tools).union(ToolGroup.files.tools)
-        return allCases.filter { base.contains($0) && (request.mayChange || !$0.changesFiles) }
+        let base: Set<AgentTool> = request.tools.isEmpty ? Set(workerTools) : Set(request.tools).union(ToolGroup.files.tools)
+        return workerTools.filter { base.contains($0) && (request.mayChange || !$0.changesFiles) }
     }
 }

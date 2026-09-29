@@ -37,6 +37,9 @@ case .help, .version:
 case .doctor:
     exit(await Doctor.run(format: options.format, storePath: runtime.store?.database.path, storeError: runtime.storeError))
 
+case .tools:
+    exit(await ToolsCommand.run(format: options.format, policy: runtime.policy))
+
 case .chat:
     await ChatLoop.run(runtime)
 

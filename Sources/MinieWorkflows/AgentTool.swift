@@ -1,4 +1,5 @@
 import Foundation
+import MinieCore
 import MinieTools
 
 /// The tools the worker may call, and the thinker may prepare for the chat's tools path, by the names the model uses.
@@ -23,6 +24,46 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
     case copyItem = "copy"
     case replaceText = "replace_text"
     case appendText = "append_text"
+    /// The meta-tool: Minie's own tools and how each runs in this session (`ToolCatalog`).
+    case listTools = "list_tools"
+
+    /// The family the tool belongs to. `ToolGroup.tools` and the catalog read it, so a new tool joins its family
+    /// where it is declared.
+    var family: ToolGroup {
+        switch self {
+        case .listDirectory, .readFile, .searchNames, .searchContents, .fileInfo: .files
+        case .currentTime, .resolveDates, .computerInfo, .localeInfo: .system
+        case .runCommand: .commands
+        case .fetchURL, .openPage: .web
+        case .createFile, .createFolder, .moveItem, .copyItem, .replaceText, .appendText: .changes
+        case .listTools: .minie
+        }
+    }
+
+    /// The Minie tools that carry a call out: `list_tools` reports their declared risk and their own availability
+    /// (Safari's driver, for instance), so what it says comes from the tools themselves. `list_tools` reads only
+    /// Minie's declarations and has none.
+    var implementations: [any MinieTool] {
+        switch self {
+        case .listDirectory: [ListDirectoryTool()]
+        case .readFile: [ReadFileTool()]
+        case .searchNames, .searchContents: [SearchFilesTool()]
+        case .fileInfo: [FileInfoTool()]
+        case .currentTime: [ClockTool()]
+        case .resolveDates: [DateResolverTool()]
+        case .computerInfo: [ComputerInfoTool()]
+        case .localeInfo: [LocaleInfoTool()]
+        case .runCommand: [ExecTool(), ShellTool()]
+        case .fetchURL: [FetchURLTool()]
+        case .openPage: [BrowserPageTool()]
+        case .createFile: [CreateFileTool()]
+        case .createFolder: [CreateFolderTool()]
+        case .moveItem, .copyItem: [TransferItemTool()]
+        case .replaceText: [ReplaceTextTool()]
+        case .appendText: [AppendTextTool()]
+        case .listTools: []
+        }
+    }
 
     /// Changes something (or may, for commands). Rounds containing one run their calls one at a time, in order.
     var isMutating: Bool {
@@ -46,7 +87,7 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
     /// Whether `path` is meaningful (and must be resolved and permission-checked).
     var takesPath: Bool {
         switch self {
-        case .currentTime, .resolveDates, .computerInfo, .localeInfo, .fetchURL, .openPage: false
+        case .currentTime, .resolveDates, .computerInfo, .localeInfo, .fetchURL, .openPage, .listTools: false
         default: true
         }
     }
@@ -57,11 +98,16 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
     /// Tools of the chat's tools path, as listed in the thinker's decision prompt and offered when it writes the
     /// calls: reads only, so nothing needs approval or ordering. `run_command` takes only commands the classifier
     /// finds read-only there (Git status, diffs and history among them); the vetting refuses any other.
-    static let lookupTools: [AgentTool] = [.listDirectory, .readFile, .searchNames, .searchContents, .fileInfo, .runCommand]
+    /// `list_tools` answers what Minie can do from the session itself.
+    static let lookupTools: [AgentTool] = [.listDirectory, .readFile, .searchNames, .searchContents, .fileInfo, .runCommand, .listTools]
+
+    /// The tools a worker (and the selector picking for one) may be offered: all but `list_tools`, since the
+    /// worker's prompt already lists its tools and a small model would spend a round looking them up.
+    static let workerTools: [AgentTool] = allCases.filter { $0 != .listTools }
 
     /// The tools offered to a worker; without change intent the file-changing ones are left out.
     static func offered(mayChange: Bool) -> [AgentTool] {
-        allCases.filter { mayChange || !$0.changesFiles }
+        workerTools.filter { mayChange || !$0.changesFiles }
     }
 
     /// How the tool is written in the prompt's tool list, e.g. `read_file(path, query)`.
@@ -69,7 +115,7 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
         switch self {
         case .listDirectory, .fileInfo, .createFolder: "\(rawValue)(path)"
         case .readFile, .searchNames, .searchContents: "\(rawValue)(path, query)"
-        case .currentTime, .computerInfo, .localeInfo: "\(rawValue)()"
+        case .currentTime, .computerInfo, .localeInfo, .listTools: "\(rawValue)()"
         case .resolveDates, .fetchURL, .openPage: "\(rawValue)(query)"
         case .runCommand: "\(rawValue)(path, command)"
         case .createFile, .appendText: "\(rawValue)(path, content)"
@@ -99,6 +145,7 @@ public enum AgentTool: String, CaseIterable, Codable, Sendable, Hashable {
         case .copyItem: "copy a file or folder (never overwrites); the user approves it first"
         case .replaceText: "replace every occurrence of query with content in a file; the user approves it first"
         case .appendText: "add content at the end of an existing text file; the user approves it first"
+        case .listTools: "Minie's own tools and what each can do in this session: which run at once, which need the user's approval, which are blocked and why"
         }
     }
 }
@@ -148,6 +195,7 @@ extension ToolCall {
         case .copyItem: "Copying \(path) to \(destination)"
         case .replaceText: "Editing \(path)"
         case .appendText: "Adding text to \(path)"
+        case .listTools: "Listing Minie's tools"
         }
     }
 
@@ -156,7 +204,7 @@ extension ToolCall {
         switch tool {
         // These ignore the query: "file_info(., \"total size\")" is "file_info(.)".
         case .listDirectory, .fileInfo: "\(tool.rawValue)(\(path))"
-        case .currentTime, .computerInfo, .localeInfo: tool.rawValue
+        case .currentTime, .computerInfo, .localeInfo, .listTools: tool.rawValue
         default: signature
         }
     }

@@ -32,6 +32,7 @@ enum Command {
     case shell(line: String, timeout: Int)
     case fetch(url: String, browser: Bool)
     case doctor
+    case tools
 
     /// Which surface the runtime records for this command's sessions.
     var interface: InterfaceKind {
@@ -116,6 +117,9 @@ enum ArgumentParser {
             return (options, .chat)
         case "doctor":
             return (options, .doctor)
+        case "tools":
+            guard rest.isEmpty else { throw UsageError(description: "usage: minie tools") }
+            return (options, .tools)
         case "run":
             guard !rest.isEmpty else { throw UsageError(description: "run requires a request") }
             return (options, .request(rest.joined(separator: " ")))
@@ -199,6 +203,8 @@ enum ArgumentParser {
                                           otherwise)
       minie fetch URL [--browser]         Read a web page as text (asks before contacting each site); --browser
                                           renders it in Safari for pages that need JavaScript
+      minie tools                         Minie's tools and how each runs with these options: at once, after
+                                          approval, or blocked and why (no model; the model's list_tools)
       minie doctor                        Capability and configuration diagnostics
 
     OPTIONS

@@ -44,11 +44,12 @@ struct Observation {
         facts == nil && call != nil && !failed && !isStructured && text.utf8.count > Scratchpad.condenseThreshold
     }
 
-    /// Output that is already a compact, exact rendering (`git status`, which names each change in words): a
-    /// paraphrase could only lose its meaning, so it is kept whole rather than condensed into loose facts. A
-    /// condensed status once turned deleted and renamed files into "created" ones.
+    /// Output that is already a compact, exact rendering (`git status`, which names each change in words, and
+    /// `list_tools`, which says what this session blocks): a paraphrase could only lose its meaning, so it is kept
+    /// whole rather than condensed into loose facts. A condensed status once turned deleted and renamed files into
+    /// "created" ones.
     var isStructured: Bool {
-        call?.gitSubcommand == "status"
+        call?.gitSubcommand == "status" || call?.tool == .listTools
     }
 }
 
