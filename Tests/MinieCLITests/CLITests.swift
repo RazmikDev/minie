@@ -114,5 +114,21 @@ import Testing
         let wrapped = stripped(ThinkingLog.lines("one two three four five six seven eight", kind: .note, width: 24)).split(separator: "\n")
         #expect(wrapped.first?.hasPrefix("│ · one") == true)
         #expect(wrapped.dropFirst().allSatisfy { $0.hasPrefix("│   ") })
+        #expect(stripped(ThinkingLog.lines("Thinker → tools: list_directory(.)", kind: .decision, width: 80)) == "│ ◇ Thinker → tools: list_directory(.)")
+    }
+
+    @Test func childActorsIndentUnderTheirParent() {
+        let stripped = { (text: String) in text.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression) }
+        #expect(stripped(ThinkingLog.lines("Thinker: thinking", kind: .agent, depth: 1, width: 80)) == "│   ◆ Thinker: thinking")
+        let wrapped = stripped(ThinkingLog.lines("one two three four five six seven eight", kind: .thought, depth: 2, width: 28)).split(separator: "\n")
+        #expect(wrapped.first?.hasPrefix("│     ◦ one") == true)
+        #expect(wrapped.dropFirst().allSatisfy { $0.hasPrefix("│       ") }, "continuations hang under the text at the same depth")
+    }
+
+    @Test func generationsNameTheActorAndTheWaitForTheModel() {
+        #expect(ThinkingLog.generation(actor: "Thinker", purpose: "think.decide", queued: 0, seconds: 2.43, failure: nil) == "Thinker ⇢ model · think.decide · 2.4 s")
+        #expect(ThinkingLog.generation(actor: "Subagent 2", purpose: "worker.extract", queued: 3.9, seconds: 4, failure: nil) == "Subagent 2 ⇢ model · worker.extract · 4.0 s · waited 3.9 s")
+        #expect(ThinkingLog.generation(actor: "Worker", purpose: "agent.step", queued: 0, seconds: 30, failure: "timed out").hasSuffix("· failed: timed out"))
+        #expect(ThinkingLog.duration(65) == "1 m 05 s")
     }
 }

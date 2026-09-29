@@ -54,7 +54,7 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
             conclusion = try await reason()
         } catch let failure as TaskFailure {
             // A model or tool failure ends the rounds, never the findings: what was gathered so far is reported.
-            scratchpad.stop(failure.message)
+            await stop(failure.message)
             conclusion = nil
         }
         // The orientation listing reaches the report only when nothing else was found: the model's own conclusion
@@ -69,6 +69,12 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
 
     private func outcome(_ report: WorkReport) -> WorkOutcome {
         WorkOutcome(report: report, warnings: scratchpad.warnings, sources: scratchpad.sources.deduplicated())
+    }
+
+    /// Ends the rounds early: the report says so, and the log shows where control went.
+    private func stop(_ reason: String) async {
+        scratchpad.stop(reason)
+        await decided("stop: \(reason)")
     }
 
     // MARK: Tools
@@ -91,8 +97,8 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
     /// model's conclusion when it chose `answer`. One generation stays reserved for the root's reply.
     private func reason() async throws -> String? {
         var planned = false
-        for _ in 0 ..< Self.maxRounds {
-            guard await context.remainingBudget().generations >= 2 else { break }
+        for round in 1 ... Self.maxRounds {
+            guard await context.remainingBudget().generations >= 2 else { await decided("stop: the generation budget is spent"); break }
 
             // Context monitor: when working memory runs short, plan the unresolved rest as subtasks for fresh
             // workers instead of squeezing more into this context (once per worker).
@@ -100,6 +106,7 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
                 planned = true
                 await context.progress("Working memory \(scratchpad.usedBytes * 100 / max(1, observationBudget))% full; planning subtasks", kind: .agent)
                 if let subtasks = await subagents.plan(request, known: scratchpad.knownFacts(limit: 1_200)) {
+                    await decided("hand the rest to \(subtasks.count) sub-worker\(subtasks.count == 1 ? "" : "s")")
                     scratchpad.abbreviateRawOutputs()
                     scratchpad.append(contentsOf: await subagents.runSubtasks(subtasks, parent: request))
                     continue
@@ -108,7 +115,7 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
 
             scratchpad.compact(to: observationBudget)
             let remaining = observationBudget - scratchpad.usedBytes
-            guard remaining > 400 else { scratchpad.stop("working memory is full."); break }
+            guard remaining > 400 else { await stop("working memory is full."); break }
 
             // The model may hand independent parts to sub-workers whenever the tree and budget allow it; the step
             // prompt tells it never to split one lookup or work on a single file.
@@ -117,16 +124,18 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
             switch decision.action {
             case .answer:
                 // The model's conclusion is the one place the evidence is weighed together; keep it for the reply.
-                guard !decision.thoughtText.isEmpty else { return nil }
+                guard !decision.thoughtText.isEmpty else { await decided("stop: the model answered without a conclusion"); return nil }
                 await context.progress(decision.thoughtText, kind: .thought)
+                await decided("answer (round \(round))")
                 return decision.thoughtText
             case .split:
                 let subtasks = decision.namedSubtasks
                 guard splittable, !subtasks.isEmpty, await subagents.canSplit(count: subtasks.count) else {
-                    scratchpad.stop(subtasks.isEmpty ? "the model proposed no tool call." : "the budget does not allow more subtasks.")
+                    await stop(subtasks.isEmpty ? "the model proposed no tool call." : "the budget does not allow more subtasks.")
                     return nil
                 }
                 if !decision.thoughtText.isEmpty { await context.progress(decision.thoughtText, kind: .thought) }
+                await decided("split into \(subtasks.count) sub-worker\(subtasks.count == 1 ? "" : "s") (round \(round))")
                 scratchpad.append(contentsOf: await subagents.runSubtasks(subtasks, parent: request))
             case .callTools:
                 let proposed = decision.runnableCalls
@@ -136,10 +145,11 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
                     // Rejected calls are in the scratchpad with the reason, so the model gets one more round to
                     // correct them; repeating a rejected or finished call stops the loop.
                     if scratchpad.rejections > rejectedBefore, scratchpad.rejections <= Self.maxRejections { continue }
-                    scratchpad.stop(proposed.isEmpty ? "the model proposed no tool call." : scratchpad.rejections > rejectedBefore ? "the model kept proposing calls that cannot run." : "the model repeated a call that was already made.")
+                    await stop(proposed.isEmpty ? "the model proposed no tool call." : scratchpad.rejections > rejectedBefore ? "the model kept proposing calls that cannot run." : "the model repeated a call that was already made.")
                     return nil
                 }
                 if !decision.thoughtText.isEmpty { await context.progress(decision.thoughtText, kind: .thought) }
+                await decided("tools (round \(round))")
                 let share = await subagents.rawLimit(share: max(400, remaining / calls.count))
                 // Order matters only when something may change; read-only commands (git status and git log
                 // together) run in parallel like any other read.
@@ -149,6 +159,7 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
                     try await runInParallel(calls, share: share, thought: decision.thoughtText)
                 }
                 await subagents.condense(&scratchpad, goal: goal)
+                if round == Self.maxRounds { await decided("stop: all \(Self.maxRounds) rounds used") }
             }
         }
         return nil
@@ -164,11 +175,11 @@ final class WorkerAgent: LocalAgent, @unchecked Sendable {
         } catch let failure as TaskFailure {
             // Any model failure (invalid output, timeout, busy, budget) stops the rounds with a warning; the caller
             // still reports what was found.
-            scratchpad.stop(failure.message)
+            await stop(failure.message)
             return nil
         }
         guard let decision = try? raw.decode(WorkerStep.self) else {
-            scratchpad.stop("the model's next step could not be understood.")
+            await stop("the model's next step could not be understood.")
             return nil
         }
         return decision

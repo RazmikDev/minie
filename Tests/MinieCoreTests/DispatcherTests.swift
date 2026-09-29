@@ -65,6 +65,25 @@ func makeRequest(_ kind: TaskKind, _ text: String = "request") -> SessionRequest
         }
         #expect(deltas.joined() == "Hello!")
     }
+
+    @Test func reportsEachGenerationForTheTaskThatAskedForIt() async throws {
+        let model = FakeModel(reply: "ok")
+        let handler = ClosureHandler("chat") { context in
+            _ = try await context.generateText(ModelRequest(templateID: "think.decide", instructions: "", prompt: "a"))
+            return .completed(.text(try await context.generateText(ModelRequest(templateID: "chat.reply", instructions: "", prompt: "b"))))
+        }
+        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [handler], model: model))
+        let recorder = EventRecorder()
+        _ = await dispatcher.run(makeRequest("chat"), policy: SessionPolicy(), sink: recorder)
+        let events = await recorder.events
+        let task = events.first { if case .taskStateChanged = $0.payload { true } else { false } }?.taskID
+        let generations = events.compactMap { event -> (String, TaskID?, String?)? in
+            if case .generation(let purpose, _, _, let failure) = event.payload { return (purpose, event.taskID, failure) }
+            return nil
+        }
+        #expect(generations.map(\.0) == ["think.decide", "chat.reply"], "in the order the model served them")
+        #expect(generations.allSatisfy { $0.1 == task && $0.2 == nil })
+    }
 }
 
 @Suite struct DispatcherBudgetTests {

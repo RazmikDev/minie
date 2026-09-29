@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The only way a running task reaches models, tools, children and events.
 ///
@@ -69,7 +70,7 @@ public struct TaskContext: Sendable {
         let dispatcher = self.dispatcher
         let sessionID = self.sessionID
         let taskID = task.id
-        return try await withGeneration { model in
+        return try await withGeneration(request.templateID) { model in
             var text = ""
             do {
                 for try await event in model.streamText(request) {
@@ -98,7 +99,7 @@ public struct TaskContext: Sendable {
 
     /// One guided generation into `schema`, returned as JSON for the caller to decode into its typed output.
     public func generateStructured(_ request: ModelRequest, schema: StructuredSchema) async throws -> JSONValue {
-        return try await withGeneration { model in
+        return try await withGeneration(request.templateID) { model in
             let value = try await model.generateStructured(request, schema: schema)
             try Task.checkCancellation()
             return value
@@ -118,9 +119,39 @@ public struct TaskContext: Sendable {
     /// fails as a transient timeout), and a busy model (another session, the framework's own queue) is retried
     /// with backoff outside the slot, so waiting never holds it. The budget is charged once per generation,
     /// however many attempts it takes.
-    private func withGeneration<T: Sendable>(_ body: @escaping @Sendable (any ModelClient) async throws -> T) async throws -> T {
+    ///
+    /// Each generation is reported as a `generation` event for this task, with `purpose` (the prompt template),
+    /// the wait for the slot and the time in it, so the trace shows which actor held the model and for how long.
+    private func withGeneration<T: Sendable>(_ purpose: String, _ body: @escaping @Sendable (any ModelClient) async throws -> T) async throws -> T {
         let model = try await requireModel()
         try await dispatcher.reserveGeneration(sessionID: sessionID, taskID: task.id)
+        let dispatcher = self.dispatcher
+        let clock = dispatcher.clock
+        let requested = clock.now()
+        // The time the slot was entered, from inside it; the wait and the generation are reported apart.
+        let entered = SlotEntry()
+        func report(_ failure: String?) async {
+            let end = clock.now()
+            let start = entered.time.withLock { $0 } ?? end
+            await dispatcher.emit(.generation(purpose: purpose, queued: (start - requested).seconds, seconds: (end - start).seconds, failure: failure),
+                                  taskID: task.id, sessionID: sessionID)
+        }
+        do {
+            let value = try await attempts(model, entered: entered, body)
+            await report(nil)
+            return value
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let failure as TaskFailure {
+            await report(failure.message)
+            throw failure
+        } catch {
+            await report("\(error)")
+            throw error
+        }
+    }
+
+    private func attempts<T: Sendable>(_ model: any ModelClient, entered: SlotEntry, _ body: @escaping @Sendable (any ModelClient) async throws -> T) async throws -> T {
         let dispatcher = self.dispatcher
         let timeout = policy.budget.generationTimeout
         let priority = task.priority
@@ -129,7 +160,8 @@ public struct TaskContext: Sendable {
             do {
                 return try await withWork {
                     try await dispatcher.modelSlots.withSlot(priority: priority) {
-                        try await raceWithTimeout(clock: dispatcher.clock, timeout: timeout) { try await body(model) }
+                        entered.time.withLock { $0 = dispatcher.clock.now() }
+                        return try await raceWithTimeout(clock: dispatcher.clock, timeout: timeout) { try await body(model) }
                     }
                 }
             } catch is OperationTimedOut {
@@ -279,4 +311,9 @@ public struct TaskContext: Sendable {
     public func recordArtifact(_ artifact: Artifact) async {
         await dispatcher.recordArtifact(artifact, sessionID: sessionID)
     }
+}
+
+/// When a generation entered the model slot, written from inside the slot and read after it.
+private final class SlotEntry: Sendable {
+    let time = Mutex<Duration?>(nil)
 }

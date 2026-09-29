@@ -49,6 +49,11 @@ class LocalAgent: @unchecked Sendable {
         await context.progress("\(role): \(message)", kind: .agent)
     }
 
+    /// Where control goes next, as this agent decided it ("Thinker → tools: list_directory(.)").
+    func decided(_ message: String) async {
+        await context.progress("\(role) → \(message)", kind: .decision)
+    }
+
     /// The model's short, user-visible reasoning.
     func thought(_ text: String) async {
         guard !text.trimmed.isEmpty else { return }

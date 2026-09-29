@@ -21,6 +21,19 @@ import Testing
         #expect(received == [3, 4])
     }
 
+    @Test func keepsEveryThoughtDecisionAndGeneration() async {
+        let channel = EventChannel(capacity: 8)
+        let task = TaskID()
+        await channel.send(event(1, .progress(message: "thought", kind: .thought), task: task))
+        await channel.send(event(2, .progress(message: "Thinker → tools", kind: .decision), task: task))
+        await channel.send(event(3, .generation(purpose: "think.decide", queued: 0, seconds: 1, failure: nil), task: task))
+        await channel.send(event(4, .progress(message: "Listing .", kind: .tool), task: task))
+        await channel.finish()
+        var received: [UInt64] = []
+        for await event in channel { received.append(event.sequence) }
+        #expect(received == [1, 2, 3, 4], "the trace of what the actors did is never coalesced")
+    }
+
     @Test func appliesBackpressureWithoutDroppingEvents() async {
         let channel = EventChannel(capacity: 2)
         let producer = Task {

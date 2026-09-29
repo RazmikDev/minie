@@ -28,6 +28,10 @@ public enum EventPayload: Hashable, Sendable, Codable {
     case sessionStarted(request: String, interface: InterfaceKind)
     case taskStateChanged(title: String, kind: TaskKind, parentID: TaskID?, state: String, attempt: Int)
     case progress(message: String, kind: StepKind = .note)
+    /// One model generation, attributed to the task that asked for it. The model serves one generation at a time,
+    /// so these events are the order in which the actors really used it: `queued` is the wait for the model slot,
+    /// `seconds` the generation itself, `failure` why it produced nothing usable.
+    case generation(purpose: String, queued: Double, seconds: Double, failure: String?)
     /// Streamed model text. `provisional` until the producing task validates it.
     case outputDelta(text: String, provisional: Bool)
     case toolOutput(toolName: String, stream: ProcessStream, text: String)
@@ -43,6 +47,7 @@ public enum EventPayload: Hashable, Sendable, Codable {
         case .sessionStarted: "sessionStarted"
         case .taskStateChanged: "taskStateChanged"
         case .progress: "progress"
+        case .generation: "generation"
         case .outputDelta: "outputDelta"
         case .toolOutput: "toolOutput"
         case .permissionRequested: "permissionRequested"
@@ -53,9 +58,10 @@ public enum EventPayload: Hashable, Sendable, Codable {
         }
     }
 
-    /// Progress may be coalesced; permission and final events must never be dropped.
+    /// Only plain notes may be coalesced: thoughts, decisions, tool and agent steps are the trace of what the actors
+    /// did, and permission and final events must never be dropped.
     var isCoalescible: Bool {
-        if case .progress = self { return true }
+        if case .progress(_, .note) = self { return true }
         return false
     }
 }
@@ -73,6 +79,8 @@ public enum StepKind: String, Hashable, Sendable, Codable {
     case tool
     /// An agent-level step: delegating, splitting, condensing, replying.
     case agent
+    /// Where control goes next: the action an agent chose (answer, run tools, hand to a worker, split, stop).
+    case decision
     /// Anything else.
     case note
 }

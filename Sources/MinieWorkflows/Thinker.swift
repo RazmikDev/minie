@@ -59,23 +59,23 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
         let workContext = goal == message ? [] : ["The user wrote: \(message.singleLine)"]
 
         if request.forceAct {
-            await announce("acting as asked (--agent)")
+            await decided("worker, as asked (--agent)")
             return .worker(WorkRequest(goal: goal, context: workContext, mayChange: verdict.changesMac), reason: "forced")
         }
         switch verdict.effectiveAction {
         case .respond:
-            await announce("answering from the conversation")
+            await decided("answer from the conversation")
             return .respond("model: answer directly")
         case .tools:
             if let calls = await prepareLookup(goal: goal), !calls.isEmpty {
-                await announce("a few tools answer this: \(calls.map(\.signature).joined(separator: ", "))")
+                await decided("tools: \(calls.map(\.signature).joined(separator: ", "))")
                 return .tools(calls, goal: goal, reason: "model: tools")
             }
-            await announce("no lookup fits, handing it to a worker")
+            await decided("worker (no lookup fits)")
             return .worker(WorkRequest(goal: goal, context: workContext), reason: "no lookup fits")
         case .worker:
             let turned = verdict.action != .worker
-            await announce(turned ? "a change was asked for, handing it to a worker" : "handing it to a worker")
+            await decided(turned ? "worker (a change was asked for)" : "worker")
             return .worker(WorkRequest(goal: goal, context: workContext, mayChange: verdict.changesMac), reason: turned ? "change request" : "model: worker")
         }
     }
@@ -89,7 +89,6 @@ final class ThinkerAgent: LocalAgent, @unchecked Sendable {
         // What "here" contains (one deterministic read inside the workspace), so "which class handles retries?"
         // inside a Swift package is recognized as a question about this code.
         let entries = await folderEntries()
-        await announce("thinking")
         guard var verdict = await pass(request, message: message, entries: entries, earlier: []) else { return nil }
         var passes = [verdict]
         while verdict.thinkMore, passes.count <= Self.maxExtraPasses, await affords(generations: 1, reserve: 2) {
