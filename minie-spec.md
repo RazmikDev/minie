@@ -145,8 +145,8 @@ The CLI is the primary automation and developer interface.
 Examples:
 
 ```bash
+minie
 minie "Explain this error"
-minie chat
 minie summarize README.md
 minie inspect .
 minie review
@@ -170,8 +170,9 @@ CLI command contracts:
 
 | Command | Meaning |
 |---|---|
-| `minie "request"` | One natural-language session; exit after the result |
-| `minie chat` | Multi-turn conversation; one session per submitted turn |
+| `minie` | Interactive multi-turn chat (the default with no command); one session per submitted turn |
+| `minie chat` | Same as `minie` |
+| `minie "request"` | One-time action: one natural-language session; exit after the result |
 | `minie summarize PATH` | Summarize bounded document content |
 | `minie inspect [PATH]` | Explain a file/folder; default to the current directory |
 | `minie review` | Review staged and unstaged tracked changes separately, without modifying them; report untracked files but do not ingest them automatically |
@@ -191,11 +192,11 @@ Exit codes: `0` completed, `2` invalid invocation/input, `3` permission required
 
 ### 6.2 Terminal Chat Mode
 
-`minie chat` provides persistent multi-turn interaction inside the terminal.
+`minie` (or `minie chat`) provides persistent multi-turn interaction inside the terminal.
 
 It must support:
 
-- bounded conversation context;
+- bounded conversation context, with the chat's own context size shown against the model's window after each turn;
 - file and directory references;
 - internet search;
 - tool activity display;

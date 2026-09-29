@@ -1,5 +1,6 @@
 import Darwin
 import MinieCore
+import MinieWorkflows
 import Testing
 @testable import MinieCLI
 
@@ -61,8 +62,29 @@ import Testing
         #expect(throws: UsageError.self) { try parse("--profile") }
     }
 
-    @Test func noArgumentsShowsHelp() throws {
-        guard case .help = try parse().1 else { Issue.record("expected help"); return }
+    @Test func noCommandStartsTheChatAndARequestIsOneTime() throws {
+        guard case .chat = try parse().1 else { Issue.record("expected chat"); return }
+        let (options, command) = try parse("--offline", "--agent")
+        guard case .chat = command else { Issue.record("options alone still start the chat"); return }
+        #expect(options.offline && options.agent)
+        guard case .request("do something") = try parse("do something").1 else { Issue.record("expected request"); return }
+        guard case .help = try parse("--help").1 else { Issue.record("expected help"); return }
+        guard case .help = try parse("help").1 else { Issue.record("expected help"); return }
+    }
+}
+
+@Suite struct ChatContextLineTests {
+    let stripped = { (text: String) in text.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression) }
+
+    @Test func showsTheChatsTokensAgainstTheWindow() {
+        #expect(stripped(ChatLoop.contextLine(ContextUse(tokens: 812, window: 4096))) == "context 812 / 4096 tokens · 20%")
+        #expect(stripped(ChatLoop.contextLine(ContextUse(tokens: 812, window: 4096, estimated: true))) == "context ≈812 / 4096 tokens · 20%")
+    }
+
+    /// Nearly full from the chat's prompt budget (three quarters of the window), where older turns start giving way.
+    @Test func nearlyFullFromThePromptBudget() {
+        #expect(!ContextUse(tokens: 3071, window: 4096).isNearlyFull)
+        #expect(ContextUse(tokens: 3072, window: 4096).isNearlyFull)
     }
 }
 

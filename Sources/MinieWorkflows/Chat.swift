@@ -73,8 +73,15 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
             let outcome = try await runWorker(work)
             return try await reply(history: history, memory: memory, environment: environment, task: work, performer: .worker, outcome: outcome, warnings: trimmed)
         }
-        let text = try await generateText(Prompts.respond(message, history: history, memory: memory, environment: environment.lines), streamToUser: true)
-        return .completed(Reply(text).value, sources: environment.sources, warnings: trimmed)
+        let (text, contextUse) = try await answer(Prompts.respond(message, history: history, memory: memory, environment: environment.lines), window: contextTokens)
+        return .completed(Reply(text, contextUse: contextUse).value, sources: environment.sources, warnings: trimmed)
+    }
+
+    /// Streams the answer the user reads and measures the chat's own context for this turn: the prompt it answered
+    /// from plus the answer, as the model counted them.
+    private func answer(_ request: ModelRequest, window: Int) async throws -> (text: String, contextUse: ContextUse) {
+        let generated = try await context.generateTextWithUsage(request, streamToUser: true)
+        return (generated.text, ContextUse(request, answer: generated.text, usage: generated.usage, window: window))
     }
 
     // MARK: The three actions
@@ -138,12 +145,14 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
         let (replyMemory, replyHistory) = ChatContext.fit(memory: memory, history: Array(history.suffix(Prompts.recentTurns)), available: available)
         let request = Prompts.chatReply(message, history: replyHistory, memory: replyMemory, task: task, performer: performer, report: rendered, environment: environment.lines, missingChange: missingChange)
         let text: String
+        let contextUse: ContextUse
         var replyWarnings: [TaskWarning] = []
         do {
-            text = try await generateText(request, streamToUser: true)
+            (text, contextUse) = try await answer(request, window: contextTokens)
         } catch let failure as TaskFailure {
             // The work is done even if the reply cannot be written: show the report itself rather than lose it.
             text = "I couldn't write a reply (\(failure.message)). This is what was found:\n" + report.forReply(limit: TokenEstimate.bytes(forTokens: contextTokens), changeAsked: task.mayChange)
+            contextUse = ContextUse(request, answer: text, usage: nil, window: contextTokens)
             replyWarnings.append(TaskWarning("replyFailed", "The reply could not be generated; the report is shown instead: \(failure.message)"))
         }
         // What the chat keeps for later turns: the task and its compact report, never raw output. Memory is read by
@@ -151,7 +160,7 @@ final class ChatAgent: LocalAgent, @unchecked Sendable {
         let remembered = "\(performer == .tools ? "Looked up" : "Asked worker"): \(task.goal.singleLine)\n" + report.forReply(limit: 600, changeAsked: task.mayChange)
         return TaskResult(
             status: report.status.completion,
-            value: Reply(text, memory: remembered, report: report).value,
+            value: Reply(text, memory: remembered, report: report, contextUse: contextUse).value,
             warnings: warnings + outcome.warnings + replyWarnings,
             sources: (environment.sources + outcome.sources).deduplicated()
         )
@@ -210,6 +219,8 @@ enum ChatContext {
 public struct ChatSession: Sendable, Hashable {
     public private(set) var history: [ChatTurn]
     public private(set) var memory: [String]
+    /// How much of the model's window the chat's context took on the last recorded turn; nil before the first.
+    public private(set) var contextUse: ContextUse?
     /// Turns kept (user and assistant each count as one).
     public var maxTurns: Int
     /// Compact work results kept.
@@ -241,11 +252,13 @@ public struct ChatSession: Sendable, Hashable {
             memory.append(remembered)
             if memory.count > maxMemory { memory.removeFirst(memory.count - maxMemory) }
         }
+        contextUse = reply.contextUse ?? contextUse
         return reply.reply
     }
 
     public mutating func reset() {
         history.removeAll()
         memory.removeAll()
+        contextUse = nil
     }
 }

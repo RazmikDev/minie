@@ -149,6 +149,29 @@ import Testing
         session.reset()
         #expect(session.isEmpty)
     }
+
+    /// Each answer measures the chat's own context with the model's counts (the thinker's generations are its own),
+    /// and the session keeps the last turn's until a reset.
+    @Test func chatTurnsReportTheChatsOwnContext() async throws {
+        let workspace = try Workspace()
+        let model = FakeModel(contextTokens: 4096) { _ in .text(["Hello there."]) }
+        var session = ChatSession()
+        #expect(session.contextUse == nil)
+        for message in ["hello", "and again"] {
+            let result = await run(WorkflowKind.chat, message, in: workspace, model: model, input: try JSONValue.encode(session.input()))
+            let before = session.contextUse
+            session.record(message: message, result: result)
+            let answer = try #require(model.requests.last)
+            #expect(answer.templateID == "respond")
+            // The fake counts a token per four bytes of the prompt and of the answer.
+            let use = try #require(session.contextUse)
+            #expect(use == ContextUse(tokens: answer.prompt.utf8.count / 4 + "Hello there.".utf8.count / 4, window: 4096))
+            if let before { #expect(use.tokens > before.tokens, "the second turn carries the first") }
+        }
+        #expect(session.contextUse?.isNearlyFull == false)
+        session.reset()
+        #expect(session.contextUse == nil)
+    }
 }
 
 /// Reads the reply the CLI would print.

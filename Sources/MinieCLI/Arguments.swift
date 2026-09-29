@@ -104,8 +104,9 @@ enum ArgumentParser {
             }
         }
 
+        // No command at all is the interactive chat; a request after the options is a one-time action.
         guard let head = positional.first else {
-            return (options, .help)
+            return (options, .chat)
         }
         let rest = Array(positional.dropFirst())
         switch head {
@@ -173,12 +174,14 @@ enum ArgumentParser {
     minie — instant, local-first assistant using the on-device Apple model
 
     USAGE
-      minie "request"                     Ask one question and exit (headless: no chat agent). A thinker decides
+      minie                               Interactive chat, the default: a multi-turn conversation that shows how
+                                          much of the model's context it takes (Ctrl-C cancels the current answer)
+      minie chat                          Same as above
+      minie "request"                     One-time action: answer or do it, then exit (headless). A thinker decides
                                           whether the request needs tools; if so a worker runs them (files, Git,
                                           commands, several reads in parallel) and its report is the answer
                                           (reads outside this folder ask first)
       minie run "request"                 Same as above
-      minie chat                          Multi-turn conversation (Ctrl-C cancels the current answer)
       minie summarize PATH [--focus TEXT] Summarize a text file
       minie files list [PATH] [--all]     List a directory (no model)
       minie files search TEXT [PATH] [--names]

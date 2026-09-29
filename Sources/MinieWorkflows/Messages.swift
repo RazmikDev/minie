@@ -253,20 +253,51 @@ struct WorkOutcome: Sendable {
 }
 
 /// Root → interface: what a chat turn or a headless request produced. Only `reply` is for the user; `memory` is
-/// what the chat agent keeps for later turns; `report` is the worker's, for machine-readable output.
+/// what the chat agent keeps for later turns; `report` is the worker's, for machine-readable output; `contextUse`
+/// is how much of the model's window the chat's own context took this turn.
 public struct Reply: Codable, Sendable, Hashable {
     public var reply: String
     public var memory: String?
     public var report: WorkReport?
+    public var contextUse: ContextUse?
 
-    public init(_ reply: String, memory: String? = nil, report: WorkReport? = nil) {
+    public init(_ reply: String, memory: String? = nil, report: WorkReport? = nil, contextUse: ContextUse? = nil) {
         self.reply = reply
         self.memory = memory
         self.report = report
+        self.contextUse = contextUse
     }
 
     /// The task's structured value.
     var value: ResultValue {
         .structured((try? JSONValue.encode(self)) ?? ["reply": .string(reply)])
     }
+}
+
+/// The chat's own context on one turn: the prompt it answered from (instructions, facts, memory, history, the
+/// message and any report) plus its answer, against the model's window. The thinker's and the worker's contexts
+/// are their own and not counted.
+public struct ContextUse: Codable, Sendable, Hashable {
+    public var tokens: Int
+    public var window: Int
+    /// True when the model reported no token counts and `tokens` is Minie's own estimate.
+    public var estimated: Bool
+
+    public init(tokens: Int, window: Int, estimated: Bool = false) {
+        self.tokens = tokens
+        self.window = window
+        self.estimated = estimated
+    }
+
+    /// The model's counts for `request` and its answer, else the estimate the chat budgets with.
+    init(_ request: ModelRequest, answer: String, usage: TokenUsage?, window: Int) {
+        let estimate = TokenEstimate.tokens(request.instructions) + TokenEstimate.tokens(request.prompt) + TokenEstimate.tokens(answer)
+        self.init(tokens: usage?.total ?? estimate, window: window, estimated: usage == nil)
+    }
+
+    /// Share of the window in use, 0…1 (more when the model overran it).
+    public var fraction: Double { window > 0 ? Double(tokens) / Double(window) : 0 }
+
+    /// At or past the chat's prompt budget: to fit, later turns leave older history and memory out.
+    public var isNearlyFull: Bool { tokens >= ChatAgent.promptBudget(contextTokens: window) }
 }

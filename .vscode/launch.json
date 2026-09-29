@@ -74,6 +74,7 @@
             "args": [],
             "cwd": "${workspaceFolder:minie}",
             "name": "Debug minie",
+            "runInTerminal": true,
             "target": "minie",
             "configuration": "debug",
             "preLaunchTask": "swift: Build Debug minie"
@@ -84,6 +85,7 @@
             "args": [],
             "cwd": "${workspaceFolder:minie}",
             "name": "Release minie",
+            "runInTerminal": true,
             "target": "minie",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release minie"

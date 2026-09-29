@@ -49,6 +49,30 @@ public enum ModelStreamEvent: Hashable, Sendable {
     case usage(inputTokens: Int, outputTokens: Int)
 }
 
+/// Tokens one generation took, as the model counted them: the prompt (instructions included) and the response.
+public struct TokenUsage: Hashable, Sendable, Codable {
+    public var input: Int
+    public var output: Int
+
+    public init(input: Int, output: Int) {
+        self.input = input
+        self.output = output
+    }
+
+    public var total: Int { input + output }
+}
+
+/// A finished text generation; `usage` is nil when the adapter reported no token counts.
+public struct GeneratedText: Hashable, Sendable {
+    public var text: String
+    public var usage: TokenUsage?
+
+    public init(text: String, usage: TokenUsage? = nil) {
+        self.text = text
+        self.usage = usage
+    }
+}
+
 /// On-device model adapter contract. Implementations must be local-only (ADR-0001).
 public protocol ModelClient: Sendable {
     func availability() async -> CapabilityState

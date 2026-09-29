@@ -67,11 +67,17 @@ public struct TaskContext: Sendable {
 
     /// Streams one generation. Deltas are emitted as provisional output when `streamToUser` is set.
     public func generateText(_ request: ModelRequest, streamToUser: Bool = false) async throws -> String {
+        try await generateTextWithUsage(request, streamToUser: streamToUser).text
+    }
+
+    /// `generateText` that also returns the tokens the model reported for the generation.
+    public func generateTextWithUsage(_ request: ModelRequest, streamToUser: Bool = false) async throws -> GeneratedText {
         let dispatcher = self.dispatcher
         let sessionID = self.sessionID
         let taskID = task.id
         return try await withGeneration(request.templateID) { model in
             var text = ""
+            var usage: TokenUsage?
             do {
                 for try await event in model.streamText(request) {
                     try Task.checkCancellation()
@@ -83,6 +89,7 @@ public struct TaskContext: Sendable {
                             await dispatcher.emit(.outputDelta(text: delta, provisional: true), taskID: taskID, sessionID: sessionID)
                         }
                     case .usage(let input, let output):
+                        usage = TokenUsage(input: input, output: output)
                         await dispatcher.recordTokens(sessionID: sessionID, input: input, output: output)
                     }
                 }
@@ -93,7 +100,7 @@ public struct TaskContext: Sendable {
             // Cancellation may end a framework stream without an error (Phase 0 finding 0.5).
             try Task.checkCancellation()
             if await dispatcher.isCancelled(sessionID: sessionID) { throw CancellationError() }
-            return text
+            return GeneratedText(text: text, usage: usage)
         }
     }
 

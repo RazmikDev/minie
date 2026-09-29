@@ -43,7 +43,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MinieCLITests",
-            dependencies: ["MinieCLI", "MinieCore"],
+            dependencies: ["MinieCLI", "MinieCore", "MinieWorkflows"],
             swiftSettings: testSettings
         ),
         .testTarget(
