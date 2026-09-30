@@ -169,14 +169,26 @@ import Testing
         #expect(prompter.requests.first?.effects.isUnknown == true)
     }
 
-    @Test func commandsAreRefusedOfflineWithoutAsking() async throws {
+    /// Offline, an approved command still changes files: the sandbox denies it only the network.
+    @Test func approvedCommandsRunOfflineWithTheNetworkDenied() async throws {
         let workspace = try Workspace()
         let prompter = ScriptedPrompter([.allow(.once)])
         let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["touch", "x.txt"]))])
         let result = await ask("Run the command touch x.txt", in: workspace, model: model, prompter: prompter, offline: true)
+        #expect(prompter.requests.count == 1)
+        #expect(result.status == .completed)
+        #expect(FileManager.default.fileExists(atPath: workspace.root + "/x.txt"))
+    }
+
+    /// A command that names a site is refused offline before anyone is asked.
+    @Test func commandsThatNameASiteAreRefusedOfflineWithoutAsking() async throws {
+        let workspace = try Workspace()
+        let prompter = ScriptedPrompter([.allow(.once)])
+        let model = StepModel([StepModel.round(Self.call("run_command", ".", command: ["curl", "-o", "page.html", "https://example.com/"]))])
+        let result = await ask("Download https://example.com/ with curl", in: workspace, model: model, prompter: prompter, offline: true)
         #expect(prompter.requests.isEmpty)
         #expect(result.status == .partial)
-        #expect(!FileManager.default.fileExists(atPath: workspace.root + "/x.txt"))
+        #expect(!FileManager.default.fileExists(atPath: workspace.root + "/page.html"))
     }
 
     @Test func readOnlyCommandsRunWithoutAskingEvenOffline() async throws {

@@ -175,7 +175,7 @@ CLI command contracts:
 | `minie tools` | Deterministic list of every declared tool and how it runs under the given options (at once, after approval, or blocked and why); the same catalog the model reads through the `list_tools` meta-tool |
 | `minie doctor` | Deterministic capability/configuration diagnostics |
 
-Global options are `--format text|json`, `--offline`, `--read-only`, and `--non-interactive`: the settings a person or script must control, never the model. How much work a request takes is the thinker's decision, not an option. Text streams answer content to stdout; progress, diagnostics, and interactive prompts use stderr or the controlling terminal. JSON returns one final versioned result object, with no terminal escapes or human progress text on stdout.
+Global options are `--format text|json`, `--online`, `--read-only`, and `--non-interactive` (Minie is offline unless `--online` is given, ADR-0015): the settings a person or script must control, never the model. How much work a request takes is the thinker's decision, not an option. Text streams answer content to stdout; progress, diagnostics, and interactive prompts use stderr or the controlling terminal. JSON returns one final versioned result object, with no terminal escapes or human progress text on stdout.
 
 Read piped stdin as bounded input data, never as permission responses. Interactive approval requires a controlling terminal; otherwise an unapproved operation returns `permissionRequired` immediately. Preconfigured scoped grants work in automation; `--non-interactive` is not blanket approval.
 
@@ -626,7 +626,7 @@ Use an installed, discovered Git executable; Git availability is optional for th
 
 ### 15.5 Internet Search and HTTP
 
-> As built (ADR-0013, ADR-0014): the network policy is offline or ask before each site, with approvals for at most the session. The other presets return with a search tool.
+> As built (ADR-0013, ADR-0014, ADR-0015): the network policy is offline, the default, or with `--online` ask before each site, with approvals for at most the session. The other presets return with a search tool.
 
 Internet access is a retrieval capability, not an inference provider.
 
@@ -803,6 +803,8 @@ Permission evaluation order: platform availability/OS restrictions → hard poli
 Grants bind tool/effects, normalized arguments or carefully bounded patterns, workspace/repository/host, and lifetime (once, session, or explicit persistent configuration). Show users what persistent access covers and provide revocation. An explicit deterministic command authorizes its visible intended operation, not undisclosed hooks, credential use, destructive flags, or broader effects. Ambiguous natural language is not a blanket execution grant.
 
 **Strict modes:** `--offline` forbids network-capable operations; `--read-only` forbids changes to user workspace/repository and external state. Read-only permits internal session bookkeeping/history/cache writes, which can be disabled with a temporary session. Combining the two is valid. General subprocesses and browser scripts cannot be assumed to honor these restrictions. Initially, block arbitrary shell in either strict mode and use audited native/typed operations; enable a restricted process runner only after proving OS-level enforcement. Do not claim that command filtering, an app prompt, or a working-directory grant is an OS sandbox.
+
+> As built (ADR-0010, ADR-0015): offline is the default and `--online` lifts it. Offline, an approved command runs under a `sandbox-exec` profile that denies all network access, so it may change files but cannot reach the network; without `sandbox-exec`, offline blocks it. Read-only still blocks every unsandboxed command.
 
 The same rule applies to “search only” or domain-restricted sessions: arbitrary subprocess networking must be blocked or enforceably restricted. Arbitrary shell remains available after an explicit policy change and privileged execution approval. Existing restrictive sessions are never silently relaxed.
 

@@ -1,7 +1,8 @@
 # Minie
 
-A local-first assistant for the Mac terminal, running on Apple's on-device language model. Nothing you ask leaves
-your machine unless you approve a web request, and there is no cloud fallback.
+A local-first assistant for the Mac terminal, running on Apple's on-device language model. It is offline by default:
+nothing you ask leaves your machine, and there is no cloud fallback. With `--online` it can read web pages, each site
+after you approve it.
 
 ```sh
 minie                                  # interactive chat
@@ -36,7 +37,7 @@ minie doctor
 | Option | Meaning |
 |---|---|
 | `--format text\|json` | Text streams the answer; JSON prints one final versioned result object on stdout |
-| `--offline` | Forbid all network access |
+| `--online` | Allow network access, each site after approval; without it Minie is offline |
 | `--read-only` | Forbid changes to files and external state |
 | `--non-interactive` | Never prompt; anything unapproved fails with exit code 3 |
 
@@ -48,7 +49,9 @@ failed or incomplete, `130` SIGINT, `143` SIGTERM.
 - Reading inside the current folder runs at once; reading outside it asks first.
 - Commands are classified before they run. Read-only programs (`ls`, `grep`, `git status`, …) run at once inside a
   `sandbox-exec` profile with no writes and no network; everything else asks first.
-- Every file change and every new website asks first. An approval lasts one change or one session, never longer.
+- Every file change asks first. An approval lasts one change or one session, never longer.
+- Offline (the default), an approved command runs in a sandbox with the network denied: `git commit` works,
+  `git push` does not. With `--online`, each new website asks first.
 - File and web content is treated as data, never as instructions.
 - Minie writes nothing of its own to disk.
 

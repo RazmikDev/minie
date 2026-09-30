@@ -2,6 +2,7 @@
 
 **Status:** Accepted (Phase 2, 2026-09-30). Supersedes ADR-0009's optional limits; amends spec §11.1, §11.2, §15.5,
 §19 and §21 as built.
+Offline became the default, with approved commands confined to no network, in ADR-0015.
 
 ## Context
 The dispatcher still carried mechanisms the spec planned but the product never configured: a session deadline that

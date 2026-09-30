@@ -60,16 +60,16 @@ enum Doctor {
             checks.append(Check(name: "git", status: .unavailable, detail: "not found on PATH; Git features disabled"))
         }
         checks.append(Check(name: "commands", status: CommandSandbox.isAvailable ? .ok : .unavailable, detail: CommandSandbox.isAvailable
-            ? "read-only programs run sandboxed without asking (no writes, no network); others ask first"
+            ? "read-only programs run sandboxed without asking (no writes, no network); others ask first, and offline run without network"
             : "sandbox-exec not found; every command asks first"))
-        checks.append(Check(name: "web pages", status: .ok, detail: "HTTPS fetch; asks before contacting each site; local addresses refused"))
+        checks.append(Check(name: "web pages", status: .ok, detail: "with --online: HTTPS fetch; asks before contacting each site; local addresses refused"))
         if FileManager.default.isExecutableFile(atPath: BrowserPageTool.driver) {
             checks.append(Check(name: "browser", status: .info, detail: "Safari via safaridriver for pages that need JavaScript; first use needs `safaridriver --enable`"))
         } else {
             checks.append(Check(name: "browser", status: .unavailable, detail: "safaridriver not found; pages that need JavaScript cannot be read"))
         }
         checks.append(Check(name: "search", status: .unavailable, detail: "no search provider configured (not implemented yet)"))
-        checks.append(Check(name: "network policy", status: .info, detail: "ask before access (default)"))
+        checks.append(Check(name: "network policy", status: .info, detail: "offline by default; --online asks before each site"))
         checks.append(Check(name: "code signing", status: .info, detail: signingState()))
         checks.append(Check(name: "sandbox", status: .info, detail: info.environment["APP_SANDBOX_CONTAINER_ID"] == nil ? "not sandboxed" : "sandboxed"))
         checks.append(Check(name: "terminal", status: .info, detail: TerminalPrompter.isAvailable ? "interactive approvals available" : "no controlling terminal; approvals return permissionRequired"))

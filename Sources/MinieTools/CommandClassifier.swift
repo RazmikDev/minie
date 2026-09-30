@@ -126,9 +126,11 @@ public enum CommandClassifier {
             )
         }
         let effects = stage.effects.union(.privilegedExecution)
+        // With the sandbox, offline mode runs an approved command with the network denied.
+        let confinable = CommandSandbox.isAvailable
         let toolEffects = stage.unknown
-            ? ToolEffects.unknown(paths: paths, hosts: unique(stage.hosts), reasons: reasons)
-            : ToolEffects(effects: effects, paths: paths, hosts: unique(stage.hosts), reasons: reasons)
+            ? ToolEffects.unknown(paths: paths, hosts: unique(stage.hosts), reasons: reasons, networkConfinable: confinable)
+            : ToolEffects(effects: effects, paths: paths, hosts: unique(stage.hosts), reasons: reasons, networkConfinable: confinable)
         return CommandAssessment(level: max(stage.level, .risky), effects: toolEffects)
     }
 

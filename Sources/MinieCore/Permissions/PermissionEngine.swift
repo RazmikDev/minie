@@ -46,8 +46,8 @@ public struct PermissionEngine: Sendable {
         if policy.offline, !effects.isDisjoint(with: [.externalRetrieval, .externalMutation]) || !request.effects.hosts.isEmpty {
             return TaskFailure(.permissionDenied, "Network access is disabled in offline mode.", details: ["policy": "offline"])
         }
-        if policy.offline || policy.readOnly, effects.contains(.privilegedExecution) {
-            let mode = policy.offline ? "offline" : "read-only"
+        if effects.contains(.privilegedExecution), policy.readOnly || (policy.offline && !request.effects.networkConfinable) {
+            let mode = policy.readOnly ? "read-only" : "offline"
             return TaskFailure(
                 .permissionDenied,
                 "Arbitrary execution is blocked in \(mode) mode because its effects cannot be confined.",

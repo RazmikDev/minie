@@ -176,7 +176,7 @@ import Testing
 @Suite struct CommandSandboxTests {
     func sandboxed(_ executable: String, _ arguments: [String], in directory: String = NSTemporaryDirectory()) async throws -> ProcessOutput {
         let spec = ProcessSpec(executable: executable, arguments: arguments, workingDirectory: directory, environment: ProcessEnvironment.minimal())
-        return try await ProcessRunner.run(CommandSandbox.wrap(spec))
+        return try await ProcessRunner.run(CommandSandbox.wrap(spec, .readOnly))
     }
 
     @Test func sandboxExecShipsWithThisMacOS() {
@@ -209,6 +209,19 @@ import Testing
         #expect(open.exitStatus == 0, "the listener is reachable without the sandbox")
         let blocked = try await sandboxed("/usr/bin/nc", ["-z", "127.0.0.1", String(listener.port)])
         #expect(blocked.exitStatus != 0)
+    }
+
+    /// Offline, an approved command may write but not connect.
+    @Test func theOfflineProfileAllowsWritesAndDeniesTheNetwork() async throws {
+        let workspace = try Workspace()
+        let listener = try LocalListener()
+        defer { listener.close() }
+        let run = { (executable: String, arguments: [String]) in
+            try await ProcessRunner.run(CommandSandbox.wrap(ProcessSpec(executable: executable, arguments: arguments, workingDirectory: workspace.root, environment: ProcessEnvironment.minimal()), .offline))
+        }
+        #expect(try await run("/usr/bin/touch", ["made.txt"]).exitStatus == 0)
+        #expect(FileManager.default.fileExists(atPath: workspace.root + "/made.txt"))
+        #expect(try await run("/usr/bin/nc", ["-z", "127.0.0.1", String(listener.port)]).exitStatus != 0)
     }
 
     @Test func aCommandAuthorizedWithoutPrivilegedExecutionRunsSandboxed() async throws {

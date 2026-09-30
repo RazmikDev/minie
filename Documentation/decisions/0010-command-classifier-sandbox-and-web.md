@@ -2,6 +2,7 @@
 
 **Status:** Accepted (Phase 2, 2026-09-29). Amends spec §15.3 and §19 defaults; implements the HTTP and first browser
 parts of §15.5–§15.6.
+Offline became the default, with approved commands confined to no network, in ADR-0015.
 
 ## Context
 Every command asked for approval the same way, `ls` and `rm -rf ~` alike, because permission was decided from the

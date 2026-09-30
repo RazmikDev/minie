@@ -41,19 +41,23 @@ public struct ToolEffects: Hashable, Sendable, Codable {
     /// Why the invocation is risky, in words the approval prompt shows ("deletes files", "contacts example.com").
     /// Not part of grant matching.
     @Default public var reasons: [String]
+    /// The OS can cut the invocation off from the network (a command under the no-network sandbox), so offline mode
+    /// may run it. Not part of grant matching.
+    @Default public var networkConfinable: Bool
 
-    public init(effects: EffectSet, paths: [String] = [], hosts: [String] = [], isUnknown: Bool = false, reasons: [String] = []) {
+    public init(effects: EffectSet, paths: [String] = [], hosts: [String] = [], isUnknown: Bool = false, reasons: [String] = [], networkConfinable: Bool = false) {
         self.effects = isUnknown ? effects.union(.privilegedExecution) : effects
         self.paths = paths
         self.hosts = hosts.map { $0.lowercased() }
         self.isUnknown = isUnknown
         self.reasons = reasons
+        self.networkConfinable = networkConfinable
     }
 
     public static let none = ToolEffects(effects: .none)
 
-    public static func unknown(paths: [String] = [], hosts: [String] = [], reasons: [String] = []) -> ToolEffects {
-        ToolEffects(effects: .privilegedExecution, paths: paths, hosts: hosts, isUnknown: true, reasons: reasons)
+    public static func unknown(paths: [String] = [], hosts: [String] = [], reasons: [String] = [], networkConfinable: Bool = false) -> ToolEffects {
+        ToolEffects(effects: .privilegedExecution, paths: paths, hosts: hosts, isUnknown: true, reasons: reasons, networkConfinable: networkConfinable)
     }
 }
 

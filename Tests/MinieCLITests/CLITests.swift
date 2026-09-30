@@ -18,8 +18,8 @@ import Testing
     }
 
     @Test func globalOptionsParseAnywhere() throws {
-        let (options, command) = try parse("--offline", "summarize", "README.md", "--format", "json", "--read-only", "--non-interactive")
-        #expect(options.offline && options.readOnly && options.nonInteractive)
+        let (options, command) = try parse("--online", "summarize", "README.md", "--format", "json", "--read-only", "--non-interactive")
+        #expect(options.online && options.readOnly && options.nonInteractive)
         #expect(options.format == .json)
         guard case .request("summarize README.md") = command else { Issue.record("expected request"); return }
     }
@@ -29,23 +29,24 @@ import Testing
             #expect(throws: UsageError.self) { try parse("--format", removed, "hi") }
         }
         #expect(throws: UsageError.self) { try parse("--format") }
-        for removed in ["--bogus", "--agent", "--profile", "--timeout"] {
+        for removed in ["--bogus", "--agent", "--profile", "--timeout", "--offline"] {
             #expect(throws: UsageError.self) { try parse(removed, "hi") }
         }
     }
 
     @Test func noCommandStartsTheChatAndARequestIsOneTime() throws {
         guard case .chat = try parse().1 else { Issue.record("expected chat"); return }
-        let (options, command) = try parse("--offline")
+        #expect(!(try parse().0.online), "offline by default")
+        let (options, command) = try parse("--online")
         guard case .chat = command else { Issue.record("options alone still start the chat"); return }
-        #expect(options.offline)
+        #expect(options.online)
         guard case .request("do something") = try parse("do something").1 else { Issue.record("expected request"); return }
         guard case .help = try parse("--help").1 else { Issue.record("expected help"); return }
         guard case .help = try parse("help").1 else { Issue.record("expected help"); return }
     }
 
     @Test func toolsIsADeterministicCommand() throws {
-        guard case .tools = try parse("tools", "--offline").1 else { Issue.record("expected tools"); return }
+        guard case .tools = try parse("tools", "--online").1 else { Issue.record("expected tools"); return }
         guard case .request = try parse("tools", "for", "images").1 else { Issue.record("more words make a request"); return }
     }
 }

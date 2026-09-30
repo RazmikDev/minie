@@ -25,7 +25,7 @@ final class CLIRuntime: Sendable {
             constants: constants
         ))
         policy = SessionPolicy(
-            offline: options.offline,
+            offline: !options.online,
             readOnly: options.readOnly,
             workspaceRoots: [constants.workingDirectory],
             interactive: interactive

@@ -37,29 +37,35 @@ import Testing
         let open = await catalog(interactive)
         #expect(try entry(.readFile, in: open).availability == .available)
         #expect(try entry(.currentTime, in: open).detail == "runs at once")
-        #expect(try entry(.fetchURL, in: open).availability == .approval)
+        #expect(try entry(.fetchURL, in: open).availability == .blocked, "offline by default")
+        #expect(try entry(.fetchURL, in: open).detail == "offline: network access needs --online")
         #expect(try entry(.createFile, in: open).availability == .approval)
         #expect(try entry(.runCommand, in: open).availability == .approval)
+        #expect(try entry(.runCommand, in: open).detail.hasSuffix("others after the user approves them, with the network denied (offline)"))
 
-        let locked = await catalog(SessionPolicy(offline: true, readOnly: true, interactive: true))
-        #expect(try entry(.fetchURL, in: locked).availability == .blocked)
-        #expect(try entry(.fetchURL, in: locked).detail == "--offline forbids network access")
+        let online = await catalog(SessionPolicy(offline: false, interactive: true))
+        #expect(try entry(.fetchURL, in: online).availability == .approval)
+        #expect(try entry(.runCommand, in: online).detail.hasSuffix("others after the user approves them"))
+
+        let locked = await catalog(SessionPolicy(readOnly: true, interactive: true))
         #expect(try entry(.appendText, in: locked).detail == "--read-only forbids changes")
         #expect(try entry(.runCommand, in: locked).availability == .limited)
-        #expect(try entry(.runCommand, in: locked).detail.hasSuffix("others are blocked by --offline and --read-only"))
+        #expect(try entry(.runCommand, in: locked).detail.hasSuffix("others are blocked by --read-only"))
 
-        let unattended = await catalog(SessionPolicy(interactive: false))
+        let unattended = await catalog(SessionPolicy(offline: false, interactive: false))
         #expect(try entry(.moveItem, in: unattended).availability == .blocked)
         #expect(try entry(.fetchURL, in: unattended).availability == .blocked)
         #expect(try entry(.listDirectory, in: unattended).availability == .available)
 
         let unsandboxed = await catalog(interactive, sandbox: false)
-        #expect(try entry(.runCommand, in: unsandboxed).detail == "every program after the user approves it (sandbox-exec is missing)")
+        #expect(try entry(.runCommand, in: unsandboxed).detail == "without sandbox-exec every program needs approval, which offline mode forbids")
+        let unsandboxedOnline = await catalog(SessionPolicy(offline: false, interactive: true), sandbox: false)
+        #expect(try entry(.runCommand, in: unsandboxedOnline).detail == "every program after the user approves it (sandbox-exec is missing)")
     }
 
     /// Availability is the implementation's own: a missing Safari driver blocks open_page, not fetch_url.
     @Test func aToolsOwnAvailabilityDecides() async throws {
-        let catalog = await catalog(interactive, missing: [BrowserPageTool().descriptor.name])
+        let catalog = await catalog(SessionPolicy(offline: false, interactive: true), missing: [BrowserPageTool().descriptor.name])
         #expect(try entry(.openPage, in: catalog).availability == .blocked)
         #expect(try entry(.openPage, in: catalog).detail == "web.browser is missing")
         #expect(try entry(.fetchURL, in: catalog).availability == .approval)
@@ -99,6 +105,6 @@ import Testing
         #expect(calls.prompt.contains("list_tools()"), "the lookup is offered the meta-tool")
         let reply = try #require(model.model.requests.last?.prompt)
         #expect(reply.contains("Minie's tools in this session"))
-        #expect(reply.contains("--offline forbids network access"), "the session's own settings reach the reply")
+        #expect(reply.contains("offline: network access needs --online"), "the session's own settings reach the reply")
     }
 }

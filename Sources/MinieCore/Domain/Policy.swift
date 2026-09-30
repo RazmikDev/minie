@@ -8,7 +8,7 @@ public enum InterfaceKind: String, Hashable, Sendable, Codable {
 /// Effective settings captured at session admission (spec §21). Can only be tightened mid-session.
 public struct SessionPolicy: Hashable, Sendable, Codable {
     public var budget: ExecutionBudget
-    /// No network access at all; otherwise each site is asked for.
+    /// No network access at all, the default; online, each site is asked for.
     public var offline: Bool
     public var readOnly: Bool
     /// Canonical paths of the explicitly selected workspace/documents.
@@ -18,7 +18,7 @@ public struct SessionPolicy: Hashable, Sendable, Codable {
 
     public init(
         budget: ExecutionBudget = .standard,
-        offline: Bool = false,
+        offline: Bool = true,
         readOnly: Bool = false,
         workspaceRoots: [String] = [],
         interactive: Bool = true

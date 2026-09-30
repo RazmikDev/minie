@@ -105,7 +105,7 @@ public struct ToolCatalog: Codable, Sendable, Hashable {
             if !policy.interactive { return (.blocked, "each change needs approval, \(cannotAsk)") }
             return (.approval, "each change after the user approves it" + (tool.changesFiles ? ", and only when the user asks for one" : ""))
         case .external:
-            if policy.offline { return (.blocked, "--offline forbids network access") }
+            if policy.offline { return (.blocked, "offline: network access needs --online") }
             if !policy.interactive { return (.blocked, "each site needs approval, \(cannotAsk)") }
             return (.approval, "each site after the user approves it")
         case .privileged:
@@ -113,18 +113,19 @@ public struct ToolCatalog: Codable, Sendable, Hashable {
         }
     }
 
-    /// Programs: read-only ones run at once in the sandbox; the rest ask first, unless the mode forbids them.
+    /// Programs: read-only ones run at once in the sandbox; the rest ask first, and offline run without the network,
+    /// unless the mode forbids them.
     private static func privileged(policy: SessionPolicy, sandbox: Bool, cannotAsk: String) -> (Availability, String) {
-        let modes = [policy.offline ? "--offline" : nil, policy.readOnly ? "--read-only" : nil].compactMap(\.self).joined(separator: " and ")
         guard sandbox else {
+            let modes = [policy.offline ? "offline mode" : nil, policy.readOnly ? "--read-only" : nil].compactMap(\.self).joined(separator: " and ")
             if !modes.isEmpty { return (.blocked, "without sandbox-exec every program needs approval, which \(modes) forbids") }
             if !policy.interactive { return (.blocked, "without sandbox-exec every program needs approval, \(cannotAsk)") }
             return (.approval, "every program after the user approves it (sandbox-exec is missing)")
         }
         let readOnly = "read-only programs (ls, cat, grep, git status, git log, …) run at once in a sandbox without writes or network"
-        if !modes.isEmpty { return (.limited, "\(readOnly); others are blocked by \(modes)") }
+        if policy.readOnly { return (.limited, "\(readOnly); others are blocked by --read-only") }
         if !policy.interactive { return (.limited, "\(readOnly); others need approval, \(cannotAsk)") }
-        return (.approval, "\(readOnly); others after the user approves them")
+        return (.approval, "\(readOnly); others after the user approves them" + (policy.offline ? ", with the network denied (offline)" : ""))
     }
 
     /// Each family with what it is for, then its tools and how they run, as `list_tools` hands it to the model.

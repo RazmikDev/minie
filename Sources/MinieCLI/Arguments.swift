@@ -7,7 +7,8 @@ enum OutputFormat: String {
 
 struct GlobalOptions {
     var format: OutputFormat = .text
-    var offline = false
+    /// Network access, each site after approval; without it Minie is offline.
+    var online = false
     var readOnly = false
     var nonInteractive = false
 }
@@ -52,8 +53,8 @@ enum ArgumentParser {
                 return (options, .help)
             case "--version":
                 return (options, .version)
-            case "--offline":
-                options.offline = true
+            case "--online":
+                options.online = true
             case "--read-only":
                 options.readOnly = true
             case "--non-interactive":
@@ -98,7 +99,7 @@ enum ArgumentParser {
 
     OPTIONS
       --format text|json                  Output format (default text); json is one final result object
-      --offline                           Forbid all network access
+      --online                            Allow network access, each site after approval (default: offline)
       --read-only                         Forbid changes to files and external state
       --non-interactive                   Never prompt; unapproved operations fail with exit code 3
 

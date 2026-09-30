@@ -185,8 +185,9 @@ enum CommandRun {
         return parts.joined(separator: " ")
     }
 
-    /// Runs `spec`. A command authorized without privileged execution always runs inside the sandbox, whatever
-    /// the assessment says now: the approval, not a second look, decides how much it may do.
+    /// Runs `spec`. A command authorized without privileged execution always runs inside the read-only sandbox,
+    /// whatever the assessment says now: the approval, not a second look, decides how much it may do. An approved
+    /// command in offline mode runs with the network denied.
     static func run(
         _ spec: ProcessSpec,
         label: String,
@@ -203,7 +204,12 @@ enum CommandRun {
                 throw TaskFailure(.toolUnavailable, "The read-only sandbox (sandbox-exec) is not available.")
             }
             spec.environment.merge(assessment.environment) { _, new in new }
-            spec = CommandSandbox.wrap(spec)
+            spec = CommandSandbox.wrap(spec, .readOnly)
+        } else if context.policy.offline {
+            guard CommandSandbox.isAvailable else {
+                throw TaskFailure(.permissionDenied, "Offline mode cannot run this command: the sandbox (sandbox-exec) that keeps it off the network is not available.")
+            }
+            spec = CommandSandbox.wrap(spec, .offline)
         }
         // Output is captured for the model, never streamed to the screen.
         let output = try await ProcessRunner.run(spec)

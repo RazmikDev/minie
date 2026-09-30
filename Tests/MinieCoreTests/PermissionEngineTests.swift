@@ -25,6 +25,14 @@ import Testing
         guard case .deny = engine.evaluate(request(.unknown()), policy: policy, grants: [grant]) else { Issue.record("expected deny"); return }
     }
 
+    /// Execution the OS keeps off the network is asked for offline, like any other.
+    @Test func offlineAsksForNetworkConfinedExecution() {
+        #expect(engine.evaluate(request(.unknown(networkConfinable: true)), policy: SessionPolicy(offline: true), grants: []) == .ask)
+        guard case .deny = engine.evaluate(request(.unknown(networkConfinable: true)), policy: SessionPolicy(readOnly: true), grants: []) else {
+            Issue.record("read-only still forbids it"); return
+        }
+    }
+
     @Test func readOnlyForbidsMutationAndShell() {
         let policy = SessionPolicy(readOnly: true)
         let grant = PermissionGrant(toolName: "*", effects: [.localMutation, .privilegedExecution], pathScopes: ["/"], lifetime: .session)
@@ -35,8 +43,10 @@ import Testing
         }
     }
 
-    @Test func askByDefaultForNetwork() {
-        #expect(engine.evaluate(request(ToolEffects(effects: .externalRetrieval, hosts: ["example.com"])), policy: SessionPolicy(), grants: []) == .ask)
+    @Test func offlineByDefaultAndOnlineAsksForNetwork() {
+        let fetch = request(ToolEffects(effects: .externalRetrieval, hosts: ["example.com"]))
+        guard case .deny = engine.evaluate(fetch, policy: SessionPolicy(), grants: []) else { Issue.record("expected offline by default"); return }
+        #expect(engine.evaluate(fetch, policy: SessionPolicy(offline: false), grants: []) == .ask)
     }
 
     @Test func grantsBindToolEffectsScopeAndArguments() {
