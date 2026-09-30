@@ -1,6 +1,6 @@
 # Deployment
 
-**Status (2026-09-29):** no pipeline yet. Local install only; distribution is Phase 0 item 0.12 (open) and Phase 4 of the implementation plan. The release-configuration build below is not yet verified.
+**Status (2026-09-30):** no pipeline yet. Local install only; signed distribution is still open (spec §24, §28 Phase 4). The release-configuration build below is not yet verified.
 
 ## Local install
 
