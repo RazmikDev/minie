@@ -17,7 +17,7 @@ import Testing
     }
 }
 
-@Suite struct TaskGraphTests {
+@Suite struct ChildAdmissionTests {
     let budget = ExecutionBudget.standard
 
     func spec(_ key: String) -> TaskSpec {
@@ -25,17 +25,17 @@ import Testing
     }
 
     @Test func rejectsEmptyAndDuplicateKeys() {
-        #expect(throws: TaskFailure.self) { try TaskGraph.validateGroup([spec("")], parentDepth: 0, budget: budget) }
-        #expect(throws: TaskFailure.self) { try TaskGraph.validateGroup([spec("a"), spec("a")], parentDepth: 0, budget: budget) }
-        #expect(throws: Never.self) { try TaskGraph.validateGroup([spec("a"), spec("b")], parentDepth: 0, budget: budget) }
+        #expect(throws: TaskFailure.self) { try ChildAdmission.check([spec("")], parentDepth: 0, budget: budget) }
+        #expect(throws: TaskFailure.self) { try ChildAdmission.check([spec("a"), spec("a")], parentDepth: 0, budget: budget) }
+        #expect(throws: Never.self) { try ChildAdmission.check([spec("a"), spec("b")], parentDepth: 0, budget: budget) }
     }
 
     @Test func enforcesDepthAndFanOut() {
-        #expect(throws: TaskFailure.self) { try TaskGraph.validateGroup([spec("a")], parentDepth: 4, budget: budget) }
+        #expect(throws: TaskFailure.self) { try ChildAdmission.check([spec("a")], parentDepth: 4, budget: budget) }
         let nine = (0 ..< 9).map { spec("t\($0)") }
-        #expect(throws: TaskFailure.self) { try TaskGraph.validateGroup(nine, parentDepth: 0, budget: budget) }
+        #expect(throws: TaskFailure.self) { try ChildAdmission.check(nine, parentDepth: 0, budget: budget) }
         #expect(throws: TaskFailure.self) {
-            try TaskGraph.validateGroup([spec("x")], parentDepth: 0, budget: budget, existingChildren: 8)
+            try ChildAdmission.check([spec("x")], parentDepth: 0, budget: budget, existingChildren: 8)
         }
     }
 }

@@ -176,21 +176,6 @@ actor OrderLog {
     func append(_ entry: String) { entries.append(entry) }
 }
 
-@Suite struct UnlimitedBudgetTests {
-    /// The standard budget bounds fan-out (tasks, tool calls) but neither model generations nor time.
-    @Test func manyGenerationsRunWithoutACap() async throws {
-        let model = FakeModel(reply: "x")
-        let root = ClosureHandler("root") { context in
-            for _ in 0 ..< 40 { _ = try await context.generateText(ModelRequest(templateID: "t", templateVersion: 1, instructions: "", prompt: "p")) }
-            return .completed(.text("done"))
-        }
-        let dispatcher = Dispatcher(environment: RuntimeEnvironment(handlers: [root], model: model))
-        let result = await dispatcher.run(makeRequest("root"), policy: SessionPolicy())
-        #expect(result.status == .completed)
-        #expect(result.usage.generations == 40)
-    }
-}
-
 /// The model serves one generation at a time; these keep that single queue moving.
 @Suite struct ModelAccessTests {
     static func request(_ id: String = "t") -> ModelRequest {

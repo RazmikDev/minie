@@ -9,7 +9,7 @@ extension Dispatcher {
         }
         guard !session.isCancelled, !Task.isCancelled else { throw CancellationError() }
         let existing = session.childrenByParent[parentID]?.count ?? 0
-        try TaskGraph.validateGroup(specs, parentDepth: parent.depth, budget: session.ledger.limits, existingChildren: existing)
+        try ChildAdmission.check(specs, parentDepth: parent.depth, budget: session.ledger.limits, existingChildren: existing)
         guard !specs.isEmpty else { return [:] }
         try session.ledger.reserveTasks(specs.count)
 

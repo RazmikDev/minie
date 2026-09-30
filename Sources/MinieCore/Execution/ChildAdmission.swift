@@ -2,8 +2,8 @@ import Foundation
 
 /// Admission rules for a group of children (spec §11.1): the tree stays within the session's depth and fan-out, and
 /// every child's result comes back under its own key.
-public enum TaskGraph {
-    public static func validateGroup(_ specs: [TaskSpec], parentDepth: Int, budget: ExecutionBudget, existingChildren: Int = 0) throws(TaskFailure) {
+public enum ChildAdmission {
+    public static func check(_ specs: [TaskSpec], parentDepth: Int, budget: ExecutionBudget, existingChildren: Int = 0) throws(TaskFailure) {
         guard !specs.isEmpty else { return }
         guard parentDepth + 1 <= budget.maxDepth else {
             throw TaskFailure(.budgetExceeded, "Maximum task depth \(budget.maxDepth) would be exceeded.", details: ["limit": "depth"])
