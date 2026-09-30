@@ -74,6 +74,27 @@ swift test                      # fakes stand in for the model; no Apple Intelli
 swift test --sanitize=thread
 ```
 
+### Golden scenarios
+
+`minie-eval` runs a fixed set of scenarios end to end against the real on-device model: file operations (create,
+rename, update, move, a denied change), Git (history, uncommitted changes, a commit) and extraction (summarizing
+notes, explaining logic in a repository). Each builds its folder, runs the `minie` binary in a terminal of its own,
+answers its approval prompts, and checks what changed on disk and in Git, what was cited and which facts the reply
+names — never its wording. They are declared once, in `Sources/MinieEval/Scenarios.swift`.
+
+```sh
+swift build
+.build/debug/minie-eval list
+.build/debug/minie-eval run                    # all; or name scenarios or a group: run git files-create
+.build/debug/minie-eval run --runs 5 git       # how often each passes, for a model that is not deterministic
+```
+
+The same scenarios record the promo clips with [VHS](https://github.com/charmbracelet/vhs) (`brew install vhs`):
+
+```sh
+.build/debug/minie-eval tape git-commit > git-commit.tape && vhs git-commit.tape   # writes git-commit.gif
+```
+
 | Module | Holds |
 |---|---|
 | `MinieCore` | Domain types, the dispatcher, permissions, events; Foundation only |
@@ -82,6 +103,7 @@ swift test --sanitize=thread
 | `MinieActors` | Chat, thinker, worker, tools selector and extractor, and the messages between them |
 | `MinieCLI` | The `minie` executable |
 | `MinieTesting` | Fake model, tools and clock for tests |
+| `MinieEval` | The golden scenarios and `minie-eval`; drives the built binary, imports no Minie module |
 
 Design decisions are recorded as ADRs in [Documentation/decisions](Documentation/decisions); the product
 specification is [Documentation/spec.md](Documentation/spec.md). A change that alters a decision comes with a new ADR.

@@ -17,6 +17,7 @@ let package = Package(
     products: [
         .library(name: "MinieCore", targets: ["MinieCore"]),
         .executable(name: "minie", targets: ["MinieCLI"]),
+        .executable(name: "minie-eval", targets: ["MinieEval"]),
     ],
     targets: [
         .target(name: "MinieCore"),
@@ -29,6 +30,9 @@ let package = Package(
             name: "MinieCLI",
             dependencies: ["MinieCore", "MinieModels", "MinieTools", "MinieActors"]
         ),
+        // Golden scenarios run end to end against the real model, and recorded for the promo. It drives the built
+        // `minie` binary as a person would, so it depends on no Minie module.
+        .executableTarget(name: "MinieEval"),
         .target(
             name: "MinieTesting",
             dependencies: ["MinieCore"],
