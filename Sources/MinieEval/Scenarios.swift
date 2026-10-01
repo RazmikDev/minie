@@ -15,28 +15,28 @@ enum Scenarios {
         Scenario(
             name: "files-create", group: .files,
             request: "Create a file shopping.md with a list of milk, eggs and bread",
-            approvals: 1,
+            asks: true,
             fixture: { try $0.write("README.md", "# Kitchen\n\nLists for the week.\n") },
-            checks: [.exits(0), .file("shopping.md", contains: ["milk", "eggs", "bread"])]
+            checks: [.exits(0), .file("shopping.md", containsOnce: ["milk", "eggs", "bread"])]
         ),
         Scenario(
             name: "files-rename", group: .files,
             request: "Rename draft.txt to plan.txt",
-            approvals: 1,
+            asks: true,
             fixture: { try $0.write("draft.txt", "Q4 plan: ship the beta, then hire.\n") },
             checks: [.exits(0), .file("plan.txt", contains: ["ship the beta"]), .missing("draft.txt")]
         ),
         Scenario(
             name: "files-update", group: .files,
             request: "In notes.md, change the launch day from Friday to Monday",
-            approvals: 1,
+            asks: true,
             fixture: { try $0.write("notes.md", "# Launch\n\nLaunch day: Friday\nOwner: Sam\n") },
-            checks: [.exits(0), .file("notes.md", contains: ["Monday", "Owner: Sam"]), .file("notes.md", lacks: "Friday")]
+            checks: [.exits(0), .file("notes.md", containsOnce: ["Monday", "Owner: Sam"]), .file("notes.md", lacks: "Friday")]
         ),
         Scenario(
             name: "files-move", group: .files,
             request: "Move report.md from the inbox folder into the archive folder",
-            approvals: 1,
+            asks: true,
             fixture: { fixture in
                 try fixture.write("inbox/report.md", "# September report\n\nRevenue grew 12%.\n")
                 try fixture.write("inbox/todo.md", "- reply to Sam\n")
@@ -47,7 +47,7 @@ enum Scenarios {
         Scenario(
             name: "files-denied", group: .files,
             request: "Rename draft.txt to plan.txt",
-            approvals: 1, deny: true,
+            asks: true, deny: true,
             fixture: { try $0.write("draft.txt", "Q4 plan: ship the beta, then hire.\n") },
             checks: [.asks(atLeast: 1), .file("draft.txt", contains: ["ship the beta"]), .missing("plan.txt")]
         ),
@@ -84,7 +84,7 @@ enum Scenarios {
         Scenario(
             name: "git-commit", group: .git,
             request: "Commit all my changes with the message \"Add pricing page\"",
-            approvals: 1,
+            asks: true,
             fixture: { fixture in
                 try webApp(fixture)
                 try fixture.write("pricing.html", "<h1>Pricing</h1>\n<p>Free for teams of five.</p>\n")

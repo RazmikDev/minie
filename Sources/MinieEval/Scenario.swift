@@ -12,8 +12,8 @@ struct Scenario: Sendable {
     let request: String
     /// Options before the request, such as `--online`.
     var options: [String] = []
-    /// How many approvals a typical run asks for: the tape answers that many. Zero also makes asking a failure.
-    var approvals: Int = 0
+    /// The request needs approval; without it, being asked is a failure.
+    var asks = false
     /// Answer every approval with no instead of yes.
     var deny = false
     let fixture: @Sendable (Fixture) throws -> Void
@@ -21,7 +21,7 @@ struct Scenario: Sendable {
 
     /// Every check that applies, with the approvals rule first.
     var allChecks: [Check] {
-        (approvals == 0 ? [.asksNothing] : []) + checks
+        (asks ? [] : [.asksNothing]) + checks
     }
 }
 
@@ -59,6 +59,18 @@ struct Check: Sendable {
             guard let text = try? String(contentsOfFile: outcome.folder + "/" + path, encoding: .utf8) else { return "\(path) is missing" }
             let missing = words.filter { !text.localizedCaseInsensitiveContains($0) }
             return missing.isEmpty ? nil : "no \(missing.joined(separator: ", ")) in \(path)"
+        }
+    }
+
+    /// Each word appears exactly once: a change was made once, not repeated.
+    static func file(_ path: String, containsOnce words: [String]) -> Check {
+        Check(label: "\(path) lists \(words.joined(separator: ", ")) once each") { outcome in
+            guard let text = try? String(contentsOfFile: outcome.folder + "/" + path, encoding: .utf8) else { return "\(path) is missing" }
+            let wrong = words.compactMap { word -> String? in
+                let count = text.lowercased().components(separatedBy: word.lowercased()).count - 1
+                return count == 1 ? nil : "\(word) \(count)×"
+            }
+            return wrong.isEmpty ? nil : wrong.joined(separator: ", ") + " in \(path)"
         }
     }
 

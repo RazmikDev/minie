@@ -12,6 +12,8 @@ USAGE
       --verbose                        Show minie's terminal output for failed runs
   minie-eval setup NAME [FOLDER]       Build a scenario's folder and print its path
   minie-eval tape NAME [OUTPUT]        Print a VHS tape that records the scenario (OUTPUT default NAME.gif)
+  minie-eval drive y|n COMMAND ...     Run COMMAND in a terminal, answering each approval after a pause
+                                       (what the tapes use, so a recording answers however many are asked)
 
 Build first with `swift build`; `run` needs Apple Intelligence.
 """
@@ -116,6 +118,14 @@ do {
     case "tape":
         guard let name = arguments.first, let scenario = Scenarios.named(name) else { throw EvalError("tape needs a scenario name") }
         print(Tape.render(scenario, evaluator: evaluator, binaries: binaries, output: arguments.dropFirst().first ?? "\(name).gif"))
+    case "drive":
+        guard arguments.count >= 2, ["y", "n"].contains(arguments[0]) else { throw EvalError("drive needs y or n and a command") }
+        var size = winsize()
+        let columns = ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col > 0 ? Int(size.ws_col) : 100
+        let run = try await PseudoTerminal.run(Array(arguments.dropFirst()), environment: ["COLUMNS": String(columns)], answer: arguments[0], pause: .milliseconds(1500)) { chunk in
+            FileHandle.standardOutput.write(Data(chunk.utf8))
+        }
+        exit(run.status)
     case "help", "-h", "--help":
         print(usage)
     default:
