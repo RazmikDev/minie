@@ -1,6 +1,6 @@
 # Deployment
 
-**Status (2026-09-30):** no pipeline yet. Local install only; signed distribution is still open (spec §24, §28 Phase 4). The release-configuration build below is not yet verified.
+**Status (2026-10-12):** no pipeline yet. Local install only; signed distribution is still open (spec §24, §28 Phase 4).
 
 ## Local install
 
@@ -13,7 +13,7 @@ install -m 755 .build/release/minie ~/.local/bin/minie   # or /usr/local/bin wit
 minie doctor
 ```
 
-- The binary is self-contained: no bundled resources and no state of its own on disk (ADR-0013). A `minie.sqlite` left in `~/Library/Application Support/Minie/` by earlier builds is no longer read and can be deleted.
+- The binary is self-contained: no bundled resources and no state of its own on disk (ADR-0013).
 - The linker ad-hoc signs the binary; `minie doctor` reports "ad-hoc signed (development build)". Phase 0.6 showed this reaches the on-device model from Terminal without an app bundle.
 
 ## Distribution (TODO)
