@@ -4,6 +4,8 @@ A local-first assistant for the Mac terminal, running on Apple's on-device langu
 nothing you ask leaves your machine, and there is no cloud fallback. With `--online` it can read web pages, each site
 after you approve it.
 
+![Minie renames a file after asking for approval](Documentation/media/files-rename.gif)
+
 ```sh
 minie                                  # interactive chat
 minie "Summarize README.md"            # one request, then exit
