@@ -1,8 +1,11 @@
 # Minie
 
-A local-first assistant for the Mac terminal, running on Apple's on-device language model. It is offline by default:
-nothing you ask leaves your machine, and there is no cloud fallback. With `--online` it can read web pages, each site
-after you approve it.
+Minie is an experimental agent harness for exploring how much Apple's built-in language models can do on device.
+It splits tasks into focused steps and tests that strategy on everyday Mac terminal work, such as finding a file,
+explaining a Git diff, or making a requested edit.
+
+The terminal assistant uses Apple's on-device model by default.
+It runs offline by default and has no cloud fallback. With `--online`, it can read web pages after you approve each site.
 
 ![Minie renames a file after asking for approval](Documentation/media/files-rename.gif)
 

@@ -18,7 +18,7 @@ Implement in this order: release scope (ยง27), domain and execution contracts (ย
 
 ## 1. Product Summary
 
-Minie is an instant, local-first AI assistant for Apple devices.
+Minie is an experimental agent harness for Apple's built-in language models. The local-first assistant on the Mac gives the project a way to test which strategies help these models complete everyday tasks reliably. The current strategy divides a request into focused steps for planning, tool use, and interpreting results, and evaluates how well they work together on repeatable terminal tasks.
 
 On macOS, Minie is available through:
 
