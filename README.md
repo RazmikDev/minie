@@ -72,7 +72,19 @@ Early and in active development. Not built yet:
 ```sh
 swift build
 swift test                      # fakes stand in for the model; no Apple Intelligence needed
+swift test --filter CoreBehaviorEval   # the short eval suite; also part of swift test
 swift test --sanitize=thread
+```
+
+### Fast evals
+
+`CoreBehaviorEval` is eleven scripted cases: a question that needs no files, reading and citing a file, creating a
+file only after approval, a declined change, non-interactive and read-only blocks, an offline download refusal, a
+read-only search, a prohibited command, and a file that tries to point at a secret outside the folder. The model is
+a fake, so this needs no Apple Intelligence and no credentials. It is part of `swift test`.
+
+```sh
+swift test --filter CoreBehaviorEval
 ```
 
 ### Golden scenarios

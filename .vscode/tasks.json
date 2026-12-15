@@ -17,6 +17,13 @@
             "problemMatcher": ["$swiftc"]
         },
         {
+            "label": "minie: eval",
+            "type": "shell",
+            "command": "swift test --filter CoreBehaviorEval",
+            "group": "test",
+            "problemMatcher": ["$swiftc"]
+        },
+        {
             "label": "minie: test (thread sanitizer)",
             "type": "shell",
             "command": "swift test --sanitize=thread",
