@@ -15,7 +15,9 @@ USAGE
   minie-eval drive y|n COMMAND ...     Run COMMAND in a terminal, answering each approval after a pause
                                        (what the tapes use, so a recording answers however many are asked)
 
-Build first with `swift build`; `run` needs Apple Intelligence.
+Build first with `swift build`; `run` needs Apple Intelligence on this Mac.
+Without it, `run` fails when minie cannot reach the on-device model (`minie doctor` says why).
+The fast checks, which use a scripted model and need no credentials, are `swift test --filter CoreBehaviorEval`.
 """
 
 enum Mark {

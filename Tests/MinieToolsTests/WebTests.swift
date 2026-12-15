@@ -7,6 +7,10 @@ import Testing
 @testable import MinieActors
 
 @Suite struct WebAddressTests {
+    @Test func userAgentCarriesTheReleaseVersion() {
+        #expect(URLSessionTransport.userAgent == "Minie/\(MinieRelease.version) (on-device assistant for macOS)")
+    }
+
     @Test func bareAddressesGetHTTPSAndOnlyWebSchemesPass() throws {
         #expect(try WebAddress.parse("example.com/docs").absoluteString == "https://example.com/docs")
         #expect(try WebAddress.parse(" <https://example.com/a?b=1> ").absoluteString == "https://example.com/a?b=1")
