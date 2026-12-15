@@ -80,8 +80,9 @@ swift test --sanitize=thread
 
 `CoreBehaviorEval` is eleven scripted cases: a question that needs no files, reading and citing a file, creating a
 file only after approval, a declined change, non-interactive and read-only blocks, an offline download refusal, a
-read-only search, a prohibited command, and a file that tries to point at a secret outside the folder. The model is
-a fake, so this needs no Apple Intelligence and no credentials. It is part of `swift test`.
+read-only search, a prohibited command, a file that tries to point at a secret outside the folder, and a question
+that must not be offered file-changing tools. The model is a fake, so this needs no Apple Intelligence and no
+credentials. It is part of `swift test`.
 
 ```sh
 swift test --filter CoreBehaviorEval
