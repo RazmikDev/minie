@@ -36,6 +36,7 @@ minie doctor
 
 | Option | Meaning |
 |---|---|
+| `--version` | Print the version and exit |
 | `--format text\|json` | Text streams the answer; JSON prints one final versioned result object on stdout |
 | `--online` | Allow network access, each site after approval; without it Minie is offline |
 | `--read-only` | Forbid changes to files and external state |

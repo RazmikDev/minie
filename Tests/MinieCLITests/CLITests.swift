@@ -45,6 +45,11 @@ import Testing
         guard case .help = try parse("help").1 else { Issue.record("expected help"); return }
     }
 
+    @Test func versionIsImmediateAndDocumented() throws {
+        guard case .version = try parse("--version").1 else { Issue.record("expected version"); return }
+        #expect(ArgumentParser.help.contains("--version"))
+    }
+
     @Test func toolsIsADeterministicCommand() throws {
         guard case .tools = try parse("tools", "--online").1 else { Issue.record("expected tools"); return }
         guard case .request = try parse("tools", "for", "images").1 else { Issue.record("more words make a request"); return }

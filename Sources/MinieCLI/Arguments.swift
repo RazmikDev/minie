@@ -99,6 +99,7 @@ enum ArgumentParser {
 
     OPTIONS
       --format text|json                  Output format (default text); json is one final result object
+      --version                           Print the version and exit
       --online                            Allow network access, each site after approval (default: offline)
       --read-only                         Forbid changes to files and external state
       --non-interactive                   Never prompt; unapproved operations fail with exit code 3
