@@ -150,7 +150,7 @@ public struct FetchURLTool: MinieTool {
 /// The real transport: an ephemeral `URLSession` without cookies, cache or credentials; addresses checked against
 /// the private-network rule before connecting and on every redirect.
 public struct URLSessionTransport: HTTPTransport {
-    public static let userAgent = "Minie/0.1 (on-device assistant for macOS)"
+    public static let userAgent = "Minie/\(MinieRelease.version) (on-device assistant for macOS)"
     public static let maxRedirects = 5
 
     public init() {}
