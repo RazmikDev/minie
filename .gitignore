@@ -4,3 +4,8 @@
 DerivedData/
 .DS_Store
 .claude/worktrees/
+
+# Generated outside the source package: VHS tapes (`minie-eval tape`) and the notarization zip.
+*.tape
+*.gif
+minie.zip
