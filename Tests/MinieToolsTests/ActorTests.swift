@@ -177,6 +177,7 @@ final class StepModel: Sendable {
             case "worker.extract": .structured(["relevant": true, "facts": [["fact": "condensed fact", "line": 1]]])
             case "worker.plan": .structured(["subtasks": []])
             case "worker.content": .text([content])
+            case "think.file": .structured(["action": .string(changes || decide?["changes_mac"] == .bool(true) ? "change" : "lookup")])
             case "think.decide": .structured(decide ?? ["needs": "", "known": "", "missing": "", "changes_mac": .bool(changes), "action": .string(needsFiles ? "worker" : "respond"), "goal": .string(brief)])
             default: .text(["answer"])
             }
@@ -288,6 +289,36 @@ final class StepModel: Sendable {
         let model = StepModel(Array(repeating: StepModel.step("file_info", "a.txt"), count: 3))
         let result = await ask("how big is the file a.txt", in: workspace, model: model)
         #expect(result.warnings.contains { $0.code == "workerStopped" && $0.message.contains("repeated") })
+    }
+
+    @Test(arguments: [
+        StepModel.round(),
+        StepModel.step("run_command"), // Missing required command arguments.
+        ["action": "split", "subtasks": []] as JSONValue,
+    ])
+    func emptyWorkerActionGetsACorrectionAndCanListFiles(empty: JSONValue) async throws {
+        let workspace = try Workspace()
+        try workspace.write("boarding pass.txt", "sample")
+        let model = StepModel([empty, StepModel.step("list_directory", ".")])
+        let result = await ask("List the files in this folder.", in: workspace, model: model)
+        let steps = model.model.requests.filter { $0.templateID == "worker.step" }
+        try #require(steps.count == 3)
+        #expect(steps[1].prompt.contains("The previous step did no work"))
+        #expect(!steps[2].prompt.contains("The previous step did no work"))
+        // The worker has both its orientation and the listing it explicitly requested on retry.
+        #expect(steps[2].prompt.components(separatedBy: "list_directory(.)").count == 3)
+        #expect(result.output?.decoded(Reply.self)?.reply.split(separator: "\n").last == "boarding pass.txt")
+        #expect(!result.warnings.contains { $0.code == "workerStopped" })
+    }
+
+    @Test func twoConsecutiveEmptyCallsStopAndKeepEarlierFindings() async throws {
+        let workspace = try Workspace()
+        try workspace.write("notes.md", "Launch is on Friday.")
+        let model = StepModel([StepModel.step("read_file", "notes.md"), StepModel.round(), StepModel.round()])
+        let result = await ask("When is the launch according to notes.md?", in: workspace, model: model)
+        #expect(model.model.requests.filter { $0.templateID == "worker.step" }.count == 3)
+        #expect(result.warnings.contains { $0.code == "workerStopped" && $0.message.contains("on retry") })
+        #expect(result.output?.decoded(Reply.self)?.report?.findings.contains { $0.text.contains("Launch is on Friday.") } == true)
     }
 
     @Test func inventedPathsAreRepairedWithoutPrompting() async throws {

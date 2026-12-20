@@ -21,7 +21,8 @@ enum ObservationText {
 
     /// A line number in a `read_file` query ("from line 120", "120").
     static func startLine(in query: String) -> Int? {
-        guard let match = query.range(of: #"\d+"#, options: .regularExpression), let line = Int(query[match]), line > 1 else { return nil }
+        guard let match = query.lowercased().wholeMatch(of: #/\s*(?:(?:from\s+)?line\s+|startline=)?([0-9]+)\s*/#),
+              let line = Int(match.1), line > 1 else { return nil }
         return line
     }
 

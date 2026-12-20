@@ -24,6 +24,16 @@ import Testing
         guard case .request("summarize README.md") = command else { Issue.record("expected request"); return }
     }
 
+    @Test func selectsALocalOllamaTagForChatOrDoctor() throws {
+        #expect(try parse().0.ollamaModel == nil)
+        let (options, command) = try parse("--model", "gpt-oss:20b")
+        #expect(options.ollamaModel == "gpt-oss:20b")
+        guard case .chat = command else { Issue.record("expected chat"); return }
+        guard case .doctor = try parse("doctor", "--model", "gpt-oss:20b").1 else { Issue.record("expected doctor"); return }
+        #expect(throws: UsageError.self) { try parse("--model") }
+        #expect(throws: UsageError.self) { try parse("--model", "--online") }
+    }
+
     @Test func invalidOptionsAreUsageErrors() {
         for removed in ["markdown", "jsonl", "xml"] {
             #expect(throws: UsageError.self) { try parse("--format", removed, "hi") }

@@ -7,6 +7,7 @@ enum OutputFormat: String {
 
 struct GlobalOptions {
     var format: OutputFormat = .text
+    var ollamaModel: String?
     /// Network access, each site after approval; without it Minie is offline.
     var online = false
     var readOnly = false
@@ -59,6 +60,13 @@ enum ArgumentParser {
                 options.readOnly = true
             case "--non-interactive":
                 options.nonInteractive = true
+            case "--model":
+                guard index < arguments.count, !arguments[index].hasPrefix("-"),
+                      !arguments[index].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw UsageError(description: "--model requires a local model tag from 'ollama list'")
+                }
+                options.ollamaModel = arguments[index]
+                index += 1
             case "--format":
                 guard index < arguments.count else { throw UsageError(description: "--format requires a value") }
                 guard let format = OutputFormat(rawValue: arguments[index]) else {
@@ -85,7 +93,7 @@ enum ArgumentParser {
     }
 
     static let help = """
-    minie — instant, local-first assistant using the on-device Apple model
+    minie — instant, local-first assistant using Apple Intelligence or local Ollama
 
     USAGE
       minie                               Interactive chat: a multi-turn conversation that shows how much of the
@@ -99,6 +107,7 @@ enum ArgumentParser {
 
     OPTIONS
       --format text|json                  Output format (default text); json is one final result object
+      --model TAG                         Use an installed Ollama model (default: Apple on-device model)
       --online                            Allow network access, each site after approval (default: offline)
       --read-only                         Forbid changes to files and external state
       --non-interactive                   Never prompt; unapproved operations fail with exit code 3

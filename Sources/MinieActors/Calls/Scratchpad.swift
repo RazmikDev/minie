@@ -18,7 +18,7 @@ struct Observation {
     /// Default source for facts from this observation (a path or tool name).
     var source: String?
     var failed = false
-    /// Failed for lack of permission: the answer is then partial (spec §18.1). Other problems are reported only.
+    /// Permission refusal or a failed file change. Stop dependent actions and report a partial result.
     var blocked = false
     /// Changes and problems reported by a sub-worker.
     var changes: [String] = []
@@ -63,6 +63,7 @@ struct Scratchpad {
     private(set) var observations: [Observation] = []
     private(set) var sources: [SourceReference] = []
     private(set) var warnings: [TaskWarning] = []
+    private var stopReason: String?
     private var seen: Set<String> = []
     /// Calls that failed or exited non-zero: repeating one unchanged cannot help, so it goes back to the model.
     private var failures: Set<String> = []
@@ -96,7 +97,7 @@ struct Scratchpad {
             if observed.failed { failures.insert(call.dedupeKey) }
         case .failure(let failure):
             failures.insert(call.dedupeKey)
-            let blocked = failure.code == .permissionRequired || failure.code == .permissionDenied
+            let blocked = failure.code == .permissionRequired || failure.code == .permissionDenied || call.tool.changesFiles
             observations.append(Observation(origin: .call(call), text: "Not available: \(failure.message)", thought: thought, failed: true, blocked: blocked))
             warnings.append(TaskWarning(failure.code.rawValue, failure.message))
         }
@@ -112,6 +113,7 @@ struct Scratchpad {
 
     /// Every early stop is a warning, never silent.
     mutating func stop(_ reason: String) {
+        stopReason = reason
         warn("workerStopped", "Stopped gathering information early: \(reason)")
     }
 
@@ -153,7 +155,7 @@ struct Scratchpad {
     /// Builds the worker's report deterministically: condensed facts as they are, small raw outputs as one clipped
     /// finding, changes, commands and problems as their own records. Distilled facts (extractors, sub-workers) rank
     /// before raw clipped outputs, so a bounded rendering keeps what was actually found rather than the listing.
-    func report(conclusion: String?, keepGrounding: Bool) -> WorkReport {
+    func report(conclusion: String?, keepGrounding: Bool, listingRequest: String? = nil) -> WorkReport {
         var distilled: [Finding] = []
         var findings: [Finding] = []
         var grounding: [Finding] = []
@@ -195,11 +197,33 @@ struct Scratchpad {
             }
         }
         findings = distilled + findings
-        if keepGrounding || (findings.isEmpty && changes.isEmpty && commands.isEmpty) { findings += grounding }
+        // The orientation listing alone cannot answer a task whose worker stopped before its first step.
+        if keepGrounding || (stopReason == nil && findings.isEmpty && changes.isEmpty && commands.isEmpty) {
+            findings += grounding
+        }
+        if let stopReason { problems.append(stopReason) }
         let blocked = observations.contains { $0.blocked }
         let empty = findings.isEmpty && changes.isEmpty && commands.isEmpty && (conclusion ?? "").isEmpty
         let status: WorkReport.Status = blocked ? .partial : (empty ? .failed : .done)
-        return WorkReport(status: status, conclusion: conclusion, findings: findings, changes: changes, commands: commands, problems: problems)
+        var report = WorkReport(status: status, conclusion: conclusion, findings: findings, changes: changes, commands: commands, problems: problems)
+        // Only present a completed, unfiltered listing verbatim. The wording affects presentation
+        // after the tool has run, never the thinker's decision or which calls are executed.
+        if let listingRequest, status == .done {
+            report.directoryListing = currentDirectoryListing(for: listingRequest)
+        }
+        return report
+    }
+
+    private func currentDirectoryListing(for message: String) -> String? {
+        guard let listing = observations.last, listing.source == ".", listing.facts == nil,
+              observations.allSatisfy({ !$0.failed && $0.call?.tool == .listDirectory && $0.call?.path == "." })
+        else { return nil }
+        // A stop after a successful explicit lookup (e.g. the model repeated it) does not undo the result.
+        // If the worker stopped after orientation alone it has no answer.
+        guard !listing.grounding || stopReason == nil else { return nil }
+        let plainListing = #"^(?:please\s+)?(?:list|show)(?:\s+me)?\s+(?:the\s+)?(?:files|entries|contents)\s+(?:(?:in|of)\s+(?:this|the current)\s+(?:folder|directory)|here)[.!?]?$"#
+        guard message.trimmed.range(of: plainListing, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        return listing.text
     }
 
     /// What is known so far, as record lines for a planning or writing prompt.

@@ -36,7 +36,8 @@ struct Grounding {
     func run(goal: String, into scratchpad: inout Scratchpad) async {
         // Deterministic first observation: the small model invents paths far less when it sees real names.
         let orientation = ToolCall(tool: .listDirectory, path: Self.knownFolder(in: goal) ?? ".")
-        _ = scratchpad.admit(orientation)
+        // A worker may explicitly fetch the same directory with its full tool budget.
+        // The shorter orientation should not consume that first model-directed call.
         scratchpad.record(orientation, await tools.attempt(orientation, limit: min(1_500, observationBudget / 4)), grounding: true)
 
         var definition: Definition?

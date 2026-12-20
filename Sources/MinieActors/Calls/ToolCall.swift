@@ -27,20 +27,19 @@ struct ToolCall: Codable, Sendable, Hashable {
         self.content = content
     }
 
-    /// Trimmed arguments with `.` for an empty path, or nil when the tool lacks what it needs (a command, a
-    /// destination, text to find) and the call cannot run.
+    /// Only lookups and commands may default to the current folder. A file change needs an explicit target.
     func validated() -> ToolCall? {
         var call = self
         call.path = path.trimmed
         call.query = query.trimmed
         call.destination = destination.trimmed
         call.command = command.filter { !$0.isEmpty }
+        if tool.changesFiles && (call.path.isEmpty || call.path == ".") { return nil }
         switch tool {
         case .runCommand where call.command.isEmpty: return nil
         case .fetchURL where call.query.isEmpty, .openPage where call.query.isEmpty: return nil
         case .moveItem where call.destination.isEmpty, .copyItem where call.destination.isEmpty: return nil
-        case .createFile where call.path.isEmpty, .createFolder where call.path.isEmpty, .replaceText where call.query.isEmpty: return nil
-        case .appendText where call.path.isEmpty || call.content.isEmpty: return nil
+        case .replaceText where call.query.isEmpty, .appendText where call.content.isEmpty: return nil
         default: break
         }
         if call.path.isEmpty { call.path = "." }

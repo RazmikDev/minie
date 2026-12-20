@@ -18,6 +18,9 @@ struct CallVetting {
     /// The chat's tools path: nothing may need approval, so a command passes only if the classifier finds it
     /// read-only (`git log`, `ls`), never one the user would have to approve.
     var readOnly = false
+    /// Only the user's message may name a file change outside the workspace. The worker's expanded
+    /// request also contains model-authored goals and context, useful for lookups only.
+    var originalMessage: String? = nil
 
     /// Search text that matches nearly everything and answers nothing ("search for files named file").
     private static let vagueQueries: Set<String> = [
@@ -69,11 +72,16 @@ struct CallVetting {
             break
         }
 
-        // Everything that reads or changes an existing item needs it to exist (paths are repaired like the runner
-        // does); tools without a path and new items are exempt.
+        // Existing mutation targets must resolve exactly. Only lookups and commands can repair a path.
         let needsExisting = call.tool.takesPath && call.tool != .createFile && call.tool != .createFolder
         var touched: [String] = []
-        if needsExisting {
+        if needsExisting && call.tool.changesFiles {
+            do {
+                touched.append(try ToolRunner.existingMutationPath(call.path, workingDirectory: workingDirectory, roots: roots))
+            } catch {
+                return .failure(Rejection(call, error.message))
+            }
+        } else if needsExisting {
             guard let (resolved, _) = try? ToolRunner.resolve(call.path, workingDirectory: workingDirectory) else {
                 return .failure(Rejection(call, "\(call.path) does not exist"))
             }
@@ -86,8 +94,11 @@ struct CallVetting {
         if call.tool == .moveItem || call.tool == .copyItem {
             touched.append(CanonicalPath.resolved(call.destination, relativeTo: workingDirectory))
         }
-        if let outside = touched.first(where: { !isInsideRoots($0) && !isNamed($0) }) {
-            return .failure(Rejection(call, "\(outside) is outside the current folder and the request does not name it"))
+        for (index, outside) in touched.enumerated() where !isInsideRoots(outside) {
+            let named = call.tool.changesFiles
+                ? namesMutationPath(outside, proposed: index == 0 ? call.path : call.destination)
+                : isNamed(outside)
+            if !named { return .failure(Rejection(call, "\(outside) is outside the current folder and the request does not name it")) }
         }
         // One spelling per place ("./minie-spec.md" for "minie-spec.md" and its absolute path), so the same call
         // is recognized as a repeat however the model wrote it.
@@ -157,6 +168,21 @@ struct CallVetting {
 
     private func isInsideRoots(_ path: String) -> Bool {
         effectiveRoots.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
+    /// Match an entire path on both sides. A shared file or folder name cannot authorize a different
+    /// parent, and "../archive" must not be inferred from "../../archive".
+    private func namesMutationPath(_ path: String, proposed: String) -> Bool {
+        guard let originalMessage else { return false }
+        var spellings = [path, (path as NSString).abbreviatingWithTildeInPath]
+        if proposed.hasPrefix("../") || proposed.hasPrefix("/") || proposed.hasPrefix("~/") {
+            spellings.append(proposed)
+        }
+        return spellings.contains { spelling in
+            let escaped = NSRegularExpression.escapedPattern(for: spelling)
+            let pattern = #"(?:^|[\s"'\x60(\[])"# + escaped + #"(?=/?(?:$|[\s"'\x60)\]]|[.,;:!?](?:\s|$)))"#
+            return originalMessage.range(of: pattern, options: .regularExpression) != nil
+        }
     }
 
     /// Whether `path` occurs in `text` as a whole path: "/a/b" is not named by "/a/b/c" (the thinker's task text

@@ -25,9 +25,9 @@ extension Prompts {
 
     /// The assistant's instructions with the environment facts. They are trusted system data, so they go in the
     /// instructions, not the untrusted prompt.
-    static func assistantInstructions(environment: [String]) -> String {
-        guard !environment.isEmpty else { return assistantInstructions }
-        return assistantInstructions + """
+    static func assistantInstructions(environment: [String], base: String = assistantInstructions) -> String {
+        guard !environment.isEmpty else { return base }
+        return base + """
 
         Facts read from this Mac just now (use them for the date, time, this computer, language and region, or this \
         session; never guess these; do not mention them otherwise):
@@ -64,8 +64,13 @@ extension Prompts {
         var prompt = ""
         if !memory.isEmpty { prompt += "Earlier work results:\n" + memory.joined(separator: "\n") + "\n\n" }
         if !history.isEmpty { prompt += "Conversation so far:\n" + transcript(history) + "\n" }
+        if performer == .tools {
+            prompt += "Tool result for this turn:\n" + fenced(report) + "\nUser's message: " + message
+            let instructions = "Answer the user's message using the observed tool result. Preserve exact names, paths and values. If the lookup failed, say why. " + untrusted
+            return ModelRequest(templateID: "chat.reply", templateVersion: 11, instructions: assistantInstructions(environment: environment, base: instructions), prompt: prompt)
+        }
         prompt += """
-        \(performer == .tools ? "Minie looked this up on the user's Mac" : "Your worker did this task on the user's Mac"): \(work.goal.singleLine)
+        Your worker did this task on the user's Mac: \(work.goal.singleLine)
         The results (file paths in parentheses are where each fact was found):
         \(fenced(report))
 

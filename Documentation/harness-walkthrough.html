@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Harness architecture · Minie</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --panel: #fff; --subtle: #fafafa; --soft: #f4f4f5;
+  --fg: #18181b; --muted: #52525b; --hint: #666670; --border: #e4e4e7; --edge: #c6c6ce;
+  --accent: #4338ca; --accent-bg: #eef2ff; --accent-edge: #a5b4fc;
+  --primary: #18181b; --on-primary: #fafafa;
+  --font: Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #09090b; --panel: #121214; --subtle: #101012; --soft: #202024;
+    --fg: #fafafa; --muted: #b4b4bd; --hint: #a1a1aa; --border: #2c2c31; --edge: #50505b;
+    --accent: #c4caff; --accent-bg: #222238; --accent-edge: #777bb3;
+    --primary: #f4f4f5; --on-primary: #18181b;
+  }
+}
+* {box-sizing: border-box}
+body {margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 var(--font); -webkit-font-smoothing: antialiased}
+h1,h2,h3,p,ol,dl,dd {margin: 0}
+h1,h2,h3 {text-wrap: balance}
+a {color: inherit; text-underline-offset: 3px}
+button {font: inherit; color: inherit; cursor: pointer}
+button:disabled {opacity: .4; cursor: default}
+button:focus-visible, a:focus-visible, summary:focus-visible {outline: 2px solid var(--accent); outline-offset: 3px}
+code,.mono {font-family: var(--mono)}
+code {font-size: .91em; overflow-wrap: anywhere}
+.shell {width: min(1176px,100%); margin-inline: auto; padding-inline: clamp(18px,4vw,48px)}
+.top {border-bottom: 1px solid var(--border)}
+.top nav {display: flex; align-items: center; gap: 12px; min-height: 61px; font-size: 13px}
+.wordmark {display: inline-flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 700; letter-spacing: -.055em}
+.mark {display: inline-grid; place-items: center; border-radius: 6px; width: 26px; height: 26px; color: var(--on-primary); background: var(--primary); font: bold 15px/1 var(--mono)}
+.slash {color: var(--edge); font-weight: 400; font-size: 17px}
+.docs {color: var(--muted); font-weight: 500}
+.reference {margin-left: auto; font-size: 13px; font-weight: 550; text-decoration: none}
+.reference:hover,.source-link:hover {text-decoration: underline}
+.hero {padding: clamp(30px,4.4vw,55px) 0 clamp(23px,3.5vw,40px)}
+h1 {font-size: clamp(33px,4.55vw,56px); line-height: 1.07; letter-spacing: -.058em; font-weight: 675}
+.hero p {max-width: 68ch; margin-top: 12px; color: var(--muted); font-size: clamp(15px,1.5vw,18px); line-height: 1.55}
+.section-bar {display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 13px}
+.section-bar h2,.notes h2 {font-size: 19px; font-weight: 630; line-height: 1.3; letter-spacing: -.035em}
+.routes {display: inline-flex; flex-wrap: wrap; gap: 2px; border-radius: 8px; background: var(--soft); padding: 3px}
+.routes button {min-height: 32px; padding: 4px 11px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 540; line-height: 1.4}
+.routes button:hover {color: var(--fg)}
+.routes button[aria-pressed=true] {background: var(--panel); border-color: var(--border); color: var(--fg); box-shadow: 0 1px 2px #0001}
+.explorer {overflow: clip; border-radius: 12px; border: 1px solid var(--border); background: var(--panel)}
+.prompt {display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 18px; padding: 14px clamp(15px,2vw,24px); border-bottom: 1px solid var(--border); background: var(--subtle)}
+.kicker {font: 500 10px/1.5 var(--mono); color: var(--hint); letter-spacing: .085em; text-transform: uppercase}
+.prompt samp {font: 500 13px/1.5 var(--mono); color: var(--fg); overflow-wrap: anywhere}
+.prompt samp::before {content: "›"; color: var(--accent); margin-right: 8px}
+.diagram {padding: clamp(20px,3vw,35px) clamp(15px,2vw,24px); background-color: var(--subtle); background-image: radial-gradient(var(--border) .85px,transparent .85px); background-size: 15px 15px; border-bottom: 1px solid var(--border)}
+.flow {padding: 0; list-style: none; display: grid; grid-template-columns: repeat(var(--count),minmax(0,1fr)); gap: 20px}
+.flow li {min-width: 0; position: relative}
+.flow li:not(:last-child)::after {position: absolute; top: calc(50% - 5px); right: -16px; width: 12px; content: "→"; display: grid; place-items: center; color: var(--hint); font: 13px/10px var(--mono)}
+.node {height: 100%; min-height: 68px; display: flex; width: 100%; flex-direction: column; align-items: start; justify-content: center; gap: 5px; padding: 9px 12px; border: 1px solid var(--edge); background: var(--panel); border-radius: 8px; text-align: start}
+.node:hover {background: var(--soft)}
+.node[aria-current=step] {border-color: var(--accent-edge); background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-edge)}
+.node-owner {color: var(--hint); font: 500 10px/1.4 var(--mono); overflow-wrap: anywhere}
+.node[aria-current=step] .node-owner {color: var(--accent)}
+.node-label {font-size: 13px; line-height: 1.35; font-weight: 600; letter-spacing: -.02em}
+.detail {padding: clamp(19px,2.7vw,30px) clamp(16px,2.7vw,32px)}
+.detail-grid {display: grid; grid-template-columns: minmax(0,1.85fr) minmax(190px,1fr); gap: clamp(20px,4.5vw,75px)}
+.step-meta {display: flex; align-items: center; gap: 8px; color: var(--hint); font: 500 11px/1.5 var(--mono); font-variant-numeric: tabular-nums}
+.step-meta::before {content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent)}
+.detail h3 {margin: 8px 0; font-size: clamp(22px,2.25vw,29px); font-weight: 630; line-height: 1.18; letter-spacing: -.044em}
+.detail p {color: var(--muted); font-size: 14px; line-height: 1.65}
+.facts {align-self: start; border-left: 1px solid var(--border); padding-left: clamp(14px,2vw,24px); display: grid; gap: 12px}
+.facts dd {margin-top: 3px; overflow-wrap: anywhere}
+.payload {font: 12px/1.6 var(--mono)}
+.source-link {font: 500 12px/1.5 var(--mono); color: var(--fg); text-decoration: none}
+.source-link::after {margin-left: .35em; content: "↗"; color: var(--hint)}
+.controls {display: flex; gap: 8px; align-items: center; margin-top: 20px}
+.control {min-height: 33px; padding: 5px 11px; border: 1px solid var(--border); background: var(--panel); border-radius: 6px; font-size: 13px; font-weight: 550; line-height: 1.5}
+.control:hover:enabled {background: var(--soft)}
+.control.primary {border-color: var(--primary); background: var(--primary); color: var(--on-primary)}
+.control.primary:hover:enabled {opacity: .85}
+.caption {margin: 9px 0 0; color: var(--hint); font-size: 12px}
+.notes {margin: 31px 0 48px}
+.notes h2 {padding-bottom: 12px}
+details {border-top: 1px solid var(--border)}
+details:last-child {border-bottom: 1px solid var(--border)}
+summary {position: relative; list-style: none; padding: 14px 24px 14px 0; cursor: pointer; font-size: 14px; font-weight: 550}
+summary::-webkit-details-marker {display: none}
+summary::after {position: absolute; right: 4px; top: calc(50% - 5px); width: 7px; height: 7px; border: solid var(--hint); border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); content: ""}
+details[open] summary::after {transform: rotate(225deg); top: calc(50% - 1px)}
+details p,details dl {max-width: 83ch; padding-bottom: 12px; font-size: 14px; color: var(--muted)}
+details dl {display: grid; grid-template-columns: max-content 1fr; gap: 9px 18px}
+details dt {color: var(--fg); font-weight: 550}
+@media (max-width: 900px) {
+  .flow {gap: 14px}
+  .flow li:not(:last-child)::after {right: -13px}
+  .node {padding-inline: 7px}
+}
+@media (max-width: 720px) {
+  .flow {grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px 16px}
+  .flow li:nth-child(3)::after {top: auto; bottom: -8px; right: calc(50% - 6px); transform: rotate(90deg)}
+  .flow li:nth-child(4) {grid-row: 2; grid-column: 3}
+  .flow li:nth-child(5) {grid-row: 2; grid-column: 2}
+  .flow li:nth-child(6) {grid-row: 2; grid-column: 1}
+  .flow li:nth-child(4)::after,.flow li:nth-child(5)::after {left: -14px; right: auto; transform: rotate(180deg)}
+  .flow li:last-child::after {display: none}
+  .diagram {padding-block: 16px}
+  .node {min-height: 56px; padding: 7px 9px; gap: 3px}
+  .detail-grid {gap: 20px}
+}
+@media (max-width: 570px) {
+  .hero {padding: 30px 0 24px}
+  .section-bar {display: grid; grid-template-columns: 1fr; gap: 10px}
+  .routes {display: grid; grid-template-columns: repeat(2,minmax(0,1fr))}
+  .routes button {min-height: 35px}
+  .detail-grid {grid-template-columns: 1fr; gap: 15px}
+  .facts {border-left: 0; border-top: 1px solid var(--border); padding: 12px 0 0; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px}
+  .detail p {font-size: 14px}
+  .controls {margin-top: 14px}
+  details dl {grid-template-columns: 1fr; gap: 2px}
+  details dd + dt {margin-top: 6px}
+}
+@media (max-width: 365px) {
+  .shell {padding-inline: 12px}
+  .diagram {padding-inline: 8px}
+  .flow {column-gap: 13px}
+  .node {padding-inline: 6px}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <nav class="shell" aria-label="Documentation">
+    <span class="wordmark"><span class="mark" aria-hidden="true">›_</span>minie</span>
+    <span class="slash" aria-hidden="true">/</span><span class="docs">Docs</span>
+    <a class="reference" href="agent-architecture.html">Actor reference <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+<main class="shell">
+  <header class="hero">
+    <h1>Harness architecture</h1>
+    <p>Minie’s model proposes an action. Its Swift runtime checks permissions, runs the tools, and returns their findings to the chat.</p>
+  </header>
+  <section aria-labelledby="trace-title">
+    <div class="section-bar">
+      <h2 id="trace-title">Trace a turn</h2>
+      <div class="routes" role="group" aria-label="Example route">
+        <button type="button" data-route="lookup" aria-pressed="true">Read-only lookup</button>
+        <button type="button" data-route="worker" aria-pressed="false">Worker task</button>
+        <button type="button" data-route="chat" aria-pressed="false">Direct answer</button>
+        <button type="button" data-route="fallback" aria-pressed="false">Invalid plan</button>
+      </div>
+    </div>
+    <div class="explorer">
+      <div class="prompt"><span class="kicker">Example request</span><samp id="query">List the files in this folder.</samp></div>
+      <div class="diagram"><ol class="flow" id="steps" aria-label="Steps in the selected route"></ol></div>
+      <div class="detail">
+        <div class="detail-grid" aria-live="polite" aria-atomic="true">
+          <div>
+            <div class="step-meta" id="meta"></div>
+            <h3 id="heading"></h3>
+            <p id="description"></p>
+          </div>
+          <dl class="facts">
+            <div><dt class="kicker">Handoff</dt><dd id="record" class="payload"></dd></div>
+            <div><dt class="kicker">Source</dt><dd><a id="source" class="source-link"></a></dd></div>
+          </dl>
+        </div>
+        <div class="controls">
+          <button type="button" id="previous" class="control">← Previous</button>
+          <button type="button" id="next" class="control primary">Next step →</button>
+        </div>
+      </div>
+    </div>
+    <p class="caption">Select a step to inspect its handoff. These examples show possible routes through the source.</p>
+    <noscript><p>Read the <a href="agent-architecture.html">actor reference</a> for a static walkthrough.</p></noscript>
+  </section>
+  <section class="notes" aria-labelledby="notes-title">
+    <h2 id="notes-title">Runtime notes</h2>
+<details><summary>How to read the terminal trace</summary><dl><dt>Chat → Thinker</dt><dd>The parent starts a child task in the same session. Its result comes back to the parent.</dd>
+<dt>Thinker ⇢ model</dt><dd>A model generation took place. Its name identifies the prompt, such as <code>think.decide</code>.</dd>
+<dt>Listing .</dt><dd>A tool step is being attempted. Check the resulting finding, source, warning or failure to learn its outcome. A list of tools from ToolsSelector only names candidates.</dd></dl></details>
+<details><summary>Model selection and runtime limits</summary><p>The CLI uses Apple's on-device model by default. <code>--model TAG</code> chooses an installed model served by Ollama on <code>127.0.0.1:11434</code>. Its adapter translates Minie's structured requests to JSON Schema and its streamed replies to text snapshots.</p><p>The standard session admits up to 32 tasks and 32 tool calls, with a maximum depth of four and up to eight children per task. Across sessions, up to one model generation, four read-only tool operations and one mutating tool operation can run at a time. Each generation has a 120-second timeout.</p><p><a href="../Sources/MinieModels/OllamaModelClient.swift">OllamaModelClient.swift</a> · <a href="../Sources/MinieCore/Domain/Budget.swift">Budget.swift</a></p></details>
+<details><summary>Where approvals happen</summary><p>Before a tool runs, <code>TaskContext.invoke</code> computes its effects from its arguments and asks the dispatcher for authorization. A local read inside the workspace is allowed by default. Read-only mode blocks file changes. Offline mode blocks external retrieval. An operation that needs approval must have a covering grant or an interactive decision before it can run.</p><p><a href="../Sources/MinieCore/Execution/TaskContext.swift">TaskContext.swift</a> · <a href="../Sources/MinieCore/Permissions/PermissionEngine.swift">PermissionEngine.swift</a></p></details>
+  </section>
+</main>
+<script>
+const sources = {
+  cli:"MinieCLI/Runtime", chat:"MinieActors/Chat/ChatActor", thinker:"MinieActors/Thinker/ThinkerActor",
+  verdict:"MinieActors/Thinker/ThinkerVerdict",
+  ctx:"MinieCore/Execution/TaskContext", guard:"MinieCore/Permissions/PermissionEngine",
+  worker:"MinieActors/Worker/WorkerActor", session:"MinieActors/Chat/ChatSession"
+};
+// Steps represent control flow from the source; examples do not execute the program.
+const steps = {
+  start:["Start session","CLI → Dispatcher","The CLI opens a session","The interactive loop passes the latest message and its conversation history to CLIRuntime. A one-shot request enters the same chat handler with an empty history. The dispatcher runs the root task and sends events to the CLI renderer.","SessionRequest → ChatActor","cli"],
+  think:["Plan","Chat → Thinker","The thinker chooses a strategy","Chat gathers environment facts and delegates a ThinkRequest. The thinker reads the working folder and asks TaskContext for a structured generation. TaskContext acquires the model slot and calls the configured model adapter. The three strategies are respond, tools, and worker.","think.decide → Decision","thinker"],
+  lookup:["Choose calls","Thinker → Chat","The model proposes a lookup","On the tools route, another guided generation names up to three read-only calls with arguments. The thinker vets the calls and hands them to Chat. The initial folder listing used to orient the thinker is separate from this decision.","think.calls → list_directory(.)","thinker"],
+  invoke:["Run lookup","Chat → TaskContext","Swift executes the directory read","Chat vets the proposed lookup at its own boundary. ToolRunner invokes the concrete tool through TaskContext. The runtime checks permission, reserves tool budget and obtains a read slot. The exact entries come from the filesystem.","list_directory(.) → observed entries","ctx"],
+  rewrite:["Read results","Tools → Chat","Chat answers from the findings","The tool result enters the scratchpad. Large observations can go through an extractor. Chat receives the resulting WorkReport and uses it to answer the original message.","WorkReport → chat.reply → Reply","chat"],
+  work:["Delegate work","Thinker → Chat → Worker","A worker receives a self-contained task","A request that needs dependent steps, a command or a change can reach a worker. The thinker supplies the goal and change intent. The worker gets its own task context. A tools selector can narrow the tool catalog before the worker plans its next step.","Decision.worker → WorkRequest","worker"],
+  approve:["Authorize","Worker → TaskContext","A proposed edit reaches the permission gate","The worker checks the call and arguments. The dispatcher evaluates the actual source and destination paths. Read-only policy denies a rename. With writes enabled, the move can proceed only after the required authorization.","move(source, destination) → permission decision","guard"],
+  result:["Collect outcome","Worker → Chat","The worker reports what happened","A worker can take up to five rounds. Observations, changes, executed commands and problems are assembled into a WorkReport. Its status lets Chat distinguish success from partial work and failure.","WorkReport → reply with results or failure","worker"],
+  direct:["Respond","Chat → Model","The model answers conversationally","For a respond decision, Chat fits relevant history into the prompt and streams a direct answer. This route uses no model-selected tool call. The model still receives the environment context gathered earlier.","Decision.respond → respond → Reply","chat"],
+  invalid:["Check verdict","Thinker → Chat","The proposed goal fails validation","A constrained model can produce valid JSON yet fill the goal with a placeholder such as true or with route labels. The thinker validates the goal before another pass or a worker handoff. For an unusable goal it requests a plain reply.","Unusable goal → Decision.respond(plainReply)","verdict"],
+  plain:["Fall back","Chat → Model","Chat sends a shorter prompt","The fallback sends a short conversational prompt with the history that fits. It skips tool planning for this response. This prompt can handle a greeting. A file lookup needs a separate, successful tool result.","chat.plain → Reply","chat"],
+  finish:["Return reply","Dispatcher → CLI","The turn returns to the terminal","The dispatcher returns a SessionResult and the CLI renderer displays the outcome. In interactive mode ChatSession records completed or partial exchanges that include a reply, along with compact work results for later turns. Starting another turn creates another session.","SessionResult → ChatSession history","session"]
+};
+const routes = {
+  lookup:{q:"List the files in this folder.",steps:["start","think","lookup","invoke","rewrite","finish"]},
+  worker:{q:"Rename notes.txt to meeting-notes.txt.",steps:["start","think","work","approve","result","finish"]},
+  chat:{q:"What is a haiku?",steps:["start","think","direct","finish"]},
+  fallback:{q:"Hi.",steps:["start","think","invalid","plain","finish"]}
+};
+const owners = {
+  start: "CLI", think: "Thinker", lookup: "Thinker", invoke: "TaskContext",
+  rewrite: "Chat", work: "Worker", approve: "TaskContext", result: "Worker",
+  direct: "Chat", invalid: "Thinker", plain: "Chat", finish: "CLI"
+};
+const get = id => document.getElementById(id);
+const routeButtons = document.querySelectorAll("[data-route]");
+let route = "lookup";
+let index = 0;
+
+function renderDiagram(path) {
+  const diagram = get("steps");
+  if (diagram.dataset.route !== route) {
+    const nodes = path.steps.map((id, stepIndex) => {
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "node";
+
+      const owner = document.createElement("span");
+      owner.className = "node-owner";
+      owner.textContent = owners[id];
+      const label = document.createElement("span");
+      label.className = "node-label";
+      label.textContent = steps[id][0];
+      button.append(owner, label);
+      button.onclick = () => {
+        index = stepIndex;
+        display();
+      };
+      li.append(button);
+      return li;
+    });
+    diagram.replaceChildren(...nodes);
+    diagram.style.setProperty("--count", path.steps.length);
+    diagram.dataset.route = route;
+  }
+  diagram.querySelectorAll("button").forEach((button, stepIndex) => {
+    if (stepIndex === index) button.setAttribute("aria-current", "step");
+    else button.removeAttribute("aria-current");
+  });
+}
+
+function display() {
+  const path = routes[route];
+  const [, boundary, title, description, payload, source] = steps[path.steps[index]];
+  const file = sources[source];
+  get("query").textContent = path.q;
+  routeButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.route === route)));
+  renderDiagram(path);
+  get("meta").textContent = "Step " + (index + 1) + " of " + path.steps.length + " · " + boundary;
+  get("heading").textContent = title;
+  get("description").textContent = description;
+  get("record").textContent = payload;
+  get("source").href = "../Sources/" + file + ".swift";
+  get("source").textContent = file.split("/").at(-1) + ".swift";
+  get("previous").disabled = index === 0;
+  get("next").disabled = index === path.steps.length - 1;
+}
+
+routeButtons.forEach(button => {
+  button.onclick = () => {
+    route = button.dataset.route;
+    index = 0;
+    display();
+  };
+});
+get("previous").onclick = () => {
+  if (index > 0) index--;
+  display();
+};
+get("next").onclick = () => {
+  if (index + 1 < routes[route].steps.length) index++;
+  display();
+};
+display();
+</script>
+</body>
+</html>

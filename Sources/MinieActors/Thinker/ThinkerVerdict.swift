@@ -1,6 +1,14 @@
 import Foundation
 import MinieCore
 
+struct FileIntent: Codable, Sendable {
+    enum Action: String, Codable, CaseIterable { case lookup, change, other }
+    let action: Action
+    static let schema = StructuredSchema.object(name: "FileIntent", properties: [
+        .init("action", .string(choices: Action.allCases.map(\.rawValue)), description: "What the user requests.")
+    ])
+}
+
 /// The thinker's verdict on the latest message (`think.decide`): the response strategy, and the self-contained
 /// task. For `tools` the thinker then writes the calls itself (`LookupCalls`).
 ///
@@ -35,6 +43,31 @@ struct ThinkerVerdict: Codable, Hashable, Sendable {
     /// answer nor a read-only lookup can make one, and a direct answer to a change request invites the model to
     /// claim it was done.
     var effectiveAction: Decision.Kind { changesMac ? .worker : action }
+
+    /// A scalar or a stray token in the goal field cannot describe a task for another actor.
+    /// Keep the historic empty-goal fallback and single-word goals grounded in the conversation.
+    func hasUsableGoal(message: String, history: [ChatTurn]) -> Bool {
+        let goal = goal.trimmed.lowercased()
+        // Constrained generation can fill every prose field with booleans and copy
+        // the routing choices into the goal. Neither provides a task to act on.
+        let prose = [needs, known, missing].map { $0.trimmed.lowercased() }.filter { !$0.isEmpty }
+        if !prose.isEmpty && prose.allSatisfy(Self.isScalar) { return false }
+        if prose.count >= 2 && prose.allSatisfy({ $0 == goal }) { return false }
+        if goal.isEmpty { return true }
+        // A worker cannot see the conversation. These stock instructions give it no task or subject.
+        if effectiveAction != .respond,
+           ["respond to the user's message", "answer the user's message", "answer the user's question"].contains(goal.trimmingCharacters(in: .punctuationCharacters)) { return false }
+        let words = goal.split { !$0.isLetter && !$0.isNumber }
+        if Self.isScalar(goal) || (!words.isEmpty && words.allSatisfy { Decision.Kind(rawValue: String($0)) != nil }) { return false }
+        if effectiveAction == .respond || goal.contains(where: \.isWhitespace) { return true }
+        return ([message] + history.map(\.text)).contains { text in
+            text.lowercased().split(whereSeparator: \.isWhitespace).contains(Substring(goal))
+        }
+    }
+
+    private static func isScalar(_ value: String) -> Bool {
+        ["true", "false", "null"].contains(value) || Double(value) != nil
+    }
 
     /// The pass as the next pass reads it.
     var rendered: String {

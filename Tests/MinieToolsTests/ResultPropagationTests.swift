@@ -18,6 +18,65 @@ import Testing
         ["thought": .string(thought), "action": "answer", "calls": []]
     }
 
+    @Test func plainListingPreservesRealNamesWhileFilteredQuestionsStillUseTheModel() async throws {
+        let workspace = try Workspace()
+        try workspace.write("flight notes.txt", "sample")
+        let model = FakeModel { request in
+            switch request.templateID {
+            case "think.decide": .structured(["action": "tools", "goal": "Inspect the directory"])
+            case "think.calls": .structured(["calls": [StepModel.call("list_directory", ".")]])
+            case "chat.reply": .text(["A summarized answer"])
+            default: .text(["unexpected"])
+            }
+        }
+        let plain = await run(ActorKind.chat, "List the files in this folder.", input: ChatRequest(), in: workspace, model: model)
+        let reply = try #require(plain.output?.decoded(Reply.self))
+        #expect(reply.reply.split(separator: "\n").last == "flight notes.txt")
+        #expect(reply.report?.directoryListing == reply.reply)
+        #expect(!model.requests.contains { $0.templateID == "chat.reply" })
+
+        let filtered = await run(ActorKind.chat, "List the files in this folder that are empty.", input: ChatRequest(), in: workspace, model: model)
+        #expect(try filtered.output?.decoded(Reply.self)?.reply == "A summarized answer")
+    }
+
+    @Test(arguments: [false, true]) func workerCanRequestTheDirectoryItSawDuringOrientation(repeats: Bool) async throws {
+        let workspace = try Workspace()
+        try workspace.write("roster.txt", "sample")
+        let steps = Counter()
+        let model = FakeModel { request in
+            switch request.templateID {
+            case "think.decide": .structured(["action": "worker", "goal": "List the current folder"])
+            case "tools.select": .structured(["tools": ["list_directory"]])
+            case "worker.step": steps.increment() == 1 || repeats ? .structured(StepModel.step("list_directory", ".")) : .structured(Self.answer("Done."))
+            default: .text(["unexpected"])
+            }
+        }
+        let result = await run(ActorKind.chat, "Show the files here", input: ChatRequest(), in: workspace, model: model)
+        let reply = try #require(result.output?.decoded(Reply.self))
+        #expect(reply.reply.split(separator: "\n").last == "roster.txt")
+        #expect(reply.report?.problems.isEmpty == !repeats)
+        #expect(model.requests.filter { $0.templateID == "worker.step" }.count == 2)
+    }
+
+    @Test func failedFirstStepReportsItsErrorWithoutGeneratingAnotherReply() async throws {
+        let workspace = try Workspace()
+        try workspace.write("unrelated.txt", "background")
+        let problem = "The model could not finish generating a tool call."
+        let model = FakeModel { request in
+            switch request.templateID {
+            case "think.decide": .structured(["action": "worker", "goal": "Check this folder"])
+            case "tools.select": .structured(["tools": []])
+            case "worker.step": .failure(TaskFailure(.invalidStructuredOutput, problem))
+            default: .text(["<data>"])
+            }
+        }
+        let result = await run(ActorKind.chat, "Check this folder", input: ChatRequest(), in: workspace, model: model)
+        let reply = try #require(result.output?.decoded(Reply.self))
+        #expect(reply.reply == problem)
+        #expect(result.status == .partial && reply.report?.status == .failed)
+        #expect(!model.requests.contains { $0.templateID == "chat.reply" })
+    }
+
     /// A model failure mid-run ends the rounds, not the findings.
     @Test func aFailingRoundKeepsWhatWasFound() async throws {
         let workspace = try Workspace()

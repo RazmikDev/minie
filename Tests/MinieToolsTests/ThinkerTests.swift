@@ -35,15 +35,27 @@ import Testing
         }
     }
 
-    @Test func aWorkerTaskCostsTheThinkerItsDecisionOnly() async throws {
+    @Test(arguments: [
+        ("Can you rename a.txt to b.txt?", "think.file"),
+        ("Organize this folder by date", "think.decide")
+    ])
+    func aWorkerTaskCostsTheThinkerItsDecisionOnly(message: String, prompt: String) async throws {
         let workspace = try Workspace()
         let model = StepModel([], decide: Self.verdict("worker", changesMac: true))
-        let decided = try decision(await run(ActorKind.thinker, "Can you rename a.txt to b.txt?", in: workspace, model: model.model))
+        let decided = try decision(await run(ActorKind.thinker, message, in: workspace, model: model.model))
         #expect(decided.kind == .worker)
         let work = try #require(decided.work)
-        #expect(work.goal == "Can you rename a.txt to b.txt?", "without a written goal the message itself is the task")
+        #expect(work.goal == message, "without a written goal the message itself is the task")
         #expect(work.mayChange, "the model's reading of change intent is what the worker gets")
-        #expect(model.model.requests.map(\.templateID) == ["think.decide"], "the worker selects its own tools")
+        #expect(model.model.requests.map(\.templateID) == [prompt])
+    }
+
+    @Test func unresolvedFileIntentNeedsTheFullDecisionBeforeAction() async throws {
+        let workspace = try Workspace()
+        let model = StepModel([], needsFiles: false)
+        let decided = try decision(await run(ActorKind.thinker, "Rename a.txt to b.txt", in: workspace, model: model.model))
+        #expect(decided.kind == .respond && decided.work == nil)
+        #expect(model.model.requests.map(\.templateID) == ["think.file", "think.decide"])
     }
 
     /// After work was done, a follow-up without file wording reaches the model with the conversation and the earlier
@@ -121,6 +133,23 @@ import Testing
         let result = await run(ActorKind.chat, "write a haiku about autumn", in: workspace, model: model)
         #expect(EventRendererLike.reply(result) == "Autumn leaves fall.")
         #expect(model.requests.map(\.templateID) == ["think.decide", "respond"])
+    }
+
+    @Test(arguments: [("true", "Greet the user"), ("1", ""), ("goa", ""),
+                      ("respond, tools", ""), ("respond, tools", "true"), ("a made-up task", "true"),
+                      ("Minie handles it", "Minie handles it"), ("Respond to the user's message.", "")])
+    func placeholderVerdictAnswersDirectlyWithoutMorePassesOrAWorker(goal: String, needs: String) async throws {
+        let workspace = try Workspace()
+        let model = FakeModel { request in
+            if request.templateID == "think.decide" {
+                return .structured(["action": "respond", "needs": .string(needs), "known": "", "missing": .string(needs),
+                                    "changes_mac": true, "goal": .string(goal), "think_more": true])
+            }
+            return .text(["Hello!"])
+        }
+        let result = await run(ActorKind.chat, "hi", in: workspace, model: model)
+        #expect(EventRendererLike.reply(result) == "Hello!")
+        #expect(model.requests.map(\.templateID) == ["think.decide", "chat.plain"])
     }
 
     @Test func chatSessionKeepsTheWholeChat() async throws {
@@ -234,11 +263,20 @@ enum EventRendererLike {
 
     @Test func extraThinkingStopsAfterThreeMorePasses() async throws {
         let workspace = try Workspace()
-        let unsure = (0 ..< 6).map { _ in Pass(action: "tools", more: true) }
+        let unsure = (0 ..< 6).map { Pass(action: "tools", goal: "Check item \($0)", more: true) }
         let model = scripted(unsure + [Pass(action: "respond")])
         _ = try await think("hmm", in: workspace, model: model)
         #expect(passes(model).count == ThinkerActor.maxExtraPasses + 1)
         #expect(passes(model).last?.prompt.contains("Pass 3:") == true && passes(model).last?.prompt.contains("Pass 4:") == false)
+    }
+
+    @Test func repeatedPassStopsWithoutStartingAnotherGeneration() async throws {
+        let workspace = try Workspace()
+        let pass = Pass(action: "respond", more: true)
+        let model = scripted([pass, pass, Pass(action: "worker")])
+        let decision = try await think("hello", in: workspace, model: model)
+        #expect(decision.kind == .respond)
+        #expect(passes(model).count == 2)
     }
 
     /// A later pass that reads a change request turns the decision into a worker that may make it.

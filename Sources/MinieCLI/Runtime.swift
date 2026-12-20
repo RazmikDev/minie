@@ -10,6 +10,7 @@ import MinieActors
 final class CLIRuntime: Sendable {
     let constants: RuntimeConstants
     let options: GlobalOptions
+    let model: any ModelClient
     let dispatcher: Dispatcher
     let policy: SessionPolicy
     private let signals: SignalController
@@ -18,9 +19,11 @@ final class CLIRuntime: Sendable {
         self.options = options
         self.constants = constants
         let interactive = !options.nonInteractive && TerminalPrompter.isAvailable
+        if let name = options.ollamaModel { model = OllamaModelClient(name: name) }
+        else { model = AppleModelClient() }
         dispatcher = Dispatcher(environment: RuntimeEnvironment(
             handlers: Actors.handlers(),
-            model: AppleModelClient(),
+            model: model,
             prompter: interactive ? TerminalPrompter() : nil,
             constants: constants
         ))

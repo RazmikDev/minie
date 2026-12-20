@@ -3,8 +3,7 @@ import MinieCore
 import MinieTools
 
 /// Runs one model-proposed tool call through the dispatcher (permission, budget, concurrency and cancellation
-/// gates) and renders a bounded, model-readable observation. Paths the model invents are repaired against the
-/// current folder; paths that do not exist fail without a permission prompt.
+/// gates) and renders a bounded, model-readable observation. File changes require exact paths.
 struct ToolRunner {
     /// What a call produced: text for the scratchpad, the sources it touched, and the source label facts from it
     /// default to (a path relative to the current folder, else the tool name).
@@ -125,8 +124,11 @@ struct ToolRunner {
 
     /// File changes. Each goes through the mutation protocol of its tool: prepare, ask the user, recheck, apply,
     /// verify. Paths that do not exist yet are resolved against the current folder, never "repaired".
-    private func change(_ call: ToolCall) async throws -> Observed {
+    func change(_ call: ToolCall, literal: FileChange? = nil) async throws -> Observed {
         func newPath(_ path: String) throws -> String { try NewPath.canonical(path, relativeTo: workingDirectory) }
+        func existingPath() throws -> String {
+            try Self.existingMutationPath(call.path, workingDirectory: workingDirectory, roots: context.policy.workspaceRoots)
+        }
         switch call.tool {
         case .createFile:
             let outcome = try await context.invoke(CreateFileTool(), .init(path: try newPath(call.path), content: call.content))
@@ -135,22 +137,26 @@ struct ToolRunner {
             let outcome = try await context.invoke(CreateFolderTool(), .init(path: try newPath(call.path)))
             return Observed(text: outcome.value.created ? "Created folder \(outcome.value.path)." : "\(outcome.value.path) already exists.", sources: outcome.sources)
         case .moveItem, .copyItem:
-            let (source, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+            let source = try existingPath()
             let mode: TransferItemTool.Mode = call.tool == .moveItem ? .move : .copy
             let outcome = try await context.invoke(TransferItemTool(), .init(mode, source: source, destination: try newPath(call.destination)))
             let verb = mode == .move ? "Moved" : "Copied"
-            return Observed(text: "\(verb) \(outcome.value.source) → \(outcome.value.destination).", sources: outcome.sources).noting(note)
+            return Observed(text: "\(verb) \(outcome.value.source) → \(outcome.value.destination).", sources: outcome.sources)
         case .replaceText:
-            let (path, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+            let path = try existingPath()
             // Snapshot first; the replacement applies only if the file is unchanged when the user approves.
             let snapshot = try await context.invoke(ReadFileTool(), .init(path: path, maxBytes: .max))
+            try literal?.checkReplacement(in: snapshot.value.text)
             let outcome = try await context.invoke(ReplaceTextTool(), .init(path: path, find: call.query, replacement: call.content, expectedDigest: snapshot.value.digest))
-            return Observed(text: "Replaced \(outcome.value.replacements) occurrence(s) in \(outcome.value.path).", sources: outcome.sources).noting(note)
+            if let literal {
+                return Observed(text: "Replaced \(call.query.debugDescription) with \(call.content.debugDescription) in \(literal.call.path).", sources: outcome.sources)
+            }
+            return Observed(text: "Replaced \(outcome.value.replacements) occurrence(s) in \(outcome.value.path).", sources: outcome.sources)
         case .appendText:
-            let (path, note) = try Self.resolve(call.path, workingDirectory: workingDirectory)
+            let path = try existingPath()
             let snapshot = try await context.invoke(ReadFileTool(), .init(path: path, maxBytes: .max))
             let outcome = try await context.invoke(AppendTextTool(), .init(path: path, text: call.content, expectedDigest: snapshot.value.digest))
-            return Observed(text: "Added \(outcome.value.appendedBytes) bytes at the end of \(outcome.value.path).", sources: outcome.sources).noting(note)
+            return Observed(text: "Added \(outcome.value.appendedBytes) bytes at the end of \(outcome.value.path).", sources: outcome.sources)
         default:
             throw TaskFailure(.invalidInput, "\(call.tool.rawValue) does not change files.")
         }
@@ -220,6 +226,25 @@ struct ToolRunner {
     }
 
     // MARK: Paths
+
+    /// Validate again just before use. An earlier call may have moved the vetted item. Never substitute
+    /// another file with the same name or let a transfer take a workspace root or one of its ancestors.
+    static func existingMutationPath(_ proposed: String, workingDirectory: String, roots: [String]) throws(TaskFailure) -> String {
+        // A transfer operates on the last component as written. Resolving a link here
+        // would move the file it points to, leaving a dangling link behind.
+        if let item = try? NewPath.canonical(proposed, relativeTo: workingDirectory),
+           (try? FileManager.default.destinationOfSymbolicLink(atPath: item)) != nil {
+            throw TaskFailure(.invalidInput, "\(proposed) is a symbolic link. Please specify the target explicitly.")
+        }
+        let path = CanonicalPath.resolved(proposed, relativeTo: workingDirectory)
+        guard FileManager.default.fileExists(atPath: path) else {
+            throw TaskFailure(.invalidInput, "\(proposed) does not exist")
+        }
+        guard !(roots + [workingDirectory]).contains(where: { PathScope.contains(path, CanonicalPath.resolved($0)) }) else {
+            throw TaskFailure(.invalidInput, "\(proposed) is or contains a workspace root")
+        }
+        return path
+    }
 
     /// Resolves a model-proposed path. A path that does not exist is repaired by trying its trailing components
     /// inside the current folder ("~/.minie/Package.swift" → "./Package.swift"); if nothing matches, the step fails

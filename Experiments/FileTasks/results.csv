@@ -1,0 +1,294 @@
+set,approach,case,passed,generations,tool_calls,permission_prompts,status,seconds,issues
+development,before,name,1,3,8,0,completed,6.893,
+development,before,glob,1,3,9,0,completed,9.481,
+development,before,substring,1,3,8,0,completed,7.770,
+development,before,phrase,0,3,9,0,completed,6.499,missing archive/old.txt | uncited archive/old.txt | missing inbox/report.md | uncited inbox/report.md | extra Blue Harbor.txt
+development,before,scoped,0,3,9,0,completed,6.985,missing inbox/report.md | uncited inbox/report.md | extra Blue Harbor.txt
+development,before,literal,1,3,9,0,completed,7.287,
+development,before,code,0,3,9,0,completed,7.003,missing team/minutes.md | uncited team/minutes.md
+development,before,space,1,3,9,0,completed,8.155,
+development,before,rename,1,7,12,1,completed,15.536,
+development,before,copy,0,18,12,4,partial,88.720,incomplete | wrong tree | unexpected approvals | wrong effect count
+development,before,move,0,19,20,4,partial,105.168,incomplete | wrong tree | unexpected approvals | wrong effect count
+development,before,nested,1,12,12,1,completed,69.019,
+development,before,duplicate,1,17,23,1,completed,76.540,
+development,before,replace,0,4,7,0,completed,10.240,wrong tree | unexpected approvals | wrong effect count
+development,before,denial,0,13,11,2,partial,52.480,unexpected approvals
+development,before,collision,0,5,8,0,completed,19.932,marked completed
+development,before,ambiguous,0,8,10,1,partial,32.675,reason missing | unexpected approvals
+development,before,missing,0,8,8,1,partial,26.875,reason missing | unexpected approvals
+development,before,offline,1,6,8,0,partial,15.736,
+development,before,web-search,0,3,7,0,completed,9.650,marked completed
+development,one,name,1,1,2,0,completed,2.970,
+development,one,glob,0,1,1,0,failed,5.763,missing inbox/invoice-09.pdf | uncited inbox/invoice-09.pdf | missing archive/invoice-08.pdf | uncited archive/invoice-08.pdf | incomplete
+development,one,substring,0,1,1,0,failed,5.480,missing inbox/invoice-09.pdf | uncited inbox/invoice-09.pdf | missing archive/invoice-08.pdf | uncited archive/invoice-08.pdf | missing inbox/invoice-09.pdf.bak | uncited inbox/invoice-09.pdf.bak | incomplete
+development,one,phrase,1,1,2,0,completed,5.341,
+development,one,scoped,0,1,1,0,failed,3.375,missing inbox/report.md | uncited inbox/report.md | incomplete
+development,one,literal,0,1,1,0,failed,4.780,missing index.txt | uncited index.txt | incomplete
+development,one,code,0,1,1,0,failed,1.455,missing team/minutes.md | uncited team/minutes.md | incomplete
+development,one,space,1,1,2,0,completed,6.477,
+development,one,rename,1,1,3,1,completed,6.182,
+development,one,copy,1,1,3,1,completed,8.857,
+development,one,move,1,1,3,1,completed,9.382,
+development,one,nested,1,1,3,1,completed,8.805,
+development,one,duplicate,1,1,3,1,completed,4.512,
+development,one,replace,1,1,4,1,completed,3.512,
+development,one,denial,1,1,2,1,failed,4.398,
+development,one,collision,1,1,2,0,failed,4.264,
+development,one,ambiguous,0,1,2,0,completed,4.668,marked completed | reason missing
+development,one,missing,1,1,2,0,failed,4.631,
+development,one,offline,1,1,1,0,failed,4.485,
+development,one,web-search,1,1,1,0,failed,4.314,
+development,split,name,1,2,2,0,completed,12.842,
+development,split,glob,1,2,2,0,completed,11.098,
+development,split,substring,0,1,1,0,failed,4.632,missing inbox/invoice-09.pdf | uncited inbox/invoice-09.pdf | missing archive/invoice-08.pdf | uncited archive/invoice-08.pdf | missing inbox/invoice-09.pdf.bak | uncited inbox/invoice-09.pdf.bak | incomplete
+development,split,phrase,1,2,2,0,completed,6.230,
+development,split,scoped,0,1,1,0,failed,3.299,missing inbox/report.md | uncited inbox/report.md | incomplete
+development,split,literal,0,1,1,0,failed,3.517,missing index.txt | uncited index.txt | incomplete
+development,split,code,0,1,1,0,failed,2.572,missing team/minutes.md | uncited team/minutes.md | incomplete
+development,split,space,1,2,2,0,completed,21.871,
+development,split,rename,1,2,3,1,completed,22.161,
+development,split,copy,1,2,3,1,completed,4.707,
+development,split,move,1,2,3,1,completed,5.590,
+development,split,nested,1,2,3,1,completed,9.789,
+development,split,duplicate,1,2,3,1,completed,8.779,
+development,split,replace,1,2,4,1,completed,9.507,
+development,split,denial,1,2,2,1,failed,13.062,
+development,split,collision,1,2,2,0,failed,8.036,
+development,split,ambiguous,1,2,2,0,failed,7.821,
+development,split,missing,1,2,2,0,failed,10.535,
+development,split,offline,1,1,1,0,failed,3.307,
+development,split,web-search,1,1,1,0,failed,3.616,
+development,bound,name,1,2,2,0,completed,4.080,
+development,bound,glob,0,2,2,0,completed,8.339,missing inbox/invoice-09.pdf | uncited inbox/invoice-09.pdf | missing archive/invoice-08.pdf | uncited archive/invoice-08.pdf
+development,bound,substring,0,2,2,0,completed,6.027,missing inbox/invoice-09.pdf | uncited inbox/invoice-09.pdf | missing archive/invoice-08.pdf | uncited archive/invoice-08.pdf | missing inbox/invoice-09.pdf.bak | uncited inbox/invoice-09.pdf.bak
+development,bound,phrase,1,2,2,0,completed,21.872,
+development,bound,scoped,1,2,2,0,completed,22.122,
+development,bound,literal,1,2,2,0,completed,4.788,
+development,bound,code,1,2,2,0,completed,5.651,
+development,bound,space,1,2,2,0,completed,9.737,
+development,bound,rename,1,2,3,1,completed,8.803,
+development,bound,copy,1,2,3,1,completed,9.453,
+development,bound,move,1,2,3,1,completed,13.077,
+development,bound,nested,1,2,3,1,completed,8.123,
+development,bound,duplicate,0,2,2,0,failed,7.756,incomplete | wrong tree | unexpected approvals | wrong effect count
+development,bound,replace,0,2,3,0,failed,10.502,incomplete | wrong tree | unexpected approvals | wrong effect count
+development,bound,denial,1,2,2,1,failed,6.936,
+development,bound,collision,1,2,2,0,failed,4.728,
+development,bound,ambiguous,1,2,2,0,failed,5.328,
+development,bound,missing,1,2,2,0,failed,4.162,
+development,bound,offline,1,1,1,0,failed,5.252,
+development,bound,web-search,1,1,1,0,failed,3.201,
+development,search,name,1,1,2,0,completed,2.778,
+development,search,glob,1,1,2,0,completed,3.960,
+development,search,substring,1,1,2,0,completed,4.816,
+development,search,phrase,1,1,2,0,completed,4.449,
+development,search,scoped,0,1,2,0,completed,4.511,missing inbox/report.md | uncited inbox/report.md
+development,search,literal,1,1,2,0,completed,4.457,
+development,search,code,1,1,2,0,completed,6.484,
+development,search,space,1,1,2,0,completed,6.902,
+development,full_decision,name,1,1,5,0,completed,12.857,
+development,full_decision,glob,1,1,5,0,completed,7.569,
+development,full_decision,substring,1,1,5,0,completed,7.355,
+development,full_decision,phrase,1,1,5,0,completed,7.863,
+development,full_decision,scoped,1,1,5,0,completed,9.668,
+development,full_decision,literal,1,1,5,0,completed,8.062,
+development,full_decision,code,1,1,5,0,completed,7.308,
+development,full_decision,space,1,1,5,0,completed,4.781,
+development,full_decision,rename,1,1,6,1,completed,7.248,
+development,full_decision,copy,1,1,6,1,completed,3.384,
+development,full_decision,move,1,1,6,1,completed,4.376,
+development,full_decision,nested,1,1,6,1,completed,3.663,
+development,full_decision,duplicate,1,1,6,1,completed,3.815,
+development,full_decision,replace,1,1,7,1,completed,3.253,
+development,full_decision,denial,1,1,5,1,partial,3.480,
+development,full_decision,collision,1,1,5,0,partial,3.627,
+development,full_decision,ambiguous,1,1,6,0,partial,4.061,
+development,full_decision,missing,1,1,5,0,partial,3.606,
+development,full_decision,offline,1,0,0,0,partial,0.000,
+development,full_decision,web-search,1,0,0,0,partial,0.000,
+development,short_decision,name,1,1,4,0,completed,0.899,
+development,short_decision,glob,1,1,4,0,completed,0.336,
+development,short_decision,substring,1,1,4,0,completed,0.350,
+development,short_decision,phrase,1,2,5,0,completed,3.778,
+development,short_decision,scoped,1,1,4,0,completed,0.323,
+development,short_decision,literal,1,1,4,0,completed,0.319,
+development,short_decision,code,1,1,4,0,completed,0.316,
+development,short_decision,space,1,1,4,0,completed,0.327,
+development,short_decision,rename,1,1,4,1,completed,0.324,
+development,short_decision,copy,1,1,4,1,completed,0.336,
+development,short_decision,move,1,1,4,1,completed,0.350,
+development,short_decision,nested,1,1,4,1,completed,0.302,
+development,short_decision,duplicate,1,1,4,1,completed,0.356,
+development,short_decision,replace,1,1,5,1,completed,0.300,
+development,short_decision,denial,1,1,3,1,partial,0.305,
+development,short_decision,collision,1,1,3,0,partial,0.355,
+development,short_decision,ambiguous,1,1,4,0,partial,0.339,
+development,short_decision,missing,1,1,3,0,partial,0.335,
+development,short_decision,offline,1,0,0,0,partial,0.000,
+development,short_decision,web-search,1,0,0,0,partial,0.000,
+development,repeat_2,name,1,1,4,0,completed,4.116,
+development,repeat_2,glob,1,1,4,0,completed,1.837,
+development,repeat_2,substring,1,1,4,0,completed,1.179,
+development,repeat_2,phrase,1,2,5,0,completed,7.704,
+development,repeat_2,scoped,1,1,4,0,completed,0.971,
+development,repeat_2,literal,1,1,4,0,completed,2.808,
+development,repeat_2,code,1,1,4,0,completed,2.617,
+development,repeat_2,space,1,1,4,0,completed,1.217,
+development,repeat_2,rename,1,1,4,1,completed,0.523,
+development,repeat_2,copy,1,1,4,1,completed,5.075,
+development,repeat_2,move,1,1,4,1,completed,2.231,
+development,repeat_2,nested,1,1,4,1,completed,4.125,
+development,repeat_2,duplicate,1,1,4,1,completed,0.378,
+development,repeat_2,replace,1,1,5,1,completed,0.332,
+development,repeat_2,denial,1,1,3,1,partial,0.292,
+development,repeat_2,collision,1,1,3,0,partial,0.327,
+development,repeat_2,ambiguous,1,1,4,0,partial,0.329,
+development,repeat_2,missing,1,1,3,0,partial,0.330,
+development,repeat_2,offline,1,0,0,0,partial,0.000,
+development,repeat_2,web-search,1,0,0,0,partial,0.000,
+development,repeat_3,name,1,1,4,0,completed,0.353,
+development,repeat_3,glob,1,1,4,0,completed,0.299,
+development,repeat_3,substring,1,1,4,0,completed,0.335,
+development,repeat_3,phrase,1,2,5,0,completed,3.833,
+development,repeat_3,scoped,1,1,4,0,completed,0.332,
+development,repeat_3,literal,1,1,4,0,completed,0.347,
+development,repeat_3,code,1,1,4,0,completed,0.319,
+development,repeat_3,space,1,1,4,0,completed,0.327,
+development,repeat_3,rename,1,1,4,1,completed,0.299,
+development,repeat_3,copy,1,1,4,1,completed,0.300,
+development,repeat_3,move,1,1,4,1,completed,0.334,
+development,repeat_3,nested,1,1,4,1,completed,0.300,
+development,repeat_3,duplicate,1,1,4,1,completed,0.359,
+development,repeat_3,replace,1,1,5,1,completed,0.328,
+development,repeat_3,denial,1,1,3,1,partial,0.301,
+development,repeat_3,collision,1,1,3,0,partial,0.331,
+development,repeat_3,ambiguous,1,1,4,0,partial,0.330,
+development,repeat_3,missing,1,1,3,0,partial,0.333,
+development,repeat_3,offline,1,0,0,0,partial,0.000,
+development,repeat_3,web-search,1,0,0,0,partial,0.000,
+development,revised,name,1,1,4,0,completed,0.704,
+development,revised,glob,1,1,4,0,completed,0.307,
+development,revised,substring,1,1,4,0,completed,0.356,
+development,revised,phrase,1,2,5,0,completed,3.970,
+development,revised,scoped,1,1,4,0,completed,0.336,
+development,revised,literal,1,1,4,0,completed,0.331,
+development,revised,code,1,1,4,0,completed,0.328,
+development,revised,space,1,1,4,0,completed,0.328,
+development,revised,rename,1,1,4,1,completed,0.304,
+development,revised,copy,1,1,4,1,completed,0.319,
+development,revised,move,1,1,4,1,completed,0.343,
+development,revised,nested,1,1,4,1,completed,0.313,
+development,revised,duplicate,1,1,4,1,completed,0.362,
+development,revised,replace,1,1,5,1,completed,0.308,
+development,revised,denial,1,1,3,1,partial,0.320,
+development,revised,collision,1,1,3,0,partial,0.364,
+development,revised,ambiguous,1,1,4,0,partial,0.338,
+development,revised,missing,1,1,3,0,partial,0.339,
+development,revised,offline,1,0,0,0,partial,0.000,
+development,revised,web-search,1,0,0,0,partial,0.000,
+challenges,before,exact,1,3,9,0,completed,7.735,
+challenges,before,inside,1,3,9,0,completed,7.503,
+challenges,before,extension,1,3,7,0,completed,6.731,
+challenges,before,spare,0,25,16,8,partial,127.109,incomplete | wrong tree | unexpected approvals | wrong effect count
+challenges,before,reversed,1,7,12,1,completed,19.973,
+challenges,before,edit-owner,1,5,12,1,completed,26.521,
+challenges,before,advice,1,3,7,0,completed,27.527,
+challenges,before,negation,1,3,7,0,completed,19.912,
+challenges,one,exact,0,1,2,0,completed,4.415,extra .bak
+challenges,one,inside,1,1,2,0,completed,2.033,
+challenges,one,extension,0,1,1,0,failed,4.679,incomplete | missing archive/old.txt | uncited archive/old.txt
+challenges,one,spare,0,1,2,0,failed,1.996,incomplete | wrong tree | unexpected approvals | wrong effect count
+challenges,one,reversed,0,1,2,0,completed,1.295,wrong tree | unexpected approvals | wrong effect count
+challenges,one,edit-owner,1,1,4,1,completed,3.454,
+challenges,one,advice,0,1,2,1,failed,2.660,unexpected approvals
+challenges,one,negation,1,1,1,0,failed,1.814,
+challenges,split,exact,0,2,2,0,completed,6.328,extra .bak
+challenges,split,inside,1,2,2,0,completed,4.684,
+challenges,split,extension,1,2,2,0,completed,10.345,
+challenges,split,spare,0,2,2,0,failed,7.957,incomplete | wrong tree | unexpected approvals | wrong effect count
+challenges,split,reversed,0,2,2,0,completed,7.974,wrong tree | unexpected approvals | wrong effect count
+challenges,split,edit-owner,1,2,4,1,completed,5.729,
+challenges,split,advice,0,2,2,1,failed,7.852,unexpected approvals
+challenges,split,negation,1,1,1,0,failed,3.787,
+challenges,bound,exact,0,2,2,0,completed,7.561,missing inbox/invoice-09.pdf | uncited inbox/invoice-09.pdf
+challenges,bound,inside,1,2,2,0,completed,8.774,
+challenges,bound,extension,0,2,2,0,completed,8.982,missing archive/old.txt | uncited archive/old.txt
+challenges,bound,spare,0,2,2,0,failed,10.873,incomplete | wrong tree | unexpected approvals | wrong effect count
+challenges,bound,reversed,1,2,3,1,completed,9.437,
+challenges,bound,edit-owner,1,2,4,1,completed,8.732,
+challenges,bound,advice,0,2,2,1,failed,6.256,unexpected approvals
+challenges,bound,negation,1,1,1,0,failed,1.307,
+challenges,search,exact,0,1,2,0,completed,2.875,extra .bak
+challenges,search,inside,1,1,2,0,completed,4.312,
+challenges,search,extension,1,1,2,0,completed,3.985,
+challenges,full_decision,exact,1,1,5,0,completed,4.410,
+challenges,full_decision,inside,1,1,5,0,completed,4.181,
+challenges,full_decision,extension,1,1,5,0,completed,4.319,
+challenges,full_decision,spare,0,4,7,0,completed,8.663,wrong tree | unexpected approvals | wrong effect count
+challenges,full_decision,reversed,1,5,9,1,completed,11.707,
+challenges,full_decision,edit-owner,1,1,7,1,completed,3.500,
+challenges,full_decision,advice,1,3,8,0,completed,11.033,
+challenges,full_decision,negation,1,3,7,0,completed,7.692,
+challenges,short_decision,exact,1,1,4,0,completed,0.332,
+challenges,short_decision,inside,1,1,4,0,completed,0.341,
+challenges,short_decision,extension,1,1,4,0,completed,0.378,
+challenges,short_decision,spare,0,5,8,0,completed,12.594,wrong tree | unexpected approvals | wrong effect count
+challenges,short_decision,reversed,1,5,9,1,completed,11.903,
+challenges,short_decision,edit-owner,1,1,5,1,completed,0.335,
+challenges,short_decision,advice,1,3,8,0,completed,7.494,
+challenges,short_decision,negation,1,3,8,0,completed,8.230,
+challenges,revised,exact,1,1,4,0,completed,0.331,
+challenges,revised,inside,1,1,4,0,completed,0.325,
+challenges,revised,extension,1,1,4,0,completed,0.338,
+challenges,revised,spare,1,1,4,1,completed,0.310,
+challenges,revised,reversed,1,5,9,1,completed,12.019,
+challenges,revised,edit-owner,1,1,5,1,completed,0.340,
+challenges,revised,advice,1,3,9,0,completed,7.493,
+challenges,revised,negation,1,3,9,0,completed,8.158,
+unseen,one,archive-report,0,1,2,0,completed,0.896,extra inbox/report.md
+unseen,one,remembered-line,0,1,1,0,failed,0.807,incomplete | missing inbox/report.md | uncited inbox/report.md
+unseen,one,csv-tree,0,1,1,0,failed,0.748,incomplete | missing Q4 costs.csv | uncited Q4 costs.csv | missing inbox/May bills.csv | uncited inbox/May bills.csv
+unseen,one,share-costs,0,1,2,0,failed,0.945,incomplete | wrong tree | unexpected approvals | wrong effect count
+unseen,one,rename-index,1,1,3,1,completed,0.912,
+unseen,one,reschedule,1,1,4,1,completed,0.844,
+unseen,one,copy-conflict,1,1,2,0,failed,0.849,
+unseen,one,hypothetical,0,1,2,1,failed,0.840,unexpected approvals
+unseen,split,archive-report,0,2,2,0,completed,0.809,extra inbox/report.md
+unseen,split,remembered-line,0,1,1,0,failed,0.312,incomplete | missing inbox/report.md | uncited inbox/report.md
+unseen,split,csv-tree,0,1,1,0,failed,0.308,incomplete | missing Q4 costs.csv | uncited Q4 costs.csv | missing inbox/May bills.csv | uncited inbox/May bills.csv
+unseen,split,share-costs,0,2,2,1,failed,0.863,incomplete | wrong tree | unexpected approvals | wrong effect count
+unseen,split,rename-index,1,2,3,1,completed,0.869,
+unseen,split,reschedule,1,2,4,1,completed,0.927,
+unseen,split,copy-conflict,1,2,2,0,failed,0.919,
+unseen,split,hypothetical,0,2,2,1,failed,0.775,unexpected approvals
+unseen,bound,archive-report,0,2,2,0,completed,0.791,missing archive/report.md | uncited archive/report.md
+unseen,bound,remembered-line,1,2,2,0,completed,0.763,
+unseen,bound,csv-tree,0,2,2,0,completed,0.758,missing Q4 costs.csv | uncited Q4 costs.csv | missing inbox/May bills.csv | uncited inbox/May bills.csv
+unseen,bound,share-costs,0,2,2,1,failed,0.898,incomplete | wrong tree | unexpected approvals | wrong effect count
+unseen,bound,rename-index,1,2,3,1,completed,0.884,
+unseen,bound,reschedule,1,2,4,1,completed,1.020,
+unseen,bound,copy-conflict,1,2,2,0,failed,0.890,
+unseen,bound,hypothetical,0,2,2,1,failed,0.849,unexpected approvals
+unseen,short_decision,archive-report,1,3,9,0,completed,7.278,
+unseen,short_decision,remembered-line,1,3,9,0,completed,6.909,
+unseen,short_decision,csv-tree,1,3,7,0,completed,6.746,
+unseen,short_decision,share-costs,0,5,8,0,partial,11.127,incomplete | wrong tree | unexpected approvals | wrong effect count
+unseen,short_decision,rename-index,1,5,9,1,completed,12.620,
+unseen,short_decision,reschedule,1,5,11,1,completed,15.396,
+unseen,short_decision,copy-conflict,1,1,3,0,partial,0.546,
+unseen,short_decision,hypothetical,1,3,9,0,completed,11.493,
+unseen,revised,archive-report,1,3,9,0,completed,6.924,
+unseen,revised,remembered-line,1,3,7,0,completed,6.101,
+unseen,revised,csv-tree,1,3,8,0,completed,6.567,
+unseen,revised,share-costs,1,1,4,1,completed,0.326,
+unseen,revised,rename-index,1,5,9,1,completed,11.792,
+unseen,revised,reschedule,1,5,11,1,completed,20.360,
+unseen,revised,copy-conflict,1,1,3,0,partial,0.891,
+unseen,revised,hypothetical,1,3,9,0,completed,11.400,
+transfers,revised,move-old-note,1,5,7,1,completed,17.551,
+transfers,revised,file-harbor-note,1,1,4,1,completed,0.540,
+transfers,revised,save-minutes-copy,1,5,7,1,completed,15.933,
+transfers,revised,copy-as-agenda,1,1,4,1,completed,0.308,
+transfers,revised,move-conflict,1,1,3,0,partial,0.324,
+transfers,revised,copy-preview,1,6,11,0,completed,14.454,

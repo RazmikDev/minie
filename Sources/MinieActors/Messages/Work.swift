@@ -72,6 +72,10 @@ public struct WorkReport: Codable, Sendable, Hashable {
     public var status: Status
     /// The worker's own one-sentence answer, written when it decided enough was known.
     public var conclusion: String?
+    /// The observed directory text when the user asked only for the current folder's entries.
+    public var directoryListing: String?
+    /// Exact result of a fully specified file operation, including refusals and requests for clarification.
+    public var fileResult: String?
     @Default public var findings: [Finding]
     @Default public var changes: [String]
     /// Commands that were run (with their exit status). Running a command is not a file change.

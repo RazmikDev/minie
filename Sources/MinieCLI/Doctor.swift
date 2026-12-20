@@ -25,7 +25,7 @@ enum Doctor {
         var detail: String
     }
 
-    static func run(format: OutputFormat) async -> Int32 {
+    static func run(format: OutputFormat, model: any ModelClient) async -> Int32 {
         var checks: [Check] = []
         let info = ProcessInfo.processInfo
         let version = info.operatingSystemVersion
@@ -38,18 +38,20 @@ enum Doctor {
         checks.append(Check(name: "chip", status: .info, detail: computer.chip ?? "unknown"))
         checks.append(Check(name: "memory", status: .info, detail: "\(computer.memoryGB) GB"))
 
-        let model = AppleModelClient()
+        let apple = model as? AppleModelClient
+        let modelName = (model as? OllamaModelClient).map { "Ollama " + $0.name } ?? apple?.variantName ?? "local"
         switch await model.availability() {
         case .available:
-            checks.append(Check(name: "local model", status: .ok, detail: "\(model.variantName), context \(await model.contextSize()) tokens"))
+            checks.append(Check(name: "local model", status: .ok, detail: "\(modelName), context \(await model.contextSize()) tokens"))
         case .unavailable(let reason), .permissionRequired(let reason):
             checks.append(Check(name: "local model", status: .unavailable, detail: reason))
         }
         let locale = LocaleInfoTool().snapshot()
+        let supported = apple?.supportsCurrentLocale
         checks.append(Check(
             name: "locale",
-            status: model.supportsCurrentLocale ? .ok : .unsupported,
-            detail: "\(locale.language), region \(locale.region) (\(locale.localeIdentifier))" + (model.supportsCurrentLocale ? "" : " — not supported by the local model")
+            status: supported.map { $0 ? .ok : .unsupported } ?? .info,
+            detail: "\(locale.language), region \(locale.region) (\(locale.localeIdentifier))" + (supported == false ? " — not supported by the local model" : "")
         ))
         checks.append(Check(name: "time zone", status: .info, detail: ClockTool().snapshot().timeZone + " " + ClockTool().snapshot().utcOffset))
         checks.append(Check(name: "inference", status: .ok, detail: "on-device only; no cloud model is configured"))

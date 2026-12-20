@@ -16,7 +16,7 @@ extension Prompts {
     \(untrusted)
     """
 
-    static func workerStep(_ request: WorkRequest, workingDirectory: String, scratchpad: [Entry], canSplit: Bool, constants: RuntimeConstants) -> ModelRequest {
+    static func workerStep(_ request: WorkRequest, workingDirectory: String, scratchpad: [Entry], canSplit: Bool, constants: RuntimeConstants, retryFeedback: String? = nil) -> ModelRequest {
         var prompt = "\(constants.summary())\n"
         prompt += """
         Current folder (.): \(workingDirectory)
@@ -43,8 +43,11 @@ extension Prompts {
                 prompt += "\(index + 1). \(entry.label)\n\(fenced(entry.data))\n"
             }
         }
+        if let retryFeedback {
+            prompt += "\nThe previous step did no work because \(retryFeedback). For call_tools, include at least one listed tool in calls with its required arguments. If the observations already answer the task, choose answer and put the result in thought.\n"
+        }
         prompt += "\nWhat is your thought, and what is the next action?"
-        return ModelRequest(templateID: "worker.step", templateVersion: 10, instructions: workerStepInstructions, prompt: prompt, maximumResponseTokens: 800, temperature: 0)
+        return ModelRequest(templateID: "worker.step", templateVersion: 12, instructions: workerStepInstructions, prompt: prompt, maximumResponseTokens: 800, temperature: 0)
     }
 
     private static let fileContentInstructions = """

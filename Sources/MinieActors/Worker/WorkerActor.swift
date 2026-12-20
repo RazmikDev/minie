@@ -31,6 +31,8 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
 
     init(_ context: TaskContext, request: WorkRequest) async {
         let contextTokens = await context.contextSize()
+        var request = request
+        if request.isSubtask || Self.adviceOnly(context.request.text) { request.mayChange = false }
         self.request = request
         tools = ToolRunner(context)
         // An extractor can read about half of its own fresh context window.
@@ -40,6 +42,13 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
         offered = ActorTool.offered(for: request)
         vetting = Self.vetting(context, request: request, offered: offered)
         super.init(context, role: request.isSubtask ? Self.subtaskName : Self.name)
+    }
+
+    /// An explicit request for instructions or a prohibition cannot become an approved action
+    /// just because a rewritten goal lost the qualification.
+    private static func adviceOnly(_ message: String) -> Bool {
+        message.trimmed.range(of: #"^(?:please\s+)?(?:how (?:can|could|do|would|should) I |(?:do not|don't|never) (?:move|copy|rename|change|edit|create|run|delete)\b)"#,
+                              options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// A worker started by a worker is a sub-worker, one of several siblings the trace numbers.
@@ -52,12 +61,17 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
         CallVetting(workingDirectory: context.workingDirectory,
                     allowed: Set(offered).intersection(CallVetting.allowed(mayChange: request.mayChange, readOnly: false)),
                     roots: context.policy.workspaceRoots,
-                    request: ([context.request.text, request.goal] + request.context).joined(separator: "\n"))
+                    request: ([context.request.text, request.goal] + request.context).joined(separator: "\n"),
+                    readOnly: request.isSubtask || adviceOnly(context.request.text), originalMessage: context.request.text)
     }
 
     private var goal: String { request.goal }
 
     func run() async throws -> ActorOutcome<WorkReport> {
+        // Only the original request can supply the operands. A worker's paraphrase cannot authorize a change.
+        if request.mayChange, !request.isSubtask, let change = FileChange.parse(context.request.text) {
+            return try await change.run(tools: tools, vetting: vetting)
+        }
         await selectTools()
         await grounding.run(goal: goal, into: &scratchpad)
         let conclusion: String?
@@ -70,13 +84,17 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
         }
         // The orientation listing reaches the report only when nothing else was found: the model's own conclusion
         // carries what it read from the listing, and reciting the folder on top of real findings confused replies.
-        let report = scratchpad.report(conclusion: conclusion, keepGrounding: false)
+        var report = scratchpad.report(conclusion: conclusion, keepGrounding: false, listingRequest: request.isSubtask ? nil : context.request.text)
+        if request.mayChange, report.status == .done, report.changes.isEmpty, report.commands.isEmpty {
+            report.status = .partial
+            report.problems.append("No change was applied.")
+        }
         return outcome(report)
     }
 
     /// Only a worker that is not itself a subtask hands work to sub-workers. A sub-worker that split again
     /// multiplied the work (three sub-workers, one of them splitting into three more, each re-reading the same files).
-    private var maySplit: Bool { !request.isSubtask }
+    private var maySplit: Bool { !request.isSubtask && !request.mayChange }
 
     private func outcome(_ report: WorkReport) -> ActorOutcome<WorkReport> {
         ActorOutcome(value: report, status: report.status.completion, warnings: scratchpad.warnings, sources: scratchpad.sources.deduplicated())
@@ -107,6 +125,7 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
     /// conclusion when it chose `answer`.
     private func reason() async throws -> String? {
         var planned = false
+        var retryFeedback: String?
         for round in 1 ... Self.maxRounds {
             // Context monitor: when working memory runs short, plan the unresolved rest as subtasks for fresh
             // workers instead of squeezing more into this context (once per worker).
@@ -127,8 +146,18 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
 
             // The model may hand independent parts to sub-workers whenever the tree and budget allow it; the step
             // prompt tells it never to split one lookup or work on a single file.
-            let splittable = maySplit ? await children.canSplit(count: 1) : false
-            guard let decision = try await decide(canSplit: splittable) else { break }
+            let splittable = maySplit && !planned ? await children.canSplit(count: 1) : false
+            guard let decision = try await decide(canSplit: splittable, retryFeedback: retryFeedback) else { break }
+            if let reason = decision.emptyActionReason {
+                guard retryFeedback == nil, round < Self.maxRounds else {
+                    await stop(retryFeedback == nil ? "\(reason) in the final round." : "\(reason) on retry.")
+                    return nil
+                }
+                retryFeedback = reason
+                await announce("\(reason); retrying the worker step")
+                continue
+            }
+            retryFeedback = nil
             switch decision.action {
             case .answer:
                 // The model's conclusion is the one place the evidence is weighed together; keep it for the reply.
@@ -138,10 +167,11 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
                 return decision.thoughtText
             case .split:
                 let subtasks = decision.namedSubtasks
-                guard splittable, !subtasks.isEmpty, await children.canSplit(count: subtasks.count) else {
-                    await stop(subtasks.isEmpty ? "the model proposed no tool call." : "the budget does not allow more subtasks.")
+                guard splittable, await children.canSplit(count: subtasks.count) else {
+                    await stop("the budget does not allow more subtasks.")
                     return nil
                 }
+                planned = true
                 if !decision.thoughtText.isEmpty { await context.progress(decision.thoughtText, kind: .thought) }
                 await decided("split into \(subtasks.count) sub-worker\(subtasks.count == 1 ? "" : "s") (round \(round))")
                 scratchpad.append(contentsOf: await children.runSubtasks(subtasks, parent: request))
@@ -153,7 +183,7 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
                     // Rejected calls are in the scratchpad with the reason, so the model gets one more round to
                     // correct them; repeating a rejected or finished call stops the loop.
                     if scratchpad.rejections > rejectedBefore, scratchpad.rejections <= Self.maxRejections { continue }
-                    await stop(proposed.isEmpty ? "the model proposed no tool call." : scratchpad.rejections > rejectedBefore ? "the model kept proposing calls that cannot run." : "the model repeated a call that was already made.")
+                    await stop(scratchpad.rejections > rejectedBefore ? "the model kept proposing calls that cannot run." : "the model repeated a call that was already made.")
                     return nil
                 }
                 if !decision.thoughtText.isEmpty { await context.progress(decision.thoughtText, kind: .thought) }
@@ -166,6 +196,8 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
                 } else {
                     try await runInParallel(calls, share: share, thought: decision.thoughtText)
                 }
+                // Denial or a failed file change is terminal. Never retry through a different tool.
+                if scratchpad.observations.contains(where: \.blocked) { return nil }
                 await children.condense(&scratchpad, goal: goal)
                 if round == Self.maxRounds { await decided("stop: all \(Self.maxRounds) rounds used") }
             }
@@ -174,10 +206,10 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
     }
 
     /// One guided generation for the next step; nil (with a warning) when the model's output cannot be used.
-    private func decide(canSplit: Bool) async throws -> WorkerStep? {
-        let prompt = Prompts.workerStep(request, workingDirectory: tools.workingDirectory, scratchpad: scratchpad.promptEntries, canSplit: canSplit, constants: context.constants)
+    private func decide(canSplit: Bool, retryFeedback: String?) async throws -> WorkerStep? {
+        let prompt = Prompts.workerStep(request, workingDirectory: tools.workingDirectory, scratchpad: scratchpad.promptEntries, canSplit: canSplit, constants: context.constants, retryFeedback: retryFeedback)
         do {
-            return try await generate(prompt, schema: WorkerStep.schema(tools: offered, mayChange: request.mayChange), as: WorkerStep.self)
+            return try await generate(prompt, schema: WorkerStep.schema(tools: offered, mayChange: request.mayChange, canSplit: canSplit), as: WorkerStep.self)
         } catch let failure as TaskFailure {
             // Any model failure (invalid output, timeout, busy) stops the rounds with a warning; the caller
             // still reports what was found.
@@ -245,11 +277,12 @@ final class WorkerActor: LocalActor, TaskActor, @unchecked Sendable {
                 case .success(let content): call.content = content
                 case .failure(let failure):
                     scratchpad.record(call, .failure(failure), thought: index == 0 ? thought : nil)
-                    continue
+                    return
                 }
             }
             await context.progress(call.progressMessage, kind: .tool)
             scratchpad.record(call, await tools.attempt(call, limit: share), thought: index == 0 ? thought : nil)
+            if scratchpad.observations.last?.blocked == true { break }
         }
         try Task.checkCancellation()
     }

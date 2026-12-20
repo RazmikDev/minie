@@ -42,10 +42,14 @@ struct Decision: Codable, Sendable, Hashable {
     }
 
     var kind: Kind
+    /// The planner produced placeholder text. Keep the fallback prompt conversational.
+    @Default var plainReply = false
     /// What the tools path looks up (the self-contained task the calls serve).
     @Default var goal: String
     /// For `tools`: vetted read-only calls, at most three.
     @Default var calls: [ToolCall]
+    /// A complete literal file search can keep the tool's structured result all the way to the reply.
+    var fileLookup: FileLookup?
     /// For `worker`: the task.
     var work: WorkRequest?
     /// Why, in a few words (for progress and diagnostics), e.g. "change request", "model: answer directly".
