@@ -35,6 +35,7 @@ final class ChatActor: LocalActor, TaskActor, @unchecked Sendable {
         // A web search and a page fetch have different prerequisites. Never substitute a
         // local filesystem search or a guessed URL when the requested capability is missing.
         if let reason = unavailableWebRequest {
+            await context.route(choices: ["Stop"], selected: "Stop", reason: reason)
             let report = WorkReport(status: .failed, problems: [reason])
             return ActorOutcome(value: Reply(reason, memory: reason, report: report), status: .partial,
                                 warnings: [TaskWarning("webUnavailable", reason)])
@@ -43,6 +44,8 @@ final class ChatActor: LocalActor, TaskActor, @unchecked Sendable {
         let environment = await EnvironmentContext.gather(context, message: message, history: history)
 
         let decision = try await think(history: history, environment: environment.lines)
+        await context.route(choices: Decision.Kind.allCases.map(\.label),
+                            selected: decision.kind.label, reason: decision.routeReason)
         switch decision.kind {
         case .respond:
             if decision.plainReply { return try await plainReply(window: contextTokens) }

@@ -13,6 +13,30 @@ enum Scenarios {
 
     static let files: [Scenario] = [
         Scenario(
+            name: "files-format", group: .files,
+            request: "What does CSV stand for? Answer in one line.",
+            fixture: { _ in },
+            checks: [.exits(0), .mentions(["comma"], ["separated"], ["values"])]
+        ),
+        Scenario(
+            name: "files-find", group: .files,
+            request: "Find files containing Aurora",
+            fixture: { fixture in
+                try fixture.write("notes/launch.md", "Announce Aurora on Friday.\n")
+                try fixture.write("notes/team.md", "Design review on Tuesday.\n")
+                try fixture.write("plans/roadmap.md", "Aurora ships in April.\n")
+            },
+            checks: [
+                .exits(0), .mentions(["notes/launch.md"], ["plans/roadmap.md"]),
+                Check(label: "only matching files") { outcome in
+                    guard Set(outcome.fileSources) == ["notes/launch.md", "plans/roadmap.md"] else {
+                        return "sources: \(outcome.fileSources)"
+                    }
+                    return outcome.reply.contains("team.md") ? "included a file without Aurora" : nil
+                },
+            ]
+        ),
+        Scenario(
             name: "files-create", group: .files,
             request: "Create a file shopping.md with a list of milk, eggs and bread",
             asks: true,

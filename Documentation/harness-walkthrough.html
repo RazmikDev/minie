@@ -85,6 +85,7 @@ h1 {font-size: clamp(33px,4.55vw,56px); line-height: 1.07; letter-spacing: -.058
 .caption {margin: 9px 0 0; color: var(--hint); font-size: 12px}
 .notes {margin: 31px 0 48px}
 .notes h2 {padding-bottom: 12px}
+.notes > p {max-width: 76ch; margin-bottom: 15px; color: var(--muted); font-size: 14px}
 details {border-top: 1px solid var(--border)}
 details:last-child {border-bottom: 1px solid var(--border)}
 summary {position: relative; list-style: none; padding: 14px 24px 14px 0; cursor: pointer; font-size: 14px; font-weight: 550}
@@ -92,6 +93,9 @@ summary::-webkit-details-marker {display: none}
 summary::after {position: absolute; right: 4px; top: calc(50% - 5px); width: 7px; height: 7px; border: solid var(--hint); border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); content: ""}
 details[open] summary::after {transform: rotate(225deg); top: calc(50% - 1px)}
 details p,details dl {max-width: 83ch; padding-bottom: 12px; font-size: 14px; color: var(--muted)}
+.recording {margin: 0 0 20px; max-width: 850px}
+.recording img {display: block; width: 100%; height: auto; border-radius: 12px}
+.recording figcaption {margin: 10px 0; color: var(--muted); font-size: 14px}
 details dl {display: grid; grid-template-columns: max-content 1fr; gap: 9px 18px}
 details dt {color: var(--fg); font-weight: 550}
 @media (max-width: 900px) {
@@ -177,6 +181,38 @@ details dt {color: var(--fg); font-weight: 550}
     </div>
     <p class="caption">Select a step to inspect its handoff. These examples show possible routes through the source.</p>
     <noscript><p>Read the <a href="agent-architecture.html">actor reference</a> for a static walkthrough.</p></noscript>
+  </section>
+  <section class="notes" aria-labelledby="recordings-title">
+    <h2 id="recordings-title">Watch the CLI</h2>
+    <p>These recordings use <code>minie --tree</code> in temporary folders. Follow the arrow to see the selected route. The demo answers each permission prompt automatically.</p>
+    <details>
+      <summary>Lookup · GPT-OSS 120B recovers after classification fails</summary>
+      <figure class="recording">
+        <img loading="lazy" src="media/files-find.gif" width="1060" height="610" alt="The second model call selects Lookup, then files.search finds launch.md and roadmap.md.">
+        <figcaption>The first call failed. Minie asked the full planner for a route and searched for the literal word Aurora. Both calls count toward the 6.3 seconds.</figcaption>
+      </figure>
+    </details>
+    <details>
+      <summary>Worker · Apple requests permission to rename a file</summary>
+      <figure class="recording">
+        <img loading="lazy" src="media/files-rename.gif" width="1060" height="746" alt="After one-time approval, files.transfer moves draft.txt to plan.txt.">
+        <figcaption>One model call classified the request. The runtime checked permission before starting the transfer.</figcaption>
+      </figure>
+    </details>
+    <details>
+      <summary>Worker · The same request ends with permission denied</summary>
+      <figure class="recording">
+        <img loading="lazy" src="media/files-denied.gif" width="1060" height="746" alt="The user declines and the Worker returns a partial result.">
+        <figcaption>Only the three context tools ran. The file stayed in place.</figcaption>
+      </figure>
+    </details>
+    <details>
+      <summary>Reply · Apple answers a question about CSV</summary>
+      <figure class="recording">
+        <img loading="lazy" src="media/files-format.gif" width="1060" height="568" alt="Apple chooses Reply and expands CSV to Comma-Separated Values.">
+        <figcaption>Two model calls chose the route and composed the answer. The footer includes tools used to gather context before the decision.</figcaption>
+      </figure>
+    </details>
   </section>
   <section class="notes" aria-labelledby="notes-title">
     <h2 id="notes-title">Runtime notes</h2>

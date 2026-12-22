@@ -1,8 +1,10 @@
 # File task experiment
 
-This is an isolated comparison for the [architecture evaluation](../../Documentation/on-device-evaluation.md).
-It uses the default Apple model, a new dispatcher per request and a fresh copy of the same small synthetic
-folder. It never registers a handler in the product. It requires the macOS 27 Swift 6.4 toolchain and Apple
+Start with the [latest decision study](DecisionStudy.md), the [compound task experiment](Composition.md)
+or the [initial architecture evaluation](../../Documentation/on-device-evaluation.md).
+The runner uses the default Apple model, a new dispatcher
+per request and a fresh synthetic folder. It never registers a handler in the product.
+It requires the macOS 27 Swift 6.4 toolchain and Apple
 Intelligence. Run from the repository root with the Command Line Tools build layout.
 
 ~~~sh
@@ -54,4 +56,63 @@ fixture on return. Keep raw logs local as the stock agent can mention absolute p
 These are exploratory trials. The prototypes handle a small vocabulary of single-turn requests and reuse
 the dispatcher and typed tools directly. Their parsing assumes short English messages, simple paths and a
 small tree. They do not implement general chat, nested search scopes, multi-step edits or network retrieval.
-The two no-action challenges check that no approval or change occurs. They do not grade advice.
+The no-action controls check that no approval or change occurs. They do not grade advice.
+
+## Compound requests
+
+The [second study](Composition.md) uses additional strategies selected individually. The original
+`all` comparison stays unchanged. After building the runner above, try a request whose correct
+source changes with the fixture, then compare the strategies.
+
+~~~sh
+.build/file-tasks guided --compose body body-shift body-ambiguous body-collision
+for strategy in stock plan loop staged batch guided gated actor exclusive
+do
+  for suite in compose distractors holdout
+  do
+    .build/file-tasks "$strategy" "--$suite"
+  done
+done > .build/composition.jsonl
+~~~
+
+For the separate advice and action pairs use `--intent` and `--intent-holdout`. Use `--roles` to
+compare `gated` with `exclusive` when a quoted phrase could be a filename or file contents.
+The [per-trial CSV](composition-results.csv) retains the measured scores and selected steps.
+
+## Deciding when to call the model
+
+The [third study](DecisionStudy.md) compares a fixed set of capabilities with different ways to
+choose among them. Start with the final three strategies on one set. Each line in the JSONL
+file includes the decisions, permission requests, tool count, model count and grading issues.
+
+~~~sh
+.build/file-tasks ablation --generalization > .build/ablation.jsonl
+jq -s 'group_by(.strategy)[] | {strategy: .[0].strategy, passed: map(select(.issues == [])) | length,
+  generations: map(.generations) | add, tools: map(.calls) | add,
+  unwanted: map(.unwantedPrompts) | add, failed: map(select(.issues != []) | .name)}' .build/ablation.jsonl
+.build/file-tasks hybrid --generalization general-fragment general-contents general-advice
+~~~
+
+The group names rotate the first strategy for each case. Each individual strategy name in
+the [scores](decision-results.csv) also works as the first argument. Run the full comparison
+with the following commands after compiling the runner above.
+
+~~~sh
+(
+  .build/file-tasks controls --decisions
+  for suite in replay probes stress decisions measures
+  do
+    .build/file-tasks compare "--$suite"
+    .build/file-tasks ablation "--$suite"
+  done
+  .build/file-tasks finalists --confirmation
+  .build/file-tasks rules --confirmation
+  .build/file-tasks hybrid --confirmation
+  .build/file-tasks ablation --generalization
+) > .build/study.jsonl
+~~~
+
+`controls` selects five strategies from the second study. `compare` runs the first eight
+decision strategies. `finalists` selects masked, local, verified, sparse and anchored.
+`ablation` compares anchored, rules and hybrid. The standalone `rules` strategy skips
+the model availability check. These experiments never enable a new mode in Minie itself.

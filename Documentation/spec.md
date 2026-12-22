@@ -175,7 +175,9 @@ CLI command contracts:
 | `minie tools` | Deterministic list of every declared tool and how it runs under the given options (at once, after approval, or blocked and why); the same catalog the model reads through the `list_tools` meta-tool |
 | `minie doctor` | Deterministic capability/configuration diagnostics |
 
-Global options are `--format text|json`, `--online`, `--read-only`, and `--non-interactive` (Minie is offline unless `--online` is given, ADR-0015): the settings a person or script must control, never the model. How much work a request takes is the thinker's decision, not an option. Text streams answer content to stdout; progress, diagnostics, and interactive prompts use stderr or the controlling terminal. JSON returns one final versioned result object, with no terminal escapes or human progress text on stdout.
+Global options are `--format text|json`, `--tree`, `--model TAG`, `--online`, `--read-only`, and `--non-interactive`. Minie defaults to offline operation (ADR-0015) and the Apple model. A local Ollama tag selects a different model (ADR-0016). Only the user or calling script controls these settings.
+
+Text streams answer content to stdout. Progress, diagnostics and interactive prompts use stderr or the controlling terminal. With `--tree` and a terminal on stderr, the [decision tree](terminal.md) replaces the usual progress log. It changes only presentation. JSON returns one final versioned result object, with no terminal escapes or human progress text on stdout.
 
 Read piped stdin as bounded input data, never as permission responses. Interactive approval requires a controlling terminal; otherwise an unapproved operation returns `permissionRequired` immediately. Preconfigured scoped grants work in automation; `--non-interactive` is not blanket approval.
 
@@ -346,6 +348,8 @@ Old turns and large raw outputs SHOULD be replaced in model context by structure
 ### 10.2 Event contract
 
 Every event contains `schemaVersion`, `sessionID`, a monotonically increasing per-session `sequence`, timestamp, type, optional task/tool IDs, and a typed payload. Required event types: session started, task state changed, progress, output delta, permission requested/resolved, artifact available, warning, and session finished. Permission payloads include a request ID, proposed effects, exact scope, and allowed grant lifetimes.
+
+The chat emits `route` with the available choices, the selected branch and a short public reason. A progress message can describe a proposed operation before authorization. The runtime emits `toolStarted` with only the registered name after authorization and admission to a tool slot. A denied operation emits no start event. A start alone does not establish success. Use the final result and effect records to check the outcome.
 
 Emit exactly one terminal session result after managed work has stopped or been reported as unresolved. Mark streamed model text as provisional until final validation; interrupted output is never presented as validated completion. The final result contains canonical output, sources, artifacts, warnings, failures, budget usage, and effect records. UI/CLI progress is a summary of work, never hidden chain-of-thought.
 

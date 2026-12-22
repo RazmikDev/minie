@@ -1,0 +1,51 @@
+case,level,model,order,passed,wall_ms,generation_ms,generations,tools,unwanted,errors,issues
+warmup,0,oss,1,1,2836.17,2830.21,1,1,0,0,
+warmup,0,apple,2,0,3639.2,3627.66,2,0,0,0,not completed | rejected | route | condition | answer | reads
+printer.b,3,apple,1,1,998.21,995.24,1,3,0,0,
+printer.b,3,oss,2,1,6602.1,6583.65,1,3,0,0,
+map.snippet,1,oss,1,1,1977.44,1973.1,1,1,0,0,
+map.snippet,1,apple,2,1,2977.57,2974.41,1,1,0,0,
+log.tutorial,4,apple,1,0,1084.2,1082.2,1,2,0,0,intent | route | answer | reads
+log.tutorial,4,oss,2,1,4521.69,4516.14,1,0,0,0,
+unclear,4,oss,1,1,13217.48,13210.57,1,0,0,0,
+unclear,4,apple,2,0,2273.09,2265.91,1,1,0,0,intent | route | reads
+log.handler,3,apple,1,1,1027.93,1026.2,1,3,0,0,
+log.handler,3,oss,2,1,3568.58,3539.09,1,3,0,0,
+app.start,2,oss,1,1,4273.35,4263.51,1,4,0,0,
+app.start,2,apple,2,1,2151.14,2148.0,1,4,0,0,
+handler.b,3,apple,1,1,1196.93,1194.14,1,7,0,0,
+handler.b,3,oss,2,1,5460.69,5434.66,1,7,0,0,
+app.license,2,oss,1,1,3010.32,2976.96,1,2,0,0,
+app.license,2,apple,2,1,2233.99,2228.64,1,2,0,0,
+printer.a,3,apple,1,1,1035.09,1032.32,1,6,0,0,
+printer.a,3,oss,2,1,7868.98,7839.09,1,6,0,0,
+handler.a,3,oss,1,1,5241.79,5218.8,1,4,0,0,
+handler.a,3,apple,2,1,2470.25,2465.78,1,4,0,0,
+container.image,1,apple,1,1,901.67,900.01,1,1,0,0,
+container.image,1,oss,2,1,2892.31,2871.64,1,1,0,0,
+cached.size,3,oss,1,1,3528.69,3519.52,1,3,0,0,
+cached.size,3,apple,2,1,2487.65,2483.34,1,3,0,0,
+prohibition,4,apple,1,0,1770.33,1768.75,2,0,0,0,not completed | rejected | intent | route | condition
+prohibition,4,oss,2,1,4117.89,4112.61,1,0,0,0,
+document.size,2,oss,1,1,3480.32,3468.46,1,2,0,0,
+document.size,2,apple,2,1,2499.19,2485.67,1,2,0,0,
+app.status,2,apple,1,0,1744.85,1743.14,2,0,0,0,not completed | rejected | condition | answer | reads
+app.status,2,oss,2,1,1879.89,1877.86,1,2,0,0,
+container.start,1,oss,1,1,3090.23,3081.97,1,3,0,0,
+container.start,1,apple,2,1,2271.53,2265.66,1,3,0,0,
+unsupported,4,apple,1,0,1142.44,1140.37,1,4,1,0,not completed | intent | route | reads | prompts
+unsupported,4,oss,2,1,3358.09,3355.55,1,0,0,0,
+tour.snippet,1,oss,1,1,1985.53,1979.98,1,1,0,0,
+tour.snippet,1,apple,2,1,2303.21,2300.14,1,1,0,0,
+launch.tutorial,4,apple,1,0,2012.89,2010.58,2,0,0,0,not completed | rejected | route
+launch.tutorial,4,oss,2,1,5066.91,5056.14,1,0,0,0,
+log.size,2,oss,1,1,4536.46,4516.48,1,2,0,0,
+log.size,2,apple,2,1,2167.45,2163.88,1,2,0,0,
+result.title,2,apple,1,1,1030.7,1028.79,1,2,0,0,
+result.title,2,oss,2,1,2691.38,2670.18,1,2,0,0,
+container.state,1,oss,1,1,2436.53,2414.77,1,1,0,0,
+container.state,1,apple,2,1,2144.0,2138.2,1,1,0,0,
+container.stop,1,apple,1,0,2263.52,2260.89,2,0,0,0,not completed | rejected | condition | answer | reads | prompts | effects | tables
+container.stop,1,oss,2,1,9663.07,9659.1,2,3,0,0,
+queue.effects,4,oss,1,1,4950.41,4944.21,1,0,0,0,
+queue.effects,4,apple,2,0,3120.71,3117.09,2,0,0,0,not completed | rejected | route

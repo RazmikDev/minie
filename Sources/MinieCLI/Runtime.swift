@@ -48,7 +48,10 @@ final class CLIRuntime: Sendable {
         signals.begin(sessionID)
         defer { signals.end() }
         let dispatcher = self.dispatcher
-        let renderer = EventRenderer(format: options.format) {
+        let tree = options.tree && options.format == .text && standardError.isTerminal
+            ? DecisionTree(model: options.ollamaModel ?? "Apple on device", online: options.online, readOnly: options.readOnly)
+            : nil
+        let renderer = EventRenderer(format: options.format, tree: tree) {
             Task { await dispatcher.cancel(sessionID) }
         }
         let request = SessionRequest(text: text, rootKind: kind, input: input, interface: constants.interface, workingDirectory: workingDirectory)

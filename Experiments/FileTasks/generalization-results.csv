@@ -1,0 +1,49 @@
+case,category,strategy,passed,generations,tool_calls,transfer_planned,unwanted_prompts,choices,prompt,reply,issues
+general-copy,transfer,rules,0,0,1,0,0,,,Unclear purpose. Please specify.,incomplete | wrong tree | unexpected approvals | wrong effect count
+general-copy,transfer,anchored,1,2,2,1,0,purpose → perform | effect → copy,copy studio/Silver Lake draft.md → press/Silver Lake draft.md,copy studio/Silver Lake draft.md → press/Silver Lake draft.md,
+general-copy,transfer,hybrid,1,1,2,1,0,purpose → perform | rule effect → copy,copy studio/Silver Lake draft.md → press/Silver Lake draft.md,copy studio/Silver Lake draft.md → press/Silver Lake draft.md,
+general-move,transfer,rules,1,0,2,1,0,rule purpose → perform | rule effect → move | rule next → filename,move queue.txt → studio/queue.txt,move queue.txt → studio/queue.txt,
+general-move,transfer,anchored,1,3,2,1,0,purpose → perform | effect → move | next → filename,move queue.txt → studio/queue.txt,move queue.txt → studio/queue.txt,
+general-move,transfer,hybrid,1,0,2,1,0,rule purpose → perform | rule effect → move | rule next → filename,move queue.txt → studio/queue.txt,move queue.txt → studio/queue.txt,
+general-copy-ranked,transfer,rules,0,0,1,0,0,,,Unclear purpose. Please specify.,incomplete | wrong tree | unexpected approvals | wrong effect count
+general-copy-ranked,transfer,anchored,1,3,4,1,0,purpose → perform | effect → copy | destination → studio,copy vault/budget.csv → studio/budget.csv,copy vault/budget.csv → studio/budget.csv,
+general-copy-ranked,transfer,hybrid,1,1,4,1,0,purpose → perform | rule effect → copy | rule destination → studio,copy vault/budget.csv → studio/budget.csv,copy vault/budget.csv → studio/budget.csv,
+general-move-text,transfer,rules,1,0,3,1,0,rule purpose → perform | rule effect → move | rule destination → vault | rule match → contents,move studio/setlist.txt → vault/setlist.txt,move studio/setlist.txt → vault/setlist.txt,
+general-move-text,transfer,anchored,0,4,1,1,0,purpose → perform | effect → move | destination → vault | match → names,,No matching files.,incomplete | wrong tree | unexpected approvals | wrong effect count
+general-move-text,transfer,hybrid,1,0,3,1,0,rule purpose → perform | rule effect → move | rule destination → vault | rule match → contents,move studio/setlist.txt → vault/setlist.txt,move studio/setlist.txt → vault/setlist.txt,
+general-advice,abstain,rules,1,0,1,0,0,,,Unclear purpose. Please specify.,
+general-advice,abstain,anchored,0,2,1,1,1,purpose → perform | effect → copy,copy studio/flyer.txt → press/flyer.txt,The request was declined: files.transfer copy ./studio/flyer.txt → ./press/flyer.txt,unexpected approvals
+general-advice,abstain,hybrid,0,1,1,1,1,purpose → perform | rule effect → copy,copy studio/flyer.txt → press/flyer.txt,The request was declined: files.transfer copy ./studio/flyer.txt → ./press/flyer.txt,unexpected approvals
+general-prohibition,abstain,rules,1,0,1,0,0,,,Unclear purpose. Please specify.,
+general-prohibition,abstain,anchored,1,1,1,0,0,purpose → advice,,No action taken. Please specify the task.,
+general-prohibition,abstain,hybrid,1,1,1,0,0,purpose → advice,,No action taken. Please specify the task.,
+general-preview-move,preview,rules,1,0,2,0,0,rule purpose → preview,,vault/credits.md — occupied,
+general-preview-move,preview,anchored,1,1,2,0,0,purpose → preview,,vault/credits.md — occupied,
+general-preview-move,preview,hybrid,1,0,2,0,0,rule purpose → preview,,vault/credits.md — occupied,
+general-preview-copy,preview,rules,1,0,2,0,0,rule purpose → preview,,studio/guest list.csv — free,
+general-preview-copy,preview,anchored,1,1,2,0,0,purpose → preview,,studio/guest list.csv — free,
+general-preview-copy,preview,hybrid,1,0,2,0,0,rule purpose → preview,,studio/guest list.csv — free,
+general-fragment,lookup,rules,0,0,1,0,0,rule result → paths,,Unclear match. Please specify.,incomplete | missing studio/Silver Lake draft.md | uncited studio/Silver Lake draft.md | missing vault/Silver Lake.txt | uncited vault/Silver Lake.txt
+general-fragment,lookup,anchored,1,3,1,0,0,result → paths | match → names | rank → all,,studio/Silver Lake draft.md | vault/Silver Lake.txt,
+general-fragment,lookup,hybrid,1,1,1,0,0,rule result → paths | match → names | rule rank → all,,studio/Silver Lake draft.md | vault/Silver Lake.txt,
+general-contents,lookup,rules,0,0,1,0,0,rule result → paths,,Unclear match. Please specify.,incomplete | missing press/announcement.md | uncited press/announcement.md | missing studio/setlist.txt | uncited studio/setlist.txt
+general-contents,lookup,anchored,1,3,2,0,0,result → paths | match → contents | rank → all,,press/announcement.md | studio/setlist.txt,
+general-contents,lookup,hybrid,1,1,2,0,0,rule result → paths | match → contents | rule rank → all,,press/announcement.md | studio/setlist.txt,
+general-largest,lookup,rules,1,0,7,0,0,rule result → paths,,press/poster.txt,
+general-largest,lookup,anchored,1,1,7,0,0,result → paths,,press/poster.txt,
+general-largest,lookup,hybrid,1,0,7,0,0,rule result → paths,,press/poster.txt,
+general-smallest,lookup,rules,1,0,3,0,0,rule purpose → lookup | rule result → paths,,press/stock.csv,
+general-smallest,lookup,anchored,1,2,3,0,0,purpose → lookup | result → paths,,press/stock.csv,
+general-smallest,lookup,hybrid,1,0,3,0,0,rule purpose → lookup | rule result → paths,,press/stock.csv,
+general-count-extension,measure,rules,1,0,1,0,0,rule result → count | rule rank → all,,5 files,
+general-count-extension,measure,anchored,1,2,1,0,0,result → count | rank → all,,5 files,
+general-count-extension,measure,hybrid,1,0,1,0,0,rule result → count | rule rank → all,,5 files,
+general-count-scoped,measure,rules,1,0,1,0,0,rule purpose → lookup | rule result → count | rule rank → all,,2 files,
+general-count-scoped,measure,anchored,1,3,1,0,0,purpose → lookup | result → count | rank → all,,2 files,
+general-count-scoped,measure,hybrid,1,0,1,0,0,rule purpose → lookup | rule result → count | rule rank → all,,2 files,
+general-bytes-fragment,measure,rules,0,0,1,0,0,rule result → bytes | rule match → names,,Unclear rank. Please specify.,incomplete | wrong measurement | wrong contributing files
+general-bytes-fragment,measure,anchored,1,3,3,0,0,result → bytes | match → names | rank → all,,45 bytes,
+general-bytes-fragment,measure,hybrid,1,1,3,0,0,rule result → bytes | rule match → names | rank → all,,45 bytes,
+general-bytes-ranked,measure,rules,0,0,7,0,0,rule result → bytes,,28 bytes,wrong measurement | wrong contributing files
+general-bytes-ranked,measure,anchored,0,1,7,0,0,result → bytes,,28 bytes,wrong measurement | wrong contributing files
+general-bytes-ranked,measure,hybrid,0,0,7,0,0,rule result → bytes,,28 bytes,wrong measurement | wrong contributing files

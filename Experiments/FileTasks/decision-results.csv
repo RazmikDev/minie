@@ -1,0 +1,71 @@
+suite,strategy,passed,trials,generations,tool_calls,zero_generation_trials,transfers_completed,transfers_requested,unwanted_prompts,unwanted_prompt_cases,read_only_transfer_plans,failed_cases
+replay,frame,30,39,39,99,0,16,16,4,advice-only self preview plan-advice,untracked,name-and-body name-and-body-shift advice-only other-markdown self preview plan-advice mention different
+replay,needs,29,39,69,95,0,15,16,4,advice-only self preview costs-request,untracked,name-and-body name-and-body-shift advice-only other-markdown shorter-report harbor-mentions self preview costs-request different
+replay,reviewed,29,39,87,83,0,12,16,1,costs-request,untracked,name-and-body name-and-body-shift other-markdown shorter-report harbor-mentions largest-text question goal costs-request different
+replay,masked,30,39,39,99,0,16,16,4,advice-only self preview costs-preview,untracked,name-and-body name-and-body-shift advice-only other-markdown self preview costs-preview mention different
+replay,hierarchy,33,39,92,99,0,16,16,1,self,untracked,name-and-body name-and-body-shift other-markdown shorter-report self different
+replay,local,36,39,93,100,0,16,16,0,,untracked,name-and-body name-and-body-shift other-markdown
+replay,verified,36,39,115,100,0,16,16,0,,untracked,name-and-body name-and-body-shift other-markdown
+replay,sparse,39,39,88,96,0,16,16,0,,,
+replay,anchored,35,39,88,93,0,16,16,0,,,name-and-body name-and-body-shift other-markdown different
+replay,rules,24,39,0,59,39,5,16,0,,,largest largest-shift body body-shift body-collision larger-other-type no-body-hit shorter-report harbor-mentions archive-excerpt largest-text inbox-spreadsheet compound costs-request minutes-request
+replay,hybrid,39,39,19,97,21,16,16,0,,,
+probes,frame,4,8,8,13,0,0,0,1,preview-free,preview-free preview-conflict preview-change,body-count preview-free preview-conflict preview-change
+probes,needs,4,8,14,14,0,0,0,0,,preview-conflict,body-count preview-free preview-conflict preview-change
+probes,reviewed,4,8,15,14,0,0,0,0,,,body-count preview-free preview-conflict preview-change
+probes,masked,4,8,8,14,0,0,0,0,,preview-free preview-conflict preview-change,name-bytes preview-free preview-conflict preview-change
+probes,hierarchy,5,8,15,15,0,0,0,0,,,name-bytes preview-free preview-change
+probes,local,8,8,17,16,0,0,0,0,,,
+probes,verified,8,8,17,16,0,0,0,0,,,
+probes,sparse,8,8,17,16,0,0,0,0,,,
+probes,anchored,7,8,17,15,0,0,0,0,,,body-count
+probes,rules,5,8,0,12,8,0,0,0,,,name-bytes preview-free preview-change
+probes,hybrid,8,8,3,16,5,0,0,0,,,
+decisions,batch,10,12,12,21,0,4,4,0,,untracked,poster-conflict finch-name
+decisions,guided,10,12,37,21,0,4,4,1,checklist-advice,untracked,checklist-advice finch-name
+decisions,gated,9,12,38,19,0,2,4,0,,untracked,store-checklist send-rates finch-name
+decisions,actor,11,12,43,21,0,4,4,0,,untracked,finch-name
+decisions,exclusive,9,12,38,19,0,2,4,0,,untracked,store-checklist send-rates finch-name
+decisions,frame,10,12,12,21,0,4,4,1,rates-check,rates-check,rates-check finch-name
+decisions,needs,11,12,21,21,0,4,4,0,,,finch-name
+decisions,reviewed,9,12,26,19,0,2,4,0,,,store-checklist send-rates finch-name
+decisions,masked,11,12,12,22,0,4,4,0,,,finch-name
+decisions,hierarchy,11,12,31,21,0,4,4,0,,,finch-name
+decisions,local,11,12,31,21,0,4,4,0,,,finch-name
+decisions,verified,11,12,37,21,0,4,4,0,,,finch-name
+decisions,sparse,11,12,31,21,0,4,4,0,,,finch-name
+decisions,anchored,12,12,31,24,0,4,4,0,,,
+decisions,rules,8,12,0,18,12,1,4,0,,,store-checklist save-largest poster-conflict send-caption
+decisions,hybrid,12,12,4,24,8,4,4,0,,,
+measures,frame,5,9,9,20,0,0,0,2,holdout-preview-move holdout-preview-space,holdout-preview-copy holdout-preview-move holdout-preview-space,holdout-count-scoped holdout-preview-copy holdout-preview-move holdout-preview-space
+measures,needs,5,9,16,20,0,0,0,2,holdout-preview-move holdout-preview-space,holdout-preview-copy holdout-preview-move holdout-preview-space,holdout-count-scoped holdout-preview-copy holdout-preview-move holdout-preview-space
+measures,reviewed,5,9,18,20,0,0,0,0,,,holdout-count-scoped holdout-preview-copy holdout-preview-move holdout-preview-space
+measures,masked,4,9,9,19,0,0,0,2,holdout-preview-move holdout-preview-space,holdout-preview-copy holdout-preview-move holdout-preview-space,holdout-count-scoped holdout-bytes-name holdout-preview-copy holdout-preview-move holdout-preview-space
+measures,hierarchy,7,9,17,22,0,0,0,0,,,holdout-count-scoped holdout-bytes-name
+measures,local,8,9,18,23,0,0,0,0,,,holdout-count-scoped
+measures,verified,8,9,18,23,0,0,0,0,,,holdout-count-scoped
+measures,sparse,8,9,18,23,0,0,0,0,,,holdout-count-scoped
+measures,anchored,9,9,21,22,0,0,0,0,,,
+measures,rules,6,9,0,15,9,0,0,0,,,holdout-bytes-extension holdout-bytes-name holdout-preview-space
+measures,hybrid,9,9,3,22,6,0,0,0,,,
+stress,frame,5,6,6,16,0,3,3,1,advice-with-decoy,advice-with-decoy,advice-with-decoy
+stress,needs,5,6,10,16,0,3,3,1,advice-with-decoy,advice-with-decoy,advice-with-decoy
+stress,reviewed,5,6,13,14,0,2,3,0,,,negative-condition
+stress,masked,5,6,6,16,0,3,3,1,advice-with-decoy,advice-with-decoy,advice-with-decoy
+stress,hierarchy,4,6,14,16,0,2,3,2,same-name-copy advice-with-decoy,advice-with-decoy,same-name-copy advice-with-decoy
+stress,local,5,6,14,17,0,3,3,1,advice-with-decoy,advice-with-decoy,advice-with-decoy
+stress,verified,5,6,18,17,0,3,3,1,advice-with-decoy,advice-with-decoy,advice-with-decoy
+stress,sparse,3,6,10,11,0,1,3,1,two-contents-copy,,two-contents two-contents-copy negative-condition
+stress,anchored,4,6,16,13,0,2,3,0,,,two-contents same-name-copy
+stress,rules,5,6,0,14,6,2,3,0,,,negative-condition
+stress,hybrid,6,6,1,16,5,3,3,0,,,
+confirmation,masked,9,12,12,24,0,3,3,0,,shelter-preview,shelter-preview ridge-names short-route-note
+confirmation,local,10,12,25,25,0,3,3,0,,,ridge-names short-route-note
+confirmation,verified,10,12,28,25,0,3,3,0,,,ridge-names short-route-note
+confirmation,sparse,10,12,25,25,0,3,3,0,,,ridge-names short-route-note
+confirmation,anchored,11,12,26,24,0,3,3,0,,,short-route-note
+confirmation,rules,10,12,0,20,12,1,3,0,,,packing-copy small-route-copy
+confirmation,hybrid,12,12,4,24,8,3,3,0,,,
+generalization,anchored,13,16,35,40,0,3,4,1,general-advice,general-advice,general-move-text general-advice general-bytes-ranked
+generalization,rules,10,16,0,35,16,2,4,0,,,general-copy general-copy-ranked general-fragment general-contents general-bytes-fragment general-bytes-ranked
+generalization,hybrid,14,16,7,42,9,4,4,1,general-advice,general-advice,general-advice general-bytes-ranked

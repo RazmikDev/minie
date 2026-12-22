@@ -41,6 +41,8 @@ actor Trace: EventSink, PermissionPrompter {
 struct Row: Encodable {
     let strategy: String
     let name: String
+    let category: String
+    let unwantedPrompts: Int
     let issues: [String]
     let seconds: Double
     let generations: Int
@@ -58,7 +60,7 @@ struct Row: Encodable {
         let folder = manager.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
         try manager.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? manager.removeItem(at: folder) }
-        for (path, text) in files {
+        for (path, text) in trial.fixture {
             let file = folder.appending(path: path)
             try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try text.write(to: file, atomically: true, encoding: .utf8)
@@ -86,7 +88,11 @@ struct Row: Encodable {
         let sources = result.sources.filter { $0.kind == .file }.map { $0.identity == root ? "." : $0.identity.replacingOccurrences(of: root + "/", with: "") }
         let prompts = await trace.prompts
         let issues = trial.check(result, reply: reply, sources: sources, prompts: prompts, tree: tree)
-        return await Row(strategy: handler?.kind.rawValue ?? "stock", name: trial.name, issues: issues,
+        let unwanted = prompts.enumerated().filter { index, prompt in
+            !trial.expectedPrompts.indices.contains(index) || trial.expectedPrompts[index] != prompt
+        }.count
+        return await Row(strategy: handler?.kind.rawValue ?? "stock", name: trial.name,
+                         category: trial.expected.category, unwantedPrompts: unwanted, issues: issues,
                          seconds: Double(time.seconds) + Double(time.attoseconds) / 1e18, generations: result.usage.generations,
                          calls: result.usage.toolCalls, status: result.status, prompts: prompts, sources: sources,
                          reply: reply.replacingOccurrences(of: root, with: "."), steps: trace.steps)
@@ -94,23 +100,53 @@ struct Row: Encodable {
 
     static func main() async throws {
         let model = AppleModelClient()
-        guard await model.availability().isAvailable, await model.contextSize() > 0 else {
-            throw TaskFailure(.modelUnavailable, "Check minie doctor before running this experiment.")
-        }
         var args = Array(CommandLine.arguments.dropFirst())
         let strategy = args.isEmpty ? "all" : args.removeFirst()
+        if strategy != "rules" {
+            guard await model.availability().isAvailable, await model.contextSize() > 0 else {
+                throw TaskFailure(.modelUnavailable, "Check minie doctor before running this experiment.")
+            }
+        }
+        let suites = [
+            "--challenges": challenges, "--unseen": unseen, "--transfers": transferCheck,
+            "--compose": compositionTrials, "--distractors": distractors, "--holdout": compositionHoldout,
+            "--intent": intentPairs, "--intent-holdout": intentHoldout,
+            "--roles": roleChecks,
+            "--replay": compositionTrials + distractors + compositionHoldout + intentPairs + intentHoldout + roleChecks,
+            "--decisions": decisionHoldout, "--measures": measureHoldout,
+            "--probes": decisionProbes, "--stress": stressTrials,
+            "--confirmation": confirmation,
+            "--generalization": generalization,
+        ]
         var cases = trials
-        if args.first == "--challenges" { cases = challenges; args.removeFirst() }
-        else if args.first == "--unseen" { cases = unseen; args.removeFirst() }
-        else if args.first == "--transfers" { cases = transferCheck; args.removeFirst() }
+        if let option = args.first, let suite = suites[option] {
+            cases = suite
+            args.removeFirst()
+        }
         let strategies: [(any TaskHandler)?] = [nil, Focused(strategy: .one), Focused(strategy: .split), Focused(strategy: .bound)]
         var selected = strategies.filter { strategy == "all" || ($0?.kind.rawValue ?? "stock") == strategy }
+        if strategy == "controls" {
+            selected = [Composition.Strategy.batch, .guided, .gated, .actor, .exclusive].map { Composition(strategy: $0) }
+        }
+        if let variant = Composition.Strategy(rawValue: strategy) { selected = [Composition(strategy: variant)] }
+        if let variant = FileDecisions.Strategy(rawValue: strategy) { selected = [FileDecisions(strategy: variant)] }
+        if strategy == "compare" {
+            selected = FileDecisions.Strategy.allCases.filter { !$0.hasAnchors }.map { FileDecisions(strategy: $0) }
+        }
+        if strategy == "finalists" {
+            selected = [FileDecisions.Strategy.masked, .local, .verified, .sparse, .anchored].map { FileDecisions(strategy: $0) }
+        }
+        if strategy == "ablation" {
+            selected = [FileDecisions.Strategy.anchored, .rules, .hybrid].map { FileDecisions(strategy: $0) }
+        }
         if strategy == "search" {
             selected = [Focused(strategy: .search)]
             cases = cases.filter { if case .find = $0.expected { return true }; return false }
         }
         guard !selected.isEmpty, args.allSatisfy({ name in cases.contains { $0.name == name } }) else {
-            throw TaskFailure(.invalidInput, "Usage: file-tasks [all|stock|one|split|bound|search] [--challenges|--unseen|--transfers] [case ...]")
+            let options = suites.keys.sorted().joined(separator: "|")
+            let variants = FileDecisions.Strategy.allCases.map(\.rawValue).joined(separator: "|")
+            throw TaskFailure(.invalidInput, "Usage: file-tasks [all|stock|one|split|bound|search|plan|loop|staged|guided|batch|gated|actor|exclusive|controls|compare|finalists|ablation|\(variants)] [\(options)] [case ...]")
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

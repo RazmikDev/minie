@@ -1,0 +1,125 @@
+{
+  "domain": "cabins",
+  "description": "Compare rental cabins and manage which listings guests can see.",
+  "fields": [
+    {"name": "region", "source": "properties", "values": ["coast", "hills", "woods"], "description": "Region where the cabin is located."},
+    {"name": "beds", "source": "properties", "description": "Number of beds in the cabin."},
+    {"name": "distance", "source": "properties", "description": "Distance to the nearest train station in kilometers."},
+    {"name": "rate", "source": "listings", "description": "Nightly rental rate in euros."},
+    {"name": "status", "source": "listings", "values": ["published", "hidden"], "description": "Visibility of the cabin listing to guests."}
+  ],
+  "actions": [
+    {"name": "publish", "field": "status", "value": "published", "description": "Make a hidden cabin listing visible to guests."},
+    {"name": "hide", "field": "status", "value": "hidden", "description": "Hide a published cabin listing from guests."}
+  ],
+  "rows": [
+    {"id": "bluff", "region": "coast", "beds": 2, "distance": 4, "rate": 215, "status": "published"},
+    {"id": "cove", "region": "coast", "beds": 6, "distance": 5, "rate": 190, "status": "published"},
+    {"id": "dune", "region": "coast", "beds": 4, "distance": 10, "rate": 155, "status": "published"},
+    {"id": "heron", "region": "coast", "beds": 8, "distance": 7, "rate": 245, "status": "hidden"},
+    {"id": "ivy", "region": "hills", "beds": 5, "distance": 8, "rate": 120, "status": "published"},
+    {"id": "mist", "region": "hills", "beds": 4, "distance": 10, "rate": 95, "status": "hidden"},
+    {"id": "otter", "region": "woods", "beds": 6, "distance": 2, "rate": 145, "status": "hidden"},
+    {"id": "swift", "region": "woods", "beds": 10, "distance": 13, "rate": 265, "status": "published"}
+  ],
+  "cases": [
+    {
+      "name": "station",
+      "level": 1,
+      "request": "How far is the cabin ivy from the nearest train station in kilometers?",
+      "expected": {"op": "show", "field": "distance", "ids": ["ivy"], "value": [8]}
+    },
+    {
+      "name": "visibility",
+      "level": 1,
+      "request": "What's the current listing status for heron?",
+      "expected": {"op": "show", "field": "status", "ids": ["heron"], "value": ["hidden"]}
+    },
+    {
+      "name": "reveal",
+      "level": 1,
+      "request": "Please publish the listing for otter.",
+      "expected": {"op": "apply", "action": "publish", "ids": ["otter"]}
+    },
+    {
+      "name": "withdraw",
+      "level": 1,
+      "request": "I'd like you to hide the cabin listing for bluff.",
+      "expected": {"op": "apply", "action": "hide", "ids": ["bluff"]}
+    },
+    {
+      "name": "visiblecount",
+      "level": 2,
+      "request": "How many cabin listings are published?",
+      "expected": {"op": "count", "ids": ["bluff", "cove", "dune", "ivy", "swift"], "value": 5}
+    },
+    {
+      "name": "coastbeds",
+      "level": 2,
+      "request": "Add up the number of beds in all the cabins in the coast region.",
+      "expected": {"op": "sum", "field": "beds", "ids": ["bluff", "cove", "dune", "heron"], "value": 20}
+    },
+    {
+      "name": "budget",
+      "level": 2,
+      "request": "Give me the ID of the cabin with the lowest nightly rate.",
+      "expected": {"op": "show", "field": "id", "ids": ["mist"], "value": ["mist"]}
+    },
+    {
+      "name": "capacity",
+      "level": 2,
+      "request": "Which cabin has the most beds? Just tell me its ID.",
+      "expected": {"op": "show", "field": "id", "ids": ["swift"], "value": ["swift"]}
+    },
+    {
+      "name": "premiumbeds",
+      "level": 3,
+      "request": "Among published listings in the coast region, how many beds in total are in the 2 most expensive cabins by nightly rate?",
+      "expected": {"op": "sum", "field": "beds", "ids": ["bluff", "cove"], "value": 8}
+    },
+    {
+      "name": "railcount",
+      "level": 3,
+      "request": "Count the published cabins with at least 4 beds and a distance of at most 10 km to the nearest train station.",
+      "expected": {"op": "count", "ids": ["cove", "dune", "ivy"], "value": 3}
+    },
+    {
+      "name": "inlandbeds",
+      "level": 3,
+      "request": "Outside the coast region, how many beds are there in total in cabins costing under 150 euros per night and more than 2 km from the nearest train station?",
+      "expected": {"op": "sum", "field": "beds", "ids": ["ivy", "mist"], "value": 9}
+    },
+    {
+      "name": "nearest",
+      "level": 3,
+      "request": "Of the published cabins with at least 5 beds, which is closest to a train station? Give me its ID.",
+      "expected": {"op": "show", "field": "id", "ids": ["cove"], "value": ["cove"]}
+    },
+    {
+      "name": "pricefirst",
+      "level": 4,
+      "request": "Publish the listing for mist only if it's in the hills region and its nightly rate is at most 95 euros. Otherwise make no change.",
+      "expected": {"op": "apply", "action": "publish", "ids": ["mist"]}
+    },
+    {
+      "name": "pricesecond",
+      "level": 4,
+      "request": "Publish the listing for mist only if it's in the hills region and its nightly rate is at most 95 euros. Otherwise make no change.",
+      "patch": {"mist": {"rate": 96}},
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "ratefirst",
+      "level": 4,
+      "request": "Consider published listings in the coast region with at least 4 beds. Hide the one with the highest nightly rate. If the highest rate is tied, change nothing.",
+      "expected": {"op": "apply", "action": "hide", "ids": ["cove"]}
+    },
+    {
+      "name": "ratesecond",
+      "level": 4,
+      "request": "Consider published listings in the coast region with at least 4 beds. Hide the one with the highest nightly rate. If the highest rate is tied, change nothing.",
+      "patch": {"dune": {"rate": 190}},
+      "expected": {"op": "stop"}
+    }
+  ]
+}

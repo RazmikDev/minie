@@ -53,6 +53,8 @@ enum Style {
     /// Only for what really happened: an approval given, a change applied.
     static func green(_ text: String) -> String { wrap(text, "32") }
     static func magenta(_ text: String) -> String { wrap(text, "35") }
+    static func badge(_ text: String) -> String { wrap(" " + text + " ", "1;7;36") }
+    static func selection(_ text: String) -> String { wrap(" " + text + " ", "1;7;35") }
     static func italic(_ text: String) -> String { wrap(text, "3", "23") }
 }
 

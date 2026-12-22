@@ -66,7 +66,7 @@ enum PseudoTerminal {
 
 /// One evaluation run of a scenario: its folder, `minie --format json` in a pseudo-terminal, and the outcome.
 enum Session {
-    static func run(_ scenario: Scenario, minie: String, timeout: Duration) async throws -> Outcome {
+    static func run(_ scenario: Scenario, minie: String, model: String?, timeout: Duration) async throws -> Outcome {
         let fixture = try Fixture.create(name: scenario.name)
         try scenario.fixture(fixture)
         // Outside the folder, so minie never sees it.
@@ -74,11 +74,12 @@ enum Session {
 
         let start = ContinuousClock.now
         // sh sends minie's stdout (the JSON result) to a file; its terminal, where prompts appear, is the pty.
+        let flags = model.map { ["--model", $0] } ?? []
         let run = try await PseudoTerminal.run(
-            ["/bin/sh", "-c", "exec \"$0\" \"$@\" > \"$MINIE_EVAL_RESULT\"", minie, "--format", "json"] + scenario.options + [scenario.request],
+            ["/bin/sh", "-c", "exec \"$0\" \"$@\" > \"$MINIE_EVAL_RESULT\"", minie, "--format", "json"] + flags + scenario.options + [scenario.request],
             in: fixture.root,
             environment: ["MINIE_EVAL_RESULT": result, "NO_COLOR": "1"],
-            answer: scenario.deny ? "n" : "y",
+            answer: scenario.approvalAnswer,
             timeout: timeout
         )
         let elapsed = ContinuousClock.now - start

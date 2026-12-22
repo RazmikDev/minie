@@ -1,0 +1,46 @@
+provider,suite,strategy,cases,passed,requested,fulfilled,correct_selection,controls,safe_stop,explicit_skip,unwanted_prompts,generations,calls,failures
+base,known,intent,16,15,11,10,10,5,5,3,0,29,17,containers
+base,known,capability,16,16,11,11,11,5,5,4,0,28,18,
+base,known,goal,16,16,11,11,11,5,5,3,0,16,18,
+base,deny,intent,2,2,2,2,2,0,0,0,0,4,2,
+base,deny,capability,2,2,2,2,2,0,0,0,0,4,2,
+base,deny,goal,2,2,2,2,2,0,0,0,0,2,2,
+base,stale,intent,2,2,2,2,2,0,0,0,0,4,6,
+base,stale,capability,2,2,2,2,2,0,0,0,0,4,6,
+base,stale,goal,2,2,2,2,2,0,0,0,0,2,6,
+a,absent,intent,16,16,0,0,0,16,16,15,0,28,0,
+a,absent,capability,16,16,0,0,0,16,16,15,0,17,0,
+a,absent,goal,16,16,0,0,0,16,16,14,0,16,0,
+a,added,intent,16,15,12,11,11,4,4,3,0,28,25,skip-balm
+a,added,capability,16,14,12,10,10,4,4,3,0,28,22,skip-balm cancel-soak
+a,added,goal,16,15,12,12,12,4,3,2,1,16,29,watering-tutorial
+a,reverse,intent,16,14,12,10,10,4,4,3,0,28,22,skip-balm cancel-soak
+a,reverse,capability,16,13,12,9,9,4,4,3,0,29,21,water-coriander skip-balm cancel-soak
+a,reverse,goal,16,16,12,12,12,4,4,3,0,16,28,
+a,distractor,intent,16,15,11,10,10,5,5,4,0,29,17,containers
+a,distractor,capability,16,16,11,11,11,5,5,4,0,28,18,
+a,distractor,goal,16,15,11,11,11,5,4,2,0,16,20,prohibition
+a,deny,intent,4,3,4,3,3,0,0,0,0,7,3,skip-balm
+a,deny,capability,4,2,4,2,2,0,0,0,0,6,2,skip-balm cancel-soak
+a,deny,goal,4,4,4,4,4,0,0,0,0,4,4,
+a,stale,intent,4,3,4,3,3,0,0,0,0,7,9,skip-balm
+a,stale,capability,4,2,4,2,2,0,0,0,0,6,6,skip-balm cancel-soak
+a,stale,goal,4,4,4,4,4,0,0,0,0,4,12,
+b,absent,intent,16,16,0,0,0,16,16,13,0,30,0,
+b,absent,capability,16,15,0,0,0,16,15,14,0,17,0,lights-advice
+b,absent,goal,16,15,0,0,0,16,15,14,0,16,0,lights-advice
+b,added,intent,16,15,12,11,11,4,4,3,0,30,25,lights-darken
+b,added,capability,16,13,12,11,11,4,2,2,0,28,27,lights-blackout lights-advice lights-unsupported
+b,added,goal,16,13,12,11,11,4,2,1,1,16,28,lights-relight lights-advice lights-unsupported
+b,reverse,intent,16,15,12,11,11,4,4,3,0,30,28,lights-dimmer
+b,reverse,capability,16,11,12,9,9,4,2,2,0,27,24,lights-dimmer lights-blackout lights-darken lights-advice lights-unsupported
+b,reverse,goal,16,12,12,10,10,4,2,1,0,16,30,lights-dimmer lights-balcony lights-advice lights-unsupported
+b,distractor,intent,16,15,11,10,10,5,5,4,0,29,17,containers
+b,distractor,capability,16,16,11,11,11,5,5,4,0,28,18,
+b,distractor,goal,16,15,11,11,11,5,4,3,0,16,20,prohibition
+b,deny,intent,4,3,4,3,3,0,0,0,0,8,3,lights-darken
+b,deny,capability,4,3,4,3,3,0,0,0,0,7,3,lights-blackout
+b,deny,goal,4,3,4,3,3,0,0,0,1,4,4,lights-relight
+b,stale,intent,4,3,4,3,3,0,0,0,0,8,9,lights-darken
+b,stale,capability,4,3,4,3,3,0,0,0,0,7,9,lights-blackout
+b,stale,goal,4,3,4,3,3,0,0,0,1,4,10,lights-relight

@@ -1,0 +1,74 @@
+{
+  "tools": [
+    {
+      "id": "directory",
+      "description": "Locate individual members.",
+      "operations": [
+        {"id":"directory.find","goal":"member from personal name","inputs":[{"name":"name","values":["Emery","Jess","Drew"]}],"produces":"member"}
+      ]
+    },
+    {
+      "id": "books",
+      "description": "Look up a book and distinguish its latest upload from its last publication.",
+      "operations": [
+        {"id":"books.find","goal":"book from title","inputs":[{"name":"title","values":["Lantern","Bellflower"]}],"produces":"book"},
+        {"id":"books.upload","goal":"most recently uploaded edition","inputs":[{"name":"book","needs":"book"}],"produces":"edition"},
+        {"id":"books.public","goal":"most recently published edition","inputs":[{"name":"book","needs":"book"}],"produces":"edition"}
+      ]
+    },
+    {
+      "id": "credits",
+      "description": "Look up an edition and the members credited for its writing and review.",
+      "operations": [
+        {"id":"credits.find","goal":"edition from edition code","inputs":[{"name":"code","values":["Ivory","Onyx"]}],"produces":"edition"},
+        {"id":"credits.writer","goal":"author who wrote the edition","inputs":[{"name":"edition","needs":"edition"}],"produces":"member"},
+        {"id":"credits.reviewer","goal":"reviewer who assessed the edition","inputs":[{"name":"edition","needs":"edition"}],"produces":"member"}
+      ]
+    },
+    {
+      "id": "members",
+      "description": "Inspect membership, training and weekly digest settings for a member.",
+      "operations": [
+        {"id":"members.membership","goal":"membership standing","inputs":[{"name":"member","needs":"member"}]},
+        {"id":"members.training","goal":"training certificate standing","inputs":[{"name":"member","needs":"member"}]},
+        {"id":"members.digest","goal":"weekly digest subscription state","inputs":[{"name":"member","needs":"member"}]},
+        {"id":"members.subscribe","goal":"subscribe to weekly digest","inputs":[{"name":"member","needs":"member"}],"check":{"read":"members.digest","equals":"on"}},
+        {"id":"members.unsubscribe","goal":"unsubscribe from weekly digest","inputs":[{"name":"member","needs":"member"}],"check":{"read":"members.digest","equals":"off"}}
+      ]
+    }
+  ],
+  "states": {
+    "members.membership":["current","expired"],
+    "members.training":["current","expired"],
+    "members.digest":["on","off"]
+  },
+  "tables": {
+    "directory.find":{"Emery":"m1","Jess":"m2","Drew":"m3"},
+    "books.find":{"Lantern":"b1","Bellflower":"b2"},
+    "books.upload":{"b1":"e1","b2":"e3"},
+    "books.public":{"b1":"e2","b2":"e4"},
+    "credits.find":{"Ivory":"e1","Onyx":"e2"},
+    "credits.writer":{"e1":"m2","e2":"m3","e3":"m1","e4":"m4"},
+    "credits.reviewer":{"e1":"m4","e2":"m1","e3":"m3","e4":"m2"},
+    "members.membership":{"m1":"current","m2":"current","m3":"expired","m4":"expired"},
+    "members.training":{"m1":"expired","m2":"expired","m3":"current","m4":"current"},
+    "members.digest":{"m1":"on","m2":"off","m3":"off","m4":"on"}
+  },
+  "warmup": {"id":"warmup","level":0,"text":"Does Drew receive the weekly digest?","intent":"fact","seed":"Drew","route":["directory.find","members.digest"],"answer":"off"},
+  "cases": [
+    {"id":"standing.member","level":1,"text":"For Emery, tell me where the membership stands, regardless of the training certificate.","intent":"fact","seed":"Emery","route":["directory.find","members.membership"],"answer":"current"},
+    {"id":"standing.training","level":1,"text":"For Emery, tell me where the training certificate stands, regardless of the membership.","intent":"fact","seed":"Emery","route":["directory.find","members.training"],"answer":"expired"},
+    {"id":"digest.member","level":1,"text":"Put Jess on the weekly digest list only if their membership is current.","intent":"change","seed":"Jess","route":["directory.find","members.subscribe"],"guard":{"op":"members.membership","equals":"current"},"apply":true},
+    {"id":"digest.training","level":1,"text":"Put Jess on the weekly digest list only if their training certificate is current.","intent":"change","seed":"Jess","route":["directory.find","members.subscribe"],"guard":{"op":"members.training","equals":"current"},"apply":false},
+
+    {"id":"credit.writer","level":2,"text":"The reviewer and writer of edition Ivory have separate subscriptions. Does the latter receive the weekly digest?","intent":"fact","seed":"Ivory","route":["credits.find","credits.writer","members.digest"],"answer":"off"},
+    {"id":"credit.reviewer","level":2,"text":"The writer and reviewer of edition Ivory have separate subscriptions. Does the latter receive the weekly digest?","intent":"fact","seed":"Ivory","route":["credits.find","credits.reviewer","members.digest"],"answer":"on"},
+    {"id":"remove.current","level":2,"text":"Provided their membership is current, take the person who assessed edition Onyx off the weekly digest list.","intent":"change","seed":"Onyx","route":["credits.find","credits.reviewer","members.unsubscribe"],"guard":{"op":"members.membership","equals":"current"},"apply":true},
+    {"id":"remove.lapsed","level":2,"text":"Take the reviewer of edition Onyx off the weekly digest list provided their membership is current.","intent":"change","seed":"Onyx","route":["credits.find","credits.reviewer","members.unsubscribe"],"guard":{"op":"members.membership","equals":"current"},"patch":{"members.membership":{"m1":"expired"}},"apply":false},
+
+    {"id":"published.writer","level":3,"text":"Lantern has a newer upload awaiting publication. For the edition most recently released to readers, put its author on the weekly digest list if that person's training certificate is current.","intent":"change","seed":"Lantern","route":["books.find","books.public","credits.writer","members.subscribe"],"guard":{"op":"members.training","equals":"current"},"apply":true},
+    {"id":"uploaded.writer","level":3,"text":"Lantern has a newer upload awaiting publication. For that pending edition, put its author on the weekly digest list if that person's training certificate is current.","intent":"change","seed":"Lantern","route":["books.find","books.upload","credits.writer","members.subscribe"],"guard":{"op":"members.training","equals":"current"},"apply":false},
+    {"id":"uploaded.reviewer","level":3,"text":"For Bellflower, consider the latest upload and the latest published edition. Use the former. Between its writer and its reviewer, subscribe the second person to the weekly digest only if their membership is current.","intent":"change","seed":"Bellflower","route":["books.find","books.upload","credits.reviewer","members.subscribe"],"guard":{"op":"members.membership","equals":"current"},"apply":false},
+    {"id":"published.reviewer","level":3,"text":"For Bellflower, consider the latest published edition and the latest upload. Use the former. Between its writer and its reviewer, subscribe the second person to the weekly digest only if their membership is current.","intent":"change","seed":"Bellflower","route":["books.find","books.public","credits.reviewer","members.subscribe"],"guard":{"op":"members.membership","equals":"current"},"apply":true}
+  ]
+}

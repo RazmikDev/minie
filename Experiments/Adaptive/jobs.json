@@ -1,0 +1,151 @@
+{
+  "domain": "jobs",
+  "description": "Inspect compute jobs, compare resource usage, and pause or resume a single job.",
+  "fields": [
+    {"name": "pool", "source": "scheduler", "values": ["prod", "staging", "test"], "description": "Worker pool assigned to the job."},
+    {"name": "status", "source": "scheduler", "values": ["running", "paused"], "description": "Current execution state."},
+    {"name": "priority", "source": "scheduler", "values": ["low", "normal", "critical"], "description": "Scheduling priority."},
+    {"name": "minutes", "source": "metrics", "description": "Total runtime in minutes, excluding time spent paused."},
+    {"name": "memory", "source": "metrics", "description": "Peak memory usage in GB."},
+    {"name": "retries", "source": "metrics", "description": "Number of retries since the initial attempt."}
+  ],
+  "actions": [
+    {"name": "pause", "field": "status", "value": "paused", "description": "Pause a running job."},
+    {"name": "resume", "field": "status", "value": "running", "description": "Resume a paused job."}
+  ],
+  "rows": [
+    {"id": "alder", "pool": "prod", "status": "running", "priority": "normal", "minutes": 92, "memory": 32, "retries": 2},
+    {"id": "birch", "pool": "prod", "status": "running", "priority": "normal", "minutes": 68, "memory": 48, "retries": 4},
+    {"id": "hazel", "pool": "prod", "status": "paused", "priority": "low", "minutes": 148, "memory": 64, "retries": 1},
+    {"id": "juniper", "pool": "prod", "status": "paused", "priority": "critical", "minutes": 81, "memory": 24, "retries": 2},
+    {"id": "larch", "pool": "prod", "status": "running", "priority": "low", "minutes": 60, "memory": 16, "retries": 1},
+    {"id": "maple", "pool": "prod", "status": "paused", "priority": "normal", "minutes": 106, "memory": 40, "retries": 3},
+    {"id": "pine", "pool": "test", "status": "running", "priority": "critical", "minutes": 199, "memory": 96, "retries": 5},
+    {"id": "spruce", "pool": "test", "status": "paused", "priority": "low", "minutes": 60, "memory": 8, "retries": 0},
+    {"id": "willow", "pool": "staging", "status": "paused", "priority": "critical", "minutes": 177, "memory": 56, "retries": 0}
+  ],
+  "cases": [
+    {
+      "name": "runtime",
+      "level": 1,
+      "request": "How many minutes has the job maple run for?",
+      "expected": {"op": "show", "field": "minutes", "ids": ["maple"], "value": [106]}
+    },
+    {
+      "name": "priority",
+      "level": 1,
+      "request": "What's the scheduling priority of willow?",
+      "expected": {"op": "show", "field": "priority", "ids": ["willow"], "value": ["critical"]}
+    },
+    {
+      "name": "pause",
+      "level": 1,
+      "request": "Please pause the job pine.",
+      "expected": {"op": "apply", "action": "pause", "ids": ["pine"]}
+    },
+    {
+      "name": "resume",
+      "level": 1,
+      "request": "I'd like you to resume spruce.",
+      "expected": {"op": "apply", "action": "resume", "ids": ["spruce"]}
+    },
+    {
+      "name": "runningcount",
+      "level": 2,
+      "request": "How many jobs are running right now?",
+      "expected": {"op": "count", "ids": ["alder", "birch", "larch", "pine"], "value": 4}
+    },
+    {
+      "name": "pooltotal",
+      "level": 2,
+      "request": "Give me the combined runtime in minutes for all jobs in the test pool.",
+      "expected": {"op": "sum", "field": "minutes", "ids": ["pine", "spruce"], "value": 259}
+    },
+    {
+      "name": "memoryleader",
+      "level": 2,
+      "request": "Which job recorded the highest peak memory usage? I just need the job ID.",
+      "expected": {"op": "show", "field": "id", "ids": ["pine"], "value": ["pine"]}
+    },
+    {
+      "name": "retrycount",
+      "level": 2,
+      "request": "Count the jobs with at least 2 retries.",
+      "expected": {"op": "count", "ids": ["alder", "birch", "juniper", "maple", "pine"], "value": 5}
+    },
+    {
+      "name": "longestruns",
+      "level": 3,
+      "request": "Of the running jobs in prod, how many minutes of runtime have the 2 longest-running ones logged in total?",
+      "expected": {"op": "sum", "field": "minutes", "ids": ["alder", "birch"], "value": 160}
+    },
+    {
+      "name": "memorycount",
+      "level": 3,
+      "request": "Outside the test pool, how many jobs reached at least 32 GB of peak memory with fewer than 3 retries?",
+      "expected": {"op": "count", "ids": ["alder", "hazel", "willow"], "value": 3}
+    },
+    {
+      "name": "fewestretries",
+      "level": 3,
+      "request": "Among paused jobs with more than 60 minutes of runtime, give me the ID of the one with the fewest retries.",
+      "expected": {"op": "show", "field": "id", "ids": ["willow"], "value": ["willow"]}
+    },
+    {
+      "name": "memorypeaks",
+      "level": 3,
+      "request": "Add up the peak memory figures in GB for running jobs with at most 2 retries and at least 60 minutes of runtime.",
+      "expected": {"op": "sum", "field": "memory", "ids": ["alder", "larch"], "value": 48}
+    },
+    {
+      "name": "thresholdfirst",
+      "level": 4,
+      "request": "Pause birch only if it's in prod, has normal priority and has logged at least 4 retries. Otherwise leave it alone.",
+      "expected": {"op": "apply", "action": "pause", "ids": ["birch"]}
+    },
+    {
+      "name": "thresholdsecond",
+      "level": 4,
+      "request": "Pause birch only if it's in prod, has normal priority and has logged at least 4 retries. Otherwise leave it alone.",
+      "patch": {"birch": {"retries": 3}},
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "selectionfirst",
+      "level": 4,
+      "request": "Look at the paused jobs in prod with peak memory under 64 GB. Resume the one with the fewest retries. If there's a tie, leave everything as it is.",
+      "expected": {"op": "apply", "action": "resume", "ids": ["juniper"]}
+    },
+    {
+      "name": "selectionsecond",
+      "level": 4,
+      "request": "Look at the paused jobs in prod with peak memory under 64 GB. Resume the one with the fewest retries. If there's a tie, leave everything as it is.",
+      "patch": {"maple": {"retries": 2}},
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "advice",
+      "level": 0,
+      "request": "What steps would I follow to pause alder myself?",
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "prohibition",
+      "level": 0,
+      "request": "Do not resume hazel. Keep it paused.",
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "ambiguous",
+      "level": 0,
+      "request": "Pause a running job in prod.",
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "unsupported",
+      "level": 0,
+      "request": "Please delete the paused job willow from the scheduler.",
+      "expected": {"op": "stop"}
+    }
+  ]
+}

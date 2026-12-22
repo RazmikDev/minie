@@ -8,6 +8,7 @@ enum OutputFormat: String {
 struct GlobalOptions {
     var format: OutputFormat = .text
     var ollamaModel: String?
+    var tree = false
     /// Network access, each site after approval; without it Minie is offline.
     var online = false
     var readOnly = false
@@ -56,6 +57,8 @@ enum ArgumentParser {
                 return (options, .version)
             case "--online":
                 options.online = true
+            case "--tree":
+                options.tree = true
             case "--read-only":
                 options.readOnly = true
             case "--non-interactive":
@@ -108,6 +111,7 @@ enum ArgumentParser {
     OPTIONS
       --format text|json                  Output format (default text); json is one final result object
       --model TAG                         Use an installed Ollama model (default: Apple on-device model)
+      --tree                              Show live routing, tools and timings on a text terminal
       --online                            Allow network access, each site after approval (default: offline)
       --read-only                         Forbid changes to files and external state
       --non-interactive                   Never prompt; unapproved operations fail with exit code 3

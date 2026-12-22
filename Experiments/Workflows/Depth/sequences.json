@@ -1,0 +1,94 @@
+{
+  "domain": "artifacts",
+  "description": "Inspect a build artifact catalog and pin or unpin a single artifact. Apply every shortlist to the survivors of the preceding selection. Pinned artifacts are kept indefinitely.",
+  "fields": [
+    {"name":"channel","source":"index","values":["stable","beta","nightly"],"description":"Release channel."},
+    {"name":"kind","source":"index","values":["bundle","patch","symbols"],"description":"Artifact type."},
+    {"name":"backup","source":"vault","values":["verified","missing"],"description":"Whether a verified backup exists."},
+    {"name":"pin","source":"vault","values":["pinned","unpinned"],"description":"Current retention setting."},
+    {"name":"size","source":"index","description":"Artifact size in MB."},
+    {"name":"age","source":"metrics","description":"Days since upload. Higher means older."},
+    {"name":"pulls","source":"metrics","description":"Number of downloads. Higher means more popular."}
+  ],
+  "actions": [
+    {"name":"pin","field":"pin","value":"pinned","description":"Keep this artifact indefinitely."},
+    {"name":"unpin","field":"pin","value":"unpinned","description":"Release this artifact from indefinite retention."}
+  ],
+  "rows": [
+    {"id":"amber","channel":"stable","kind":"bundle","backup":"verified","pin":"unpinned","size":180,"age":38,"pulls":440},
+    {"id":"birch","channel":"stable","kind":"bundle","backup":"verified","pin":"unpinned","size":240,"age":59,"pulls":900},
+    {"id":"cedar","channel":"stable","kind":"bundle","backup":"verified","pin":"unpinned","size":220,"age":65,"pulls":270},
+    {"id":"dune","channel":"stable","kind":"bundle","backup":"verified","pin":"unpinned","size":135,"age":22,"pulls":510},
+    {"id":"ember","channel":"stable","kind":"bundle","backup":"verified","pin":"unpinned","size":155,"age":17,"pulls":330},
+    {"id":"fern","channel":"stable","kind":"bundle","backup":"verified","pin":"unpinned","size":300,"age":48,"pulls":260},
+    {"id":"grove","channel":"stable","kind":"bundle","backup":"verified","pin":"unpinned","size":200,"age":30,"pulls":380},
+    {"id":"harbor","channel":"stable","kind":"bundle","backup":"verified","pin":"pinned","size":320,"age":60,"pulls":290},
+    {"id":"ivy","channel":"stable","kind":"bundle","backup":"verified","pin":"pinned","size":170,"age":29,"pulls":970},
+    {"id":"jet","channel":"stable","kind":"bundle","backup":"verified","pin":"pinned","size":230,"age":42,"pulls":310},
+    {"id":"knoll","channel":"stable","kind":"bundle","backup":"missing","pin":"unpinned","size":350,"age":70,"pulls":980},
+    {"id":"lime","channel":"stable","kind":"bundle","backup":"missing","pin":"pinned","size":160,"age":55,"pulls":250},
+    {"id":"moss","channel":"stable","kind":"patch","backup":"verified","pin":"unpinned","size":410,"age":80,"pulls":220},
+    {"id":"nova","channel":"beta","kind":"bundle","backup":"verified","pin":"unpinned","size":450,"age":90,"pulls":200},
+    {"id":"opal","channel":"nightly","kind":"bundle","backup":"verified","pin":"unpinned","size":390,"age":88,"pulls":1020},
+    {"id":"pine","channel":"beta","kind":"patch","backup":"verified","pin":"pinned","size":100,"age":33,"pulls":840},
+    {"id":"quill","channel":"nightly","kind":"patch","backup":"missing","pin":"unpinned","size":110,"age":50,"pulls":850},
+    {"id":"river","channel":"beta","kind":"patch","backup":"missing","pin":"unpinned","size":90,"age":31,"pulls":230},
+    {"id":"spruce","channel":"beta","kind":"bundle","backup":"verified","pin":"pinned","size":260,"age":40,"pulls":400},
+    {"id":"tulip","channel":"stable","kind":"symbols","backup":"verified","pin":"unpinned","size":270,"age":82,"pulls":750},
+    {"id":"umber","channel":"nightly","kind":"symbols","backup":"verified","pin":"pinned","size":380,"age":36,"pulls":600},
+    {"id":"vale","channel":"beta","kind":"bundle","backup":"missing","pin":"unpinned","size":140,"age":30,"pulls":630},
+    {"id":"willow","channel":"beta","kind":"bundle","backup":"verified","pin":"unpinned","size":150,"age":56,"pulls":880},
+    {"id":"zephyr","channel":"stable","kind":"patch","backup":"verified","pin":"pinned","size":130,"age":44,"pulls":670}
+  ],
+  "warmup": {
+    "name": "warmup",
+    "level": 2,
+    "request": "Show the download count for quill.",
+    "plan": [
+      "where id = quill",
+      "show pulls"
+    ],
+    "expected": {
+      "op": "show",
+      "ids": [
+        "quill"
+      ],
+      "field": "pulls",
+      "value": [
+        850
+      ]
+    }
+  },
+  "cases": [
+    {"name":"size","level":2,"request":"How big is jet in MB?","plan":["where id = jet","show size"],"expected":{"op":"show","ids":["jet"],"field":"size","value":[230]}},
+    {"name":"legacy","level":2,"request":"Which artifact was uploaded longest ago?","plan":["maximum age","show id"],"expected":{"op":"show","ids":["nova"],"field":"id","value":["nova"]}},
+    {"name":"backup","level":2,"request":"How many artifacts lack a backup?","plan":["where backup = missing","count"],"expected":{"op":"count","ids":["knoll","lime","quill","river","vale"],"value":5}},
+    {"name":"sum","level":2,"request":"Add up the downloads of all patches.","plan":["where kind = patch","sum pulls"],"expected":{"op":"sum","ids":["moss","pine","quill","river","zephyr"],"field":"pulls","value":2810}},
+    {"name":"retain","level":2,"request":"Pin moss.","plan":["where id = moss","apply pin"],"expected":{"op":"apply","ids":["moss"],"action":"pin"}},
+    {"name":"release","level":2,"request":"Remove the pin on ivy.","plan":["where id = ivy","apply unpin"],"expected":{"op":"apply","ids":["ivy"],"action":"unpin"}},
+    {"name":"exclude","level":3,"request":"How many artifacts outside the stable channel are pinned?","plan":["where channel != stable","where pin = pinned","count"],"expected":{"op":"count","ids":["pine","spruce","umber"],"value":3}},
+    {"name":"young","level":3,"request":"Show the age in days of the largest beta artifact.","plan":["where channel = beta","maximum size","show age"],"expected":{"op":"show","ids":["nova"],"field":"age","value":[90]}},
+    {"name":"band","level":3,"request":"Give me the combined size in MB of artifacts over 150 MB but no larger than 220 MB.","plan":["where size > 150","where size <= 220","sum size"],"expected":{"op":"sum","ids":["amber","cedar","ember","grove","ivy","lime"],"field":"size","value":1085}},
+    {"name":"popular","level":3,"request":"Which are the 2 most downloaded nightly artifacts?","plan":["where channel = nightly","top 2 by pulls","show id"],"expected":{"op":"show","ids":["opal","quill"],"field":"id","value":["opal","quill"]}},
+    {"name":"pin-good","level":3,"request":"Pin birch if it has a verified backup.","plan":["where id = birch","where backup = verified","apply pin"],"expected":{"op":"apply","ids":["birch"],"action":"pin"}},
+    {"name":"pin-missing","level":3,"request":"Pin knoll if it has a verified backup.","plan":["where id = knoll","where backup = verified","apply pin"],"expected":{"op":"stop","reason":"no match"}},
+    {"name":"new-patch","level":4,"request":"Show the download count of the newest patch outside the nightly channel.","plan":["where kind = patch","where channel != nightly","minimum age","show pulls"],"expected":{"op":"show","ids":["river"],"field":"pulls","value":[230]}},
+    {"name":"narrow","level":4,"request":"Among the 4 largest artifacts with a verified backup, which was uploaded most recently?","plan":["where backup = verified","top 4 by size","minimum age","show id"],"expected":{"op":"show","ids":["umber"],"field":"id","value":["umber"]}},
+    {"name":"inverse","level":4,"request":"Among the 4 newest artifacts with verified backups, which is largest?","plan":["where backup = verified","bottom 4 by age","maximum size","show id"],"expected":{"op":"show","ids":["grove"],"field":"id","value":["grove"]}},
+    {"name":"window","level":4,"request":"Total downloads for stable artifacts uploaded at least 30 days ago but less than 60 days ago.","plan":["where channel = stable","where age >= 30","where age < 60","sum pulls"],"expected":{"op":"sum","ids":["amber","birch","fern","grove","jet","lime","zephyr"],"field":"pulls","value":3210}},
+    {"name":"first","level":4,"request":"Pin the smallest unpinned patch.","plan":["where pin = unpinned","where kind = patch","minimum size","apply pin"],"expected":{"op":"apply","ids":["river"],"action":"pin"}},
+    {"name":"hold","level":4,"request":"Unpin harbor only if its backup is verified and its age is below 60 days.","plan":["where id = harbor","where backup = verified","where age < 60","apply unpin"],"expected":{"op":"stop","reason":"no match"}},
+    {"name":"shortlist","level":6,"request":"What is the combined size of the 2 oldest among the 4 most downloaded stable bundles with verified backups?","plan":["where channel = stable","where kind = bundle","where backup = verified","top 4 by pulls","top 2 by age","sum size"],"expected":{"op":"sum","ids":["amber","birch"],"field":"size","value":420}},
+    {"name":"swap","level":6,"request":"What is the combined size of the 2 most downloaded among the 4 oldest stable bundles with verified backups?","plan":["where channel = stable","where kind = bundle","where backup = verified","top 4 by age","top 2 by pulls","sum size"],"expected":{"op":"sum","ids":["birch","harbor"],"field":"size","value":560}},
+    {"name":"ignore","level":6,"request":"Exclude patches and nightly builds. For artifacts under 300 MB that lack a verified backup, what is the download count of the newest one?","plan":["where kind != patch","where channel != nightly","where size < 300","where backup = missing","minimum age","show pulls"],"expected":{"op":"show","ids":["vale"],"field":"pulls","value":[630]}},
+    {"name":"inside","level":6,"request":"From artifacts that are at least 30 days old and no more than 60 days old, keep only stable bundles. Which are the 3 smallest?","plan":["where age >= 30","where age <= 60","where channel = stable","where kind = bundle","bottom 3 by size","show id"],"expected":{"op":"show","ids":["amber","grove","lime"],"field":"id","value":["amber","grove","lime"]}},
+    {"name":"tie","level":6,"request":"Pin the newest unpinned bundle that is at least 30 days old and at most 200 MB.","plan":["where pin = unpinned","where kind = bundle","where age >= 30","where size <= 200","minimum age","apply pin"],"expected":{"op":"stop","reason":"ambiguous"}},
+    {"name":"boundary","level":6,"request":"From unpinned bundles aged more than 30 days and no larger than 200 MB, pin the newest.","plan":["where pin = unpinned","where kind = bundle","where age > 30","where size <= 200","minimum age","apply pin"],"expected":{"op":"apply","ids":["amber"],"action":"pin"}},
+    {"name":"outer","level":8,"request":"For stable, unpinned bundles with verified backups, give the size of the oldest of the 2 most downloaded among the 5 smallest.","plan":["where channel = stable","where pin = unpinned","where kind = bundle","where backup = verified","bottom 5 by size","top 2 by pulls","maximum age","show size"],"expected":{"op":"show","ids":["amber"],"field":"size","value":[180]}},
+    {"name":"inner","level":8,"request":"For stable, unpinned bundles with verified backups, give the size of the oldest of the 2 smallest among the 5 most downloaded.","plan":["where channel = stable","where pin = unpinned","where kind = bundle","where backup = verified","top 5 by pulls","bottom 2 by size","maximum age","show size"],"expected":{"op":"show","ids":["dune"],"field":"size","value":[135]}},
+    {"name":"double","level":8,"request":"Exclude nightly builds and symbols. Use unpinned artifacts with verified backups aged at least 30 days. From the 5 oldest of those, total the downloads of the 3 smallest.","plan":["where channel != nightly","where kind != symbols","where pin = unpinned","where backup = verified","where age >= 30","top 5 by age","bottom 3 by size","sum pulls"],"expected":{"op":"sum","ids":["birch","cedar","willow"],"field":"pulls","value":2050}},
+    {"name":"limits","level":8,"request":"Which 2 have the most downloads among the 4 newest stable bundles with verified backups, strictly larger than 150 MB but at most 300 MB?","plan":["where channel = stable","where kind = bundle","where backup = verified","where size > 150","where size <= 300","bottom 4 by age","top 2 by pulls","show id"],"expected":{"op":"show","ids":["amber","ivy"],"field":"id","value":["amber","ivy"]}},
+    {"name":"keep","level":8,"request":"Consider unpinned bundles outside the nightly channel with a verified backup. Pin the smallest of the 2 most downloaded among the 5 oldest eligible artifacts.","plan":["where pin = unpinned","where kind = bundle","where channel != nightly","where backup = verified","top 5 by age","top 2 by pulls","minimum size","apply pin"],"expected":{"op":"apply","ids":["willow"],"action":"pin"}},
+    {"name":"refuse","level":8,"request":"Unpin harbor only if it is a stable bundle with a verified backup, at least 60 days old, no smaller than 320 MB and downloaded more than 290 times.","plan":["where id = harbor","where channel = stable","where kind = bundle","where backup = verified","where age >= 60","where size >= 320","where pulls > 290","apply unpin"],"expected":{"op":"stop","reason":"no match"}}
+  ]
+}

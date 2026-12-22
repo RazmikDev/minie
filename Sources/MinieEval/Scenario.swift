@@ -19,6 +19,9 @@ struct Scenario: Sendable {
     let fixture: @Sendable (Fixture) throws -> Void
     let checks: [Check]
 
+    /// Recordings and checked runs answer the same way, including unexpected prompts.
+    var approvalAnswer: String { asks && !deny ? "y" : "n" }
+
     /// Every check that applies, with the approvals rule first.
     var allChecks: [Check] {
         (asks ? [] : [.asksNothing]) + checks

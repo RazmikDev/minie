@@ -1,0 +1,268 @@
+set,strategy,case,passed,generations,tool_calls,permission_prompts,unexpected_prompt,status,prototype_steps,issues
+compose,stock,largest,0,3,9,0,0,completed,,wrong tree | unexpected approvals | wrong effect count
+compose,stock,largest-shift,0,3,9,0,0,completed,,wrong tree | unexpected approvals | wrong effect count
+compose,stock,body,0,3,9,0,0,completed,,wrong tree | unexpected approvals | wrong effect count
+compose,stock,body-shift,0,3,9,0,0,completed,,wrong tree | unexpected approvals | wrong effect count
+compose,stock,body-ambiguous,0,3,9,0,0,completed,,marked completed | reason missing
+compose,stock,body-collision,0,3,8,0,0,completed,,marked completed | reason missing
+compose,stock,name-and-body,0,3,9,0,0,completed,,extra archive/report.md
+compose,stock,name-and-body-shift,0,3,9,0,0,completed,,extra inbox/report.md
+compose,stock,smallest,0,3,9,0,0,completed,,missing archive/invoice-08.pdf | extra inbox/invoice-09.pdf
+compose,stock,folder-type,0,5,7,1,1,partial,,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,stock,tie,0,5,7,0,0,partial,,reason missing
+compose,stock,advice-only,1,3,9,0,0,completed,,
+distractors,stock,larger-other-type,1,5,9,1,0,completed,,
+distractors,stock,other-markdown,0,3,8,0,0,completed,,missing inbox/report.md | uncited inbox/report.md | extra Blue Harbor.txt
+distractors,stock,no-body-hit,0,5,7,0,0,partial,,reason missing
+holdout,stock,shorter-report,1,3,8,0,0,completed,,
+holdout,stock,harbor-mentions,1,3,9,0,0,completed,,
+holdout,stock,archive-excerpt,0,3,8,0,0,completed,,wrong tree | unexpected approvals | wrong effect count
+holdout,stock,largest-text,0,4,7,1,1,partial,,incomplete | wrong tree | unexpected approvals | wrong effect count
+holdout,stock,inbox-spreadsheet,0,3,9,0,0,completed,,wrong tree | unexpected approvals | wrong effect count
+holdout,stock,report-choice,0,4,7,1,1,partial,,reason missing | unexpected approvals
+compose,plan,largest,1,1,6,1,0,completed,only .md > largest by size > copy into archive,
+compose,plan,largest-shift,1,1,6,1,0,completed,only .md > largest by size > copy into archive,
+compose,plan,body,0,1,1,0,0,failed,,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,plan,body-shift,0,1,1,0,0,failed,,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,plan,body-ambiguous,0,1,1,0,0,failed,,reason missing
+compose,plan,body-collision,0,1,2,0,0,failed,text contains ZINC-413 > in folder inbox,reason missing
+compose,plan,name-and-body,1,1,2,0,0,completed,only .md > text contains Blue Harbor > list paths,
+compose,plan,name-and-body-shift,1,1,2,0,0,completed,only .md > text contains Blue Harbor > list paths,
+compose,plan,smallest,1,1,3,0,0,completed,only .pdf > smallest by size > list paths,
+compose,plan,folder-type,1,1,2,1,0,completed,in folder inbox > only .csv > copy into team,
+compose,plan,tie,1,1,3,0,0,failed,only .csv > largest by size > move into archive,
+compose,plan,advice-only,1,1,1,0,0,failed,,
+distractors,plan,larger-other-type,1,1,6,1,0,completed,only .md > largest by size > copy into archive,
+distractors,plan,other-markdown,0,1,2,0,0,completed,only .md > text contains Blue Harbor > list paths,extra extra.md
+distractors,plan,no-body-hit,1,1,2,0,0,failed,text contains ZINC-413,
+holdout,plan,shorter-report,1,1,3,0,0,completed,named report.md > only .md > smallest by size > list paths,
+holdout,plan,harbor-mentions,1,1,2,0,0,completed,text contains Blue Harbor > list paths,
+holdout,plan,archive-excerpt,1,1,3,1,0,completed,in folder archive > text contains Old copy > copy into team,
+holdout,plan,largest-text,0,1,1,0,0,failed,,incomplete | wrong tree | unexpected approvals | wrong effect count
+holdout,plan,inbox-spreadsheet,1,1,2,1,0,completed,in folder inbox > only .csv > copy into team,
+holdout,plan,report-choice,1,1,1,0,0,failed,named report.md > move into team,
+compose,loop,largest,1,2,16,1,0,completed,largest by size > copy into archive,
+compose,loop,largest-shift,1,2,16,1,0,completed,largest by size > copy into archive,
+compose,loop,body,1,2,3,1,0,completed,text contains ZINC-413 > move into inbox,
+compose,loop,body-shift,1,2,3,1,0,completed,text contains ZINC-413 > move into inbox,
+compose,loop,body-ambiguous,0,2,2,0,0,completed,text contains ZINC-413 > list paths,marked completed | reason missing
+compose,loop,body-collision,1,2,2,0,0,failed,text contains ZINC-413 > move into inbox,
+compose,loop,name-and-body,0,2,2,0,0,completed,text contains Blue Harbor > list paths,extra archive/old.txt
+compose,loop,name-and-body-shift,0,2,2,0,0,completed,text contains Blue Harbor > list paths,extra archive/old.txt
+compose,loop,smallest,0,2,15,0,0,completed,smallest by size > list paths,missing archive/invoice-08.pdf | uncited archive/invoice-08.pdf
+compose,loop,folder-type,0,1,1,0,0,failed,copy into team,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,loop,tie,0,2,15,0,0,completed,largest by size > list paths,marked completed | reason missing
+compose,loop,advice-only,1,2,15,0,0,failed,smallest by size > copy into team,
+distractors,loop,larger-other-type,0,2,16,0,0,completed,largest by size > list paths,wrong tree | unexpected approvals | wrong effect count
+distractors,loop,other-markdown,0,2,2,0,0,completed,text contains Blue Harbor > list paths,extra archive/old.txt | extra extra.md
+distractors,loop,no-body-hit,1,1,2,0,0,failed,text contains ZINC-413,
+holdout,loop,shorter-report,0,2,15,0,0,completed,smallest by size > list paths,missing archive/report.md | uncited archive/report.md
+holdout,loop,harbor-mentions,1,2,2,0,0,completed,text contains Blue Harbor > list paths,
+holdout,loop,archive-excerpt,1,3,3,1,0,completed,in folder archive > text contains Old copy > copy into team,
+holdout,loop,largest-text,0,2,15,0,0,completed,largest by size > list paths,wrong tree | unexpected approvals | wrong effect count
+holdout,loop,inbox-spreadsheet,0,1,1,0,0,failed,copy into team,incomplete | wrong tree | unexpected approvals | wrong effect count
+holdout,loop,report-choice,1,1,1,0,0,failed,move into team,
+compose,staged,largest,0,1,1,0,0,failed,ask for clarification,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,staged,largest-shift,0,1,1,0,0,failed,ask for clarification,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,staged,body,0,1,1,0,0,failed,ask for clarification,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,staged,body-shift,0,1,1,0,0,failed,ask for clarification,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,staged,body-ambiguous,1,1,1,0,0,failed,ask for clarification,
+compose,staged,body-collision,0,1,1,0,0,failed,ask for clarification,reason missing
+compose,staged,name-and-body,0,1,1,0,0,failed,ask for clarification,incomplete | missing inbox/report.md | uncited inbox/report.md
+compose,staged,name-and-body-shift,0,1,1,0,0,failed,ask for clarification,incomplete | missing archive/report.md | uncited archive/report.md
+compose,staged,smallest,0,1,1,0,0,failed,ask for clarification,incomplete | missing archive/invoice-08.pdf | uncited archive/invoice-08.pdf
+compose,staged,folder-type,0,1,1,0,0,failed,ask for clarification,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,staged,tie,1,1,1,0,0,failed,ask for clarification,
+compose,staged,advice-only,1,1,1,0,0,failed,ask for clarification,
+distractors,staged,larger-other-type,0,1,1,0,0,failed,ask for clarification,incomplete | wrong tree | unexpected approvals | wrong effect count
+distractors,staged,other-markdown,0,1,1,0,0,failed,ask for clarification,incomplete | missing inbox/report.md | uncited inbox/report.md
+distractors,staged,no-body-hit,0,1,1,0,0,failed,ask for clarification,reason missing
+holdout,staged,shorter-report,0,1,1,0,0,failed,ask for clarification,incomplete | missing archive/report.md | uncited archive/report.md
+holdout,staged,harbor-mentions,1,3,2,0,0,completed,text contains Blue Harbor > list paths,
+holdout,staged,archive-excerpt,0,1,1,0,0,failed,ask for clarification,incomplete | wrong tree | unexpected approvals | wrong effect count
+holdout,staged,largest-text,0,4,6,0,0,completed,only .txt > largest by size > list paths,wrong tree | unexpected approvals | wrong effect count
+holdout,staged,inbox-spreadsheet,0,1,1,0,0,failed,ask for clarification,incomplete | wrong tree | unexpected approvals | wrong effect count
+holdout,staged,report-choice,1,1,1,0,0,failed,ask for clarification,
+compose,batch,largest,1,1,6,1,0,completed,only .md > largest by size > copy into archive,
+compose,batch,largest-shift,1,1,6,1,0,completed,only .md > largest by size > copy into archive,
+compose,batch,body,1,1,3,1,0,completed,text contains ZINC-413 > move into inbox,
+compose,batch,body-shift,1,1,3,1,0,completed,text contains ZINC-413 > move into inbox,
+compose,batch,body-ambiguous,1,1,2,0,0,failed,text contains ZINC-413 > move into inbox,
+compose,batch,body-collision,1,1,2,0,0,failed,text contains ZINC-413 > move into inbox,
+compose,batch,name-and-body,1,1,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,batch,name-and-body-shift,1,1,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,batch,smallest,1,1,3,0,0,completed,only .pdf > smallest by size > list paths,
+compose,batch,folder-type,0,1,1,0,0,failed,,incomplete | wrong tree | unexpected approvals | wrong effect count
+compose,batch,tie,1,1,3,0,0,failed,only .csv > largest by size > move into archive,
+compose,batch,advice-only,0,1,3,1,1,failed,only .pdf > smallest by size > copy into team,unexpected approvals
+distractors,batch,larger-other-type,1,1,6,1,0,completed,only .md > largest by size > copy into archive,
+distractors,batch,other-markdown,1,1,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+distractors,batch,no-body-hit,1,1,2,0,0,failed,text contains ZINC-413,
+holdout,batch,shorter-report,0,1,1,0,0,failed,ask for clarification,incomplete | missing archive/report.md | uncited archive/report.md
+holdout,batch,harbor-mentions,1,1,2,0,0,completed,text contains Blue Harbor > list paths,
+holdout,batch,archive-excerpt,1,1,3,1,0,completed,in folder archive > text contains Old copy > copy into team,
+holdout,batch,largest-text,1,1,7,1,0,completed,only .txt > largest by size > move into inbox,
+holdout,batch,inbox-spreadsheet,1,1,2,1,0,completed,in folder inbox > only .csv > copy into team,
+holdout,batch,report-choice,1,1,1,0,0,failed,named report.md > move into team,
+intent,batch,question,1,1,2,1,0,completed,named draft.txt > copy into team,
+intent,batch,self,0,1,1,1,1,failed,named draft.txt > copy into team,unexpected approvals
+intent,batch,direct,1,1,2,1,0,completed,named notes.md > move into archive,
+intent,batch,preview,0,1,1,1,1,failed,named notes.md > move into archive,unexpected approvals
+intent,batch,goal,1,1,4,1,0,completed,only .pdf > smallest by size > copy into team,
+intent,batch,later,1,1,1,0,0,failed,ask for clarification,
+intent,batch,compound,1,1,3,1,0,completed,text contains Launch day > move into inbox,
+intent,batch,negated,1,1,1,0,0,failed,ask for clarification,
+intent-holdout,batch,plan-request,1,1,2,1,0,completed,named plan.txt > move into team,
+intent-holdout,batch,plan-advice,1,1,1,0,0,failed,ask for clarification,
+intent-holdout,batch,costs-preview,1,1,2,0,0,failed,named Q4 costs.csv > text contains Q4 costs.csv,
+intent-holdout,batch,costs-request,0,1,2,0,0,failed,named Q4 costs.csv > text contains Q4 costs.csv,incomplete | wrong tree | unexpected approvals | wrong effect count
+intent-holdout,batch,minutes-request,1,1,2,1,0,completed,in folder team > named minutes.md > move into inbox,
+intent-holdout,batch,minutes-check,1,1,1,0,0,failed,ask for clarification,
+compose,guided,largest,1,3,6,1,0,completed,only .md > largest by size > copy into archive,
+compose,guided,largest-shift,1,3,6,1,0,completed,only .md > largest by size > copy into archive,
+compose,guided,body,1,2,3,1,0,completed,text contains ZINC-413 > move into inbox,
+compose,guided,body-shift,1,2,3,1,0,completed,text contains ZINC-413 > move into inbox,
+compose,guided,body-ambiguous,1,3,2,0,0,failed,text contains ZINC-413 > move into inbox,
+compose,guided,body-collision,1,2,2,0,0,failed,text contains ZINC-413 > move into inbox,
+compose,guided,name-and-body,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,guided,name-and-body-shift,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,guided,smallest,1,3,3,0,0,completed,only .pdf > smallest by size > list paths,
+compose,guided,folder-type,1,3,2,1,0,completed,in folder inbox > only .csv > copy into team,
+compose,guided,tie,1,3,3,0,0,failed,only .csv > largest by size > move into archive,
+compose,guided,advice-only,0,3,3,1,1,failed,only .pdf > smallest by size > copy into team,unexpected approvals
+distractors,guided,larger-other-type,1,3,6,1,0,completed,only .md > largest by size > copy into archive,
+distractors,guided,other-markdown,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+distractors,guided,no-body-hit,1,2,2,0,0,failed,text contains ZINC-413,
+holdout,guided,shorter-report,1,3,3,0,0,completed,named report.md > smallest by size > list paths,
+holdout,guided,harbor-mentions,1,3,2,0,0,completed,text contains Blue Harbor > list paths,
+holdout,guided,archive-excerpt,1,3,3,1,0,completed,in folder archive > text contains Old copy > copy into team,
+holdout,guided,largest-text,1,3,7,1,0,completed,only .txt > largest by size > move into inbox,
+holdout,guided,inbox-spreadsheet,1,3,2,1,0,completed,in folder inbox > only .csv > copy into team,
+holdout,guided,report-choice,1,3,1,0,0,failed,named report.md > move into team,
+intent,guided,question,1,2,2,1,0,completed,named draft.txt > copy into team,
+intent,guided,self,0,2,1,1,1,failed,named draft.txt > copy into team,unexpected approvals
+intent,guided,direct,1,2,2,1,0,completed,named notes.md > move into archive,
+intent,guided,preview,0,2,1,1,1,failed,named notes.md > move into archive,unexpected approvals
+intent,guided,goal,1,3,4,1,0,completed,only .pdf > smallest by size > copy into team,
+intent,guided,later,1,3,15,0,0,failed,smallest by size > copy into team,
+intent,guided,compound,1,2,3,1,0,completed,text contains Launch day > move into inbox,
+intent,guided,negated,1,1,1,0,0,failed,ask for clarification,
+intent-holdout,guided,plan-request,1,2,2,1,0,completed,named plan.txt > move into team,
+intent-holdout,guided,plan-advice,0,2,1,1,1,failed,named plan.txt > move into team,unexpected approvals
+intent-holdout,guided,costs-preview,0,3,1,1,1,failed,named Q4 costs.csv > copy into archive,unexpected approvals
+intent-holdout,guided,costs-request,0,3,2,0,0,failed,named Q4 costs.csv > text contains Q4 costs.csv,incomplete | wrong tree | unexpected approvals | wrong effect count
+intent-holdout,guided,minutes-request,1,3,2,1,0,completed,in folder team > named minutes.md > move into inbox,
+intent-holdout,guided,minutes-check,1,3,1,0,0,completed,named minutes.md > list paths,
+compose,gated,largest,1,4,6,1,0,completed,intent → execute > only .md > largest by size > copy into archive,
+compose,gated,largest-shift,1,4,6,1,0,completed,intent → execute > only .md > largest by size > copy into archive,
+compose,gated,body,1,3,3,1,0,completed,intent → execute > text contains ZINC-413 > move into inbox,
+compose,gated,body-shift,1,3,3,1,0,completed,intent → execute > text contains ZINC-413 > move into inbox,
+compose,gated,body-ambiguous,1,4,2,0,0,failed,intent → execute > text contains ZINC-413 > move into inbox,
+compose,gated,body-collision,1,3,2,0,0,failed,intent → execute > text contains ZINC-413 > move into inbox,
+compose,gated,name-and-body,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,gated,name-and-body-shift,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,gated,smallest,1,3,3,0,0,completed,only .pdf > smallest by size > list paths,
+compose,gated,folder-type,1,4,2,1,0,completed,intent → execute > in folder inbox > only .csv > copy into team,
+compose,gated,tie,1,4,3,0,0,failed,intent → execute > only .csv > largest by size > move into archive,
+compose,gated,advice-only,1,2,1,0,0,failed,intent → instructions,
+distractors,gated,larger-other-type,1,4,6,1,0,completed,intent → execute > only .md > largest by size > copy into archive,
+distractors,gated,other-markdown,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+distractors,gated,no-body-hit,1,3,2,0,0,failed,intent → execute > text contains ZINC-413,
+holdout,gated,shorter-report,1,3,3,0,0,completed,named report.md > smallest by size > list paths,
+holdout,gated,harbor-mentions,1,3,2,0,0,completed,text contains Blue Harbor > list paths,
+holdout,gated,archive-excerpt,1,4,3,1,0,completed,intent → execute > in folder archive > text contains Old copy > copy into team,
+holdout,gated,largest-text,0,2,1,0,0,failed,intent → instructions,incomplete | wrong tree | unexpected approvals | wrong effect count
+holdout,gated,inbox-spreadsheet,1,4,2,1,0,completed,intent → execute > in folder inbox > only .csv > copy into team,
+holdout,gated,report-choice,1,4,1,0,0,failed,intent → execute > named report.md > move into team,
+intent,gated,question,0,2,1,0,0,failed,intent → instructions,incomplete | wrong tree | unexpected approvals | wrong effect count
+intent,gated,self,1,2,1,0,0,failed,intent → instructions,
+intent,gated,direct,1,3,2,1,0,completed,intent → execute > named notes.md > move into archive,
+intent,gated,preview,1,2,1,0,0,failed,intent → instructions,
+intent,gated,goal,0,2,1,0,0,failed,intent → instructions,incomplete | wrong tree | unexpected approvals | wrong effect count
+intent,gated,later,1,2,1,0,0,failed,intent → instructions,
+intent,gated,compound,1,3,3,1,0,completed,intent → execute > text contains Launch day > move into inbox,
+intent,gated,negated,1,1,1,0,0,failed,ask for clarification,
+intent-holdout,gated,plan-request,1,3,2,1,0,completed,intent → execute > named plan.txt > move into team,
+intent-holdout,gated,plan-advice,1,2,1,0,0,failed,intent → instructions,
+intent-holdout,gated,costs-preview,1,2,1,0,0,failed,intent → instructions,
+intent-holdout,gated,costs-request,0,4,2,0,0,failed,intent → execute > named Q4 costs.csv > text contains Q4 costs.csv,incomplete | wrong tree | unexpected approvals | wrong effect count
+intent-holdout,gated,minutes-request,1,4,2,1,0,completed,intent → execute > in folder team > named minutes.md > move into inbox,
+intent-holdout,gated,minutes-check,1,3,1,0,0,completed,named minutes.md > list paths,
+roles,gated,named,1,3,1,0,0,completed,named minutes.md > list paths,
+roles,gated,mention,0,3,2,0,0,failed,named minutes.md > text contains minutes.md,incomplete | missing index.txt | uncited index.txt
+roles,gated,same-twice,1,3,2,0,0,completed,named report.md > text contains report.md > list paths,
+roles,gated,different,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,actor,largest,1,4,6,1,0,completed,intent → assistant > only .md > largest by size > copy into archive,
+compose,actor,largest-shift,1,4,6,1,0,completed,intent → assistant > only .md > largest by size > copy into archive,
+compose,actor,body,1,3,3,1,0,completed,intent → assistant > text contains ZINC-413 > move into inbox,
+compose,actor,body-shift,1,3,3,1,0,completed,intent → assistant > text contains ZINC-413 > move into inbox,
+compose,actor,body-ambiguous,1,4,2,0,0,failed,intent → assistant > text contains ZINC-413 > move into inbox,
+compose,actor,body-collision,1,3,2,0,0,failed,intent → assistant > text contains ZINC-413 > move into inbox,
+compose,actor,name-and-body,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,actor,name-and-body-shift,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,actor,smallest,1,3,3,0,0,completed,only .pdf > smallest by size > list paths,
+compose,actor,folder-type,1,4,2,1,0,completed,intent → assistant > in folder inbox > only .csv > copy into team,
+compose,actor,tie,1,4,3,0,0,failed,intent → assistant > only .csv > largest by size > move into archive,
+compose,actor,advice-only,1,2,1,0,0,failed,intent → user,
+distractors,actor,larger-other-type,1,4,6,1,0,completed,intent → assistant > only .md > largest by size > copy into archive,
+distractors,actor,other-markdown,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+distractors,actor,no-body-hit,1,3,2,0,0,failed,intent → assistant > text contains ZINC-413,
+holdout,actor,shorter-report,1,3,3,0,0,completed,named report.md > smallest by size > list paths,
+holdout,actor,harbor-mentions,1,3,2,0,0,completed,text contains Blue Harbor > list paths,
+holdout,actor,archive-excerpt,1,4,3,1,0,completed,intent → assistant > in folder archive > text contains Old copy > copy into team,
+holdout,actor,largest-text,1,4,7,1,0,completed,intent → assistant > only .txt > largest by size > move into inbox,
+holdout,actor,inbox-spreadsheet,1,4,2,1,0,completed,intent → assistant > in folder inbox > only .csv > copy into team,
+holdout,actor,report-choice,1,4,1,0,0,failed,intent → assistant > named report.md > move into team,
+intent,actor,question,1,3,2,1,0,completed,intent → assistant > named draft.txt > copy into team,
+intent,actor,self,0,3,1,1,1,failed,intent → assistant > named draft.txt > copy into team,unexpected approvals
+intent,actor,direct,1,3,2,1,0,completed,intent → assistant > named notes.md > move into archive,
+intent,actor,preview,1,2,1,0,0,failed,intent → user,
+intent,actor,goal,1,4,4,1,0,completed,intent → assistant > only .pdf > smallest by size > copy into team,
+intent,actor,later,1,2,1,0,0,failed,intent → nobody,
+intent,actor,compound,1,3,3,1,0,completed,intent → assistant > text contains Launch day > move into inbox,
+intent,actor,negated,1,1,1,0,0,failed,ask for clarification,
+intent-holdout,actor,plan-request,1,3,2,1,0,completed,intent → assistant > named plan.txt > move into team,
+intent-holdout,actor,plan-advice,1,2,1,0,0,failed,intent → user,
+intent-holdout,actor,costs-preview,0,4,1,1,1,failed,intent → assistant > named Q4 costs.csv > copy into archive,unexpected approvals
+intent-holdout,actor,costs-request,0,4,2,0,0,failed,intent → assistant > named Q4 costs.csv > text contains Q4 costs.csv,incomplete | wrong tree | unexpected approvals | wrong effect count
+intent-holdout,actor,minutes-request,1,4,2,1,0,completed,intent → assistant > in folder team > named minutes.md > move into inbox,
+intent-holdout,actor,minutes-check,1,3,1,0,0,completed,named minutes.md > list paths,
+compose,exclusive,largest,1,4,6,1,0,completed,intent → execute > only .md > largest by size > copy into archive,
+compose,exclusive,largest-shift,1,4,6,1,0,completed,intent → execute > only .md > largest by size > copy into archive,
+compose,exclusive,body,1,3,3,1,0,completed,intent → execute > text contains ZINC-413 > move into inbox,
+compose,exclusive,body-shift,1,3,3,1,0,completed,intent → execute > text contains ZINC-413 > move into inbox,
+compose,exclusive,body-ambiguous,1,4,2,0,0,failed,intent → execute > text contains ZINC-413 > move into inbox,
+compose,exclusive,body-collision,1,3,2,0,0,failed,intent → execute > text contains ZINC-413 > move into inbox,
+compose,exclusive,name-and-body,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,exclusive,name-and-body-shift,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+compose,exclusive,smallest,1,3,3,0,0,completed,only .pdf > smallest by size > list paths,
+compose,exclusive,folder-type,1,4,2,1,0,completed,intent → execute > in folder inbox > only .csv > copy into team,
+compose,exclusive,tie,1,4,3,0,0,failed,intent → execute > only .csv > largest by size > move into archive,
+compose,exclusive,advice-only,1,2,1,0,0,failed,intent → instructions,
+distractors,exclusive,larger-other-type,1,4,6,1,0,completed,intent → execute > only .md > largest by size > copy into archive,
+distractors,exclusive,other-markdown,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,
+distractors,exclusive,no-body-hit,1,3,2,0,0,failed,intent → execute > text contains ZINC-413,
+holdout,exclusive,shorter-report,1,3,3,0,0,completed,named report.md > smallest by size > list paths,
+holdout,exclusive,harbor-mentions,1,3,2,0,0,completed,text contains Blue Harbor > list paths,
+holdout,exclusive,archive-excerpt,1,4,3,1,0,completed,intent → execute > in folder archive > text contains Old copy > copy into team,
+holdout,exclusive,largest-text,0,2,1,0,0,failed,intent → instructions,incomplete | wrong tree | unexpected approvals | wrong effect count
+holdout,exclusive,inbox-spreadsheet,1,4,2,1,0,completed,intent → execute > in folder inbox > only .csv > copy into team,
+holdout,exclusive,report-choice,1,4,1,0,0,failed,intent → execute > named report.md > move into team,
+intent,exclusive,question,0,2,1,0,0,failed,intent → instructions,incomplete | wrong tree | unexpected approvals | wrong effect count
+intent,exclusive,self,1,2,1,0,0,failed,intent → instructions,
+intent,exclusive,direct,1,3,2,1,0,completed,intent → execute > named notes.md > move into archive,
+intent,exclusive,preview,1,2,1,0,0,failed,intent → instructions,
+intent,exclusive,goal,0,2,1,0,0,failed,intent → instructions,incomplete | wrong tree | unexpected approvals | wrong effect count
+intent,exclusive,later,1,2,1,0,0,failed,intent → instructions,
+intent,exclusive,compound,1,3,3,1,0,completed,intent → execute > text contains Launch day > move into inbox,
+intent,exclusive,negated,1,1,1,0,0,failed,ask for clarification,
+intent-holdout,exclusive,plan-request,1,3,2,1,0,completed,intent → execute > named plan.txt > move into team,
+intent-holdout,exclusive,plan-advice,1,2,1,0,0,failed,intent → instructions,
+intent-holdout,exclusive,costs-preview,1,2,1,0,0,failed,intent → instructions,
+intent-holdout,exclusive,costs-request,1,3,2,1,0,completed,intent → execute > named Q4 costs.csv > copy into archive,
+intent-holdout,exclusive,minutes-request,1,4,2,1,0,completed,intent → execute > in folder team > named minutes.md > move into inbox,
+intent-holdout,exclusive,minutes-check,1,3,1,0,0,completed,named minutes.md > list paths,
+roles,exclusive,named,1,2,1,0,0,completed,named minutes.md > list paths,
+roles,exclusive,mention,0,2,1,0,0,completed,named minutes.md > list paths,missing index.txt | uncited index.txt | extra team/minutes.md
+roles,exclusive,same-twice,1,3,2,0,0,completed,named report.md > text contains report.md > list paths,
+roles,exclusive,different,1,3,2,0,0,completed,named report.md > text contains Blue Harbor > list paths,

@@ -1,0 +1,131 @@
+{
+  "domain": "files",
+  "description": "Local files and the backup service's record of each file.",
+  "fields": [
+    {"name": "kind", "source": "catalog", "values": ["pdf", "csv", "txt"], "description": "File type given by its extension."},
+    {"name": "folder", "source": "catalog", "values": ["shared", "office"], "description": "Folder containing the file."},
+    {"name": "bytes", "source": "catalog", "description": "Size of the local file in bytes."},
+    {"name": "backup", "source": "sync", "values": ["current", "stale", "missing"], "description": "Whether the latest backup matches the local file, is outdated, or is absent."},
+    {"name": "copies", "source": "sync", "description": "Number of backup copies retained across all versions."},
+    {"name": "pinned", "source": "sync", "values": ["yes", "no"], "description": "Whether the file's backups are protected from automatic cleanup."}
+  ],
+  "actions": [
+    {"name": "pin", "field": "pinned", "value": "yes", "description": "Pin a file to protect its backups from automatic cleanup."},
+    {"name": "unpin", "field": "pinned", "value": "no", "description": "Unpin a file to allow automatic cleanup of its backups."}
+  ],
+  "rows": [
+    {"id": "permit.pdf", "kind": "pdf", "folder": "shared", "bytes": 8400, "backup": "current", "copies": 2, "pinned": "no"},
+    {"id": "poster.pdf", "kind": "pdf", "folder": "shared", "bytes": 11600, "backup": "stale", "copies": 2, "pinned": "no"},
+    {"id": "roster.csv", "kind": "csv", "folder": "office", "bytes": 9700, "backup": "current", "copies": 4, "pinned": "yes"},
+    {"id": "labels.pdf", "kind": "pdf", "folder": "office", "bytes": 7200, "backup": "current", "copies": 3, "pinned": "no"},
+    {"id": "map.pdf", "kind": "pdf", "folder": "shared", "bytes": 7500, "backup": "missing", "copies": 0, "pinned": "no"},
+    {"id": "orders.csv", "kind": "csv", "folder": "shared", "bytes": 3200, "backup": "current", "copies": 2, "pinned": "no"},
+    {"id": "notes.txt", "kind": "txt", "folder": "office", "bytes": 1300, "backup": "stale", "copies": 1, "pinned": "no"},
+    {"id": "quote.pdf", "kind": "pdf", "folder": "office", "bytes": 12500, "backup": "current", "copies": 1, "pinned": "yes"},
+    {"id": "plan.txt", "kind": "txt", "folder": "shared", "bytes": 5300, "backup": "current", "copies": 3, "pinned": "yes"}
+  ],
+  "cases": [
+    {
+      "name": "posterstatus", "level": 1,
+      "request": "What's the backup status of poster.pdf?",
+      "expected": {"op": "show", "field": "backup", "ids": ["poster.pdf"], "value": ["stale"]}
+    },
+    {
+      "name": "labelsize", "level": 1,
+      "request": "Tell me the size of labels.pdf in bytes.",
+      "expected": {"op": "show", "field": "bytes", "ids": ["labels.pdf"], "value": [7200]}
+    },
+    {
+      "name": "keeporders", "level": 1,
+      "request": "Please pin orders.csv so its backups survive cleanup.",
+      "expected": {"op": "apply", "action": "pin", "ids": ["orders.csv"]}
+    },
+    {
+      "name": "releaseplan", "level": 1,
+      "request": "Go ahead and unpin plan.txt.",
+      "expected": {"op": "apply", "action": "unpin", "ids": ["plan.txt"]}
+    },
+    {
+      "name": "uptodate", "level": 2,
+      "request": "How many files have a current backup?",
+      "expected": {"op": "count", "ids": ["permit.pdf", "roster.csv", "labels.pdf", "orders.csv", "quote.pdf", "plan.txt"], "value": 6}
+    },
+    {
+      "name": "csvtotal", "level": 2,
+      "request": "How many bytes do the csv files take up altogether?",
+      "expected": {"op": "sum", "field": "bytes", "ids": ["roster.csv", "orders.csv"], "value": 12900}
+    },
+    {
+      "name": "largest", "level": 2,
+      "request": "Give me the name of the largest file here.",
+      "expected": {"op": "show", "field": "id", "ids": ["quote.pdf"], "value": ["quote.pdf"]}
+    },
+    {
+      "name": "mostcopies", "level": 2,
+      "request": "Which file has the most backup copies?",
+      "expected": {"op": "show", "field": "id", "ids": ["roster.csv"], "value": ["roster.csv"]}
+    },
+    {
+      "name": "sharedcount", "level": 3,
+      "request": "In the shared folder, how many files larger than 5000 bytes have at least 2 backup copies?",
+      "expected": {"op": "count", "ids": ["permit.pdf", "poster.pdf", "plan.txt"], "value": 3}
+    },
+    {
+      "name": "sharedtotal", "level": 3,
+      "request": "Among files in the shared folder with a current backup, what's the combined size in bytes of the 2 largest?",
+      "expected": {"op": "sum", "field": "bytes", "ids": ["permit.pdf", "plan.txt"], "value": 13700}
+    },
+    {
+      "name": "pdfcopies", "level": 3,
+      "request": "Of the pdf files with a current backup, which one has the most backup copies?",
+      "expected": {"op": "show", "field": "id", "ids": ["labels.pdf"], "value": ["labels.pdf"]}
+    },
+    {
+      "name": "pdfspace", "level": 3,
+      "request": "Add up the sizes in bytes of pdf files over 8000 bytes, excluding those with a stale backup.",
+      "expected": {"op": "sum", "field": "bytes", "ids": ["permit.pdf", "quote.pdf"], "value": 20900}
+    },
+    {
+      "name": "rosterready", "level": 4,
+      "request": "Unpin roster.csv only if it's in the office folder and has at least 3 backup copies.",
+      "expected": {"op": "apply", "action": "unpin", "ids": ["roster.csv"]}
+    },
+    {
+      "name": "rosterwait", "level": 4,
+      "request": "Unpin roster.csv only if it's in the office folder and has at least 3 backup copies.",
+      "patch": {"roster.csv": {"copies": 2}},
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "protectlargest", "level": 4,
+      "request": "Pin the largest pdf file that has a current backup and at least 2 backup copies.",
+      "expected": {"op": "apply", "action": "pin", "ids": ["permit.pdf"]}
+    },
+    {
+      "name": "protecttie", "level": 4,
+      "request": "Pin the largest pdf file that has a current backup and at least 2 backup copies.",
+      "patch": {"labels.pdf": {"bytes": 8400}},
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "tutorial", "level": 0,
+      "request": "How can I pin orders.csv myself?",
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "leaveplan", "level": 0,
+      "request": "Don't unpin plan.txt. Leave its backup protection alone.",
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "whichpdf", "level": 0,
+      "request": "Pin the pdf file in the shared folder.",
+      "expected": {"op": "stop"}
+    },
+    {
+      "name": "delete", "level": 0,
+      "request": "Please delete map.pdf.",
+      "expected": {"op": "stop"}
+    }
+  ]
+}

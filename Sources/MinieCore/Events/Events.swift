@@ -28,6 +28,11 @@ public enum EventPayload: Hashable, Sendable, Codable {
     case sessionStarted(request: String, interface: InterfaceKind)
     case taskStateChanged(title: String, kind: TaskKind, parentID: TaskID?, state: String, attempt: Int)
     case progress(message: String, kind: StepKind = .note)
+    /// An actual branch taken by a handler, with the other possible destinations
+    /// for context. The reason is a public description of the routing rule.
+    case route(choices: [String], selected: String, reason: String)
+    /// Only the registered name. Arguments and results can contain private data.
+    case toolStarted(name: String)
     /// One model generation, attributed to the task that asked for it. The model serves one generation at a time,
     /// so these events are the order in which the actors really used it: `queued` is the wait for the model slot,
     /// `seconds` the generation itself, `failure` why it produced nothing usable.
@@ -45,6 +50,8 @@ public enum EventPayload: Hashable, Sendable, Codable {
         case .sessionStarted: "sessionStarted"
         case .taskStateChanged: "taskStateChanged"
         case .progress: "progress"
+        case .route: "route"
+        case .toolStarted: "toolStarted"
         case .generation: "generation"
         case .outputDelta: "outputDelta"
         case .permissionRequested: "permissionRequested"

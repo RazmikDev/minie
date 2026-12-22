@@ -9,6 +9,16 @@ generations. The revised harness passed **20** in **19** generations. These are 
 English fixtures used during development. They measure task effects and selected parts of the answer.
 They do not estimate success on a user's home directory.
 
+<details>
+<summary>Watch an on-device rename stop at the permission check</summary>
+
+![Minie chooses Worker and ends the turn without moving the file when permission is denied](media/files-denied.gif)
+
+The three tool calls gathered context. The proposed transfer never started.
+Compare this with the [approved run](terminal.md#worker) in the terminal walkthrough.
+
+</details>
+
 ## What changed
 
 ```mermaid

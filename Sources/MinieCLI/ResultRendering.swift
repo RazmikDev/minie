@@ -22,14 +22,20 @@ enum ResultRendering {
     }
 
     /// Warnings, errors, effects, sources and the closing status line, all on stderr.
-    static func footer(_ result: SessionResult) {
+    static func footer(_ result: SessionResult, tree: Bool = false) {
+        let answer = tree ? reply(result.output) : nil
         for warning in result.warnings {
+            if warning.message == answer { continue }
             standardError.write(Style.yellow("warning: \(warning.message)") + "\n")
         }
         for failure in result.failures {
             standardError.write(Style.red("error [\(failure.code.rawValue)]: \(failure.message)") + "\n")
         }
         for effect in result.effects where effect.outcome != .notApplied {
+            if effect.outcome == .applied, answer == effect.summary || answer == effect.summary + "." {
+                standardError.write(Style.green("✓ Change applied") + "\n")
+                continue
+            }
             // Green only for a change that was applied and verified; an untracked effect stays dim.
             let line = effect.outcome == .applied ? Style.green("changed: \(effect.summary)") : Style.dim("effects not tracked: \(effect.summary)")
             standardError.write(line + "\n")
@@ -41,6 +47,7 @@ enum ResultRendering {
             }
             standardError.write(Style.dim("sources: \(list.joined(separator: ", "))") + "\n")
         }
+        guard !tree else { return }
         if result.status == .cancelled {
             standardError.write(Style.dim("cancelled") + "\n")
         } else if result.usage.generations > 0, standardError.isTerminal {

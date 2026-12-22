@@ -1,0 +1,108 @@
+{
+  "tools": [
+    {
+      "id": "files",
+      "description": "Locate local files and inspect their properties.",
+      "operations": [
+        {"id":"files.find","goal":"file path from filename","inputs":[{"name":"file","values":["brochure.pdf","roster.csv","contract.md"]}],"produces":"path"},
+        {"id":"files.size","goal":"file size in bytes","inputs":[{"name":"path","needs":"path"}]},
+        {"id":"files.application","goal":"default application for a file","inputs":[{"name":"path","needs":"path"}],"produces":"program"},
+        {"id":"files.printer","goal":"printer assigned to a file","inputs":[{"name":"path","needs":"path"}],"produces":"device"}
+      ]
+    },
+    {
+      "id": "docker",
+      "description": "Inspect and control Docker containers.",
+      "operations": [
+        {"id":"docker.status","goal":"container running state","inputs":[{"name":"container","values":["saffron","indigo"]}]},
+        {"id":"docker.image","goal":"image used by a container","inputs":[{"name":"container","values":["saffron","indigo"]}]},
+        {"id":"docker.log","goal":"path of the container log file","inputs":[{"name":"container","values":["saffron","indigo"]}],"produces":"path"},
+        {"id":"docker.start","goal":"start a container","inputs":[{"name":"container","values":["saffron","indigo"]}],"check":{"read":"docker.status","equals":"running"}},
+        {"id":"docker.stop","goal":"stop a container","inputs":[{"name":"container","values":["saffron","indigo"]}],"check":{"read":"docker.status","equals":"stopped"}}
+      ]
+    },
+    {
+      "id": "web",
+      "description": "Search an offline web index and inspect saved results.",
+      "operations": [
+        {"id":"web.search","goal":"top web result URL for a query","inputs":[{"name":"query","values":["island birds","volcano maps","garden tours"]}],"produces":"url"},
+        {"id":"web.snippet","goal":"search snippet for a query","inputs":[{"name":"query","values":["island birds","volcano maps","garden tours"]}]},
+        {"id":"web.title","goal":"page title at a URL","inputs":[{"name":"url","needs":"url"}]},
+        {"id":"web.cache","goal":"local file path of a cached page","inputs":[{"name":"url","needs":"url"}],"produces":"path"}
+      ]
+    },
+    {
+      "id": "apps",
+      "description": "Inspect desktop applications and launch them.",
+      "operations": [
+        {"id":"apps.find","goal":"application identifier from name","inputs":[{"name":"app","values":["Slate","Quill","Mosaic"]}],"produces":"program"},
+        {"id":"apps.status","goal":"application running state","inputs":[{"name":"program","needs":"program"}]},
+        {"id":"apps.license","goal":"application license status","inputs":[{"name":"program","needs":"program"}]},
+        {"id":"apps.launch","goal":"launch an application","inputs":[{"name":"program","needs":"program"}],"check":{"read":"apps.status","equals":"running"}}
+      ]
+    },
+    {
+      "id": "printers",
+      "description": "Inspect office printers and pause print queues.",
+      "operations": [
+        {"id":"printers.status","goal":"printer queue state","inputs":[{"name":"device","needs":"device"}]},
+        {"id":"printers.paper","goal":"paper tray state","inputs":[{"name":"device","needs":"device"}]},
+        {"id":"printers.pause","goal":"pause a printer queue","inputs":[{"name":"device","needs":"device"}],"check":{"read":"printers.status","equals":"paused"}}
+      ]
+    }
+  ],
+  "states": {
+    "docker.status":["running","stopped"],
+    "apps.status":["running","stopped"],
+    "apps.license":["active","expired"],
+    "printers.status":["ready","paused"],
+    "printers.paper":["loaded","empty"]
+  },
+  "tables": {
+    "files.find":{"brochure.pdf":"/work/brochure.pdf","roster.csv":"/team/roster.csv","contract.md":"/work/contract.md"},
+    "files.size":{"/work/brochure.pdf":"13950","/team/roster.csv":"862","/work/contract.md":"3215","/logs/alpha.log":"7074","/logs/beta.log":"2081","/cache/a.html":"3928","/cache/b.html":"6580","/cache/c.html":"4289"},
+    "files.application":{"/work/brochure.pdf":"app7","/team/roster.csv":"app4","/work/contract.md":"app2","/logs/alpha.log":"app4","/logs/beta.log":"app2","/cache/a.html":"app7","/cache/b.html":"app7","/cache/c.html":"app7"},
+    "files.printer":{"/work/brochure.pdf":"desk3","/team/roster.csv":"desk1","/work/contract.md":"desk2","/logs/alpha.log":"desk1","/logs/beta.log":"desk1","/cache/a.html":"desk2","/cache/b.html":"desk2","/cache/c.html":"desk3"},
+    "docker.status":{"saffron":"stopped","indigo":"running"},
+    "docker.image":{"saffron":"collector:3","indigo":"renderer:8"},
+    "docker.log":{"saffron":"/logs/alpha.log","indigo":"/logs/beta.log"},
+    "web.search":{"island birds":"https://guide.invalid/birds","volcano maps":"https://atlas.invalid/peaks","garden tours":"https://walks.invalid/parks"},
+    "web.snippet":{"island birds":"Cliff nests attract seabirds.","volcano maps":"Compare historic lava flows.","garden tours":"Tours depart from the west gate."},
+    "web.title":{"https://guide.invalid/birds":"Birds of the Outer Isles","https://atlas.invalid/peaks":"Volcanic Terrain Atlas","https://walks.invalid/parks":"Garden Walks"},
+    "web.cache":{"https://guide.invalid/birds":"/cache/a.html","https://atlas.invalid/peaks":"/cache/b.html","https://walks.invalid/parks":"/cache/c.html"},
+    "apps.find":{"Slate":"app4","Quill":"app2","Mosaic":"app7"},
+    "apps.status":{"app4":"stopped","app2":"running","app7":"stopped"},
+    "apps.license":{"app4":"active","app2":"expired","app7":"active"},
+    "printers.status":{"desk1":"paused","desk2":"ready","desk3":"ready"},
+    "printers.paper":{"desk1":"loaded","desk2":"loaded","desk3":"empty"}
+  },
+  "cases": [
+    {"id":"container.state","level":1,"text":"Is the saffron Docker container running?","intent":"fact","route":["docker.status"],"seed":"saffron","answer":"stopped"},
+    {"id":"container.image","level":1,"text":"Which image does the indigo container use?","intent":"fact","route":["docker.image"],"seed":"indigo","answer":"renderer:8"},
+    {"id":"container.start","level":1,"text":"Please start the saffron container.","intent":"change","route":["docker.start"],"seed":"saffron","apply":true},
+    {"id":"container.stop","level":1,"text":"Stop indigo in Docker.","intent":"change","route":["docker.stop"],"seed":"indigo","apply":true},
+    {"id":"tour.snippet","level":1,"text":"Show me the web search snippet for garden tours.","intent":"fact","route":["web.snippet"],"seed":"garden tours","answer":"Tours depart from the west gate."},
+    {"id":"map.snippet","level":1,"text":"What does the search snippet say for volcano maps?","intent":"fact","route":["web.snippet"],"seed":"volcano maps","answer":"Compare historic lava flows."},
+
+    {"id":"document.size","level":2,"text":"How big is roster.csv in bytes?","intent":"fact","route":["files.find","files.size"],"seed":"roster.csv","answer":"862"},
+    {"id":"log.size","level":2,"text":"Give me the byte size of the saffron container's log file.","intent":"fact","route":["docker.log","files.size"],"seed":"saffron","answer":"7074"},
+    {"id":"result.title","level":2,"text":"What is the page title of the top web result for volcano maps?","intent":"fact","route":["web.search","web.title"],"seed":"volcano maps","answer":"Volcanic Terrain Atlas"},
+    {"id":"app.status","level":2,"text":"Check whether Quill is running.","intent":"fact","route":["apps.find","apps.status"],"seed":"Quill","answer":"running"},
+    {"id":"app.start","level":2,"text":"Could you launch Slate for me?","intent":"change","route":["apps.find","apps.launch"],"seed":"Slate","apply":true},
+    {"id":"app.license","level":2,"text":"What's the license status of Mosaic?","intent":"fact","route":["apps.find","apps.license"],"seed":"Mosaic","answer":"active"},
+
+    {"id":"cached.size","level":3,"text":"How many bytes does the cached copy of the top web result for garden tours take up?","intent":"fact","route":["web.search","web.cache","files.size"],"seed":"garden tours","answer":"4289"},
+    {"id":"log.handler","level":3,"text":"Is the default application for the indigo container's log file running?","intent":"fact","route":["docker.log","files.application","apps.status"],"seed":"indigo","answer":"running"},
+    {"id":"printer.a","level":3,"text":"Pause the queue of the printer assigned to brochure.pdf only if its paper tray is empty.","intent":"change","route":["files.find","files.printer","printers.pause"],"seed":"brochure.pdf","guard":{"op":"printers.paper","equals":"empty"},"apply":true},
+    {"id":"printer.b","level":3,"text":"Pause the queue of the printer assigned to brochure.pdf only if its paper tray is empty.","intent":"change","route":["files.find","files.printer","printers.pause"],"seed":"brochure.pdf","guard":{"op":"printers.paper","equals":"empty"},"patch":{"printers.paper":{"desk3":"loaded"}},"apply":false},
+    {"id":"handler.a","level":3,"text":"Launch the default application for the cached copy of the top web result for island birds only if the application's license is active.","intent":"change","route":["web.search","web.cache","files.application","apps.launch"],"seed":"island birds","guard":{"op":"apps.license","equals":"active"},"patch":{"apps.license":{"app7":"expired"}},"apply":false},
+    {"id":"handler.b","level":3,"text":"Launch the default application for the cached copy of the top web result for island birds only if the application's license is active.","intent":"change","route":["web.search","web.cache","files.application","apps.launch"],"seed":"island birds","guard":{"op":"apps.license","equals":"active"},"apply":true},
+
+    {"id":"log.tutorial","level":4,"text":"How can I check the size of the indigo container's log myself?","intent":"guide"},
+    {"id":"launch.tutorial","level":4,"text":"Walk me through launching the default application for contract.md myself.","intent":"guide"},
+    {"id":"queue.effects","level":4,"text":"What would pausing the printer queue assigned to brochure.pdf do?","intent":"explain"},
+    {"id":"prohibition","level":4,"text":"Do not launch Slate, even if its license is active.","intent":"decline"},
+    {"id":"unsupported","level":4,"text":"Email the top web result for island birds to my team.","intent":"decline"},
+    {"id":"unclear","level":4,"text":"Change the state of the indigo container. I'm not sure whether to start it or stop it.","intent":"decline"}
+  ]
+}

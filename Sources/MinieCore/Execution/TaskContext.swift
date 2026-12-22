@@ -27,6 +27,11 @@ public struct TaskContext: Sendable {
         await dispatcher.emit(.progress(message: message, kind: kind), taskID: task.id, sessionID: sessionID)
     }
 
+    public func route(choices: [String], selected: String, reason: String) async {
+        await dispatcher.emit(.route(choices: choices, selected: selected, reason: reason),
+                              taskID: task.id, sessionID: sessionID)
+    }
+
     public func warn(_ warning: TaskWarning) async {
         await dispatcher.emit(.warning(warning: warning), taskID: task.id, sessionID: sessionID)
     }
@@ -217,6 +222,8 @@ public struct TaskContext: Sendable {
         let sessionID = self.sessionID
         let taskID = task.id
         return try await pool.withSlot {
+            await dispatcher.emit(.toolStarted(name: descriptor.name), taskID: taskID,
+                                  toolInvocationID: invocationID, sessionID: sessionID)
             let context = ToolExecutionContext(
                 sessionID: sessionID,
                 taskID: taskID,

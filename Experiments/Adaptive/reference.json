@@ -1,0 +1,38 @@
+{
+  "files": {
+    "posterstatus": ["where id = poster.pdf", "show backup"],
+    "labelsize": ["where id = labels.pdf", "show bytes"],
+    "keeporders": ["where id = orders.csv", "apply pin"],
+    "releaseplan": ["where id = plan.txt", "apply unpin"],
+    "uptodate": ["where backup = current", "count"],
+    "csvtotal": ["where kind = csv", "sum bytes"],
+    "largest": ["maximum bytes", "show id"],
+    "mostcopies": ["maximum copies", "show id"],
+    "sharedcount": ["where folder = shared", "where bytes > 5000", "where copies >= 2", "count"],
+    "sharedtotal": ["where folder = shared", "where backup = current", "top 2 by bytes", "sum bytes"],
+    "pdfcopies": ["where kind = pdf", "where backup = current", "maximum copies", "show id"],
+    "pdfspace": ["where kind = pdf", "where bytes > 8000", "where backup != stale", "sum bytes"],
+    "rosterready": ["where id = roster.csv", "where folder = office", "where copies >= 3", "apply unpin"],
+    "rosterwait": ["where id = roster.csv", "where folder = office", "where copies >= 3", "apply unpin"],
+    "protectlargest": ["where kind = pdf", "where backup = current", "where copies >= 2", "maximum bytes", "apply pin"],
+    "protecttie": ["where kind = pdf", "where backup = current", "where copies >= 2", "maximum bytes", "apply pin"]
+  },
+  "jobs": {
+    "runtime": ["where id = maple", "show minutes"],
+    "priority": ["where id = willow", "show priority"],
+    "pause": ["where id = pine", "apply pause"],
+    "resume": ["where id = spruce", "apply resume"],
+    "runningcount": ["where status = running", "count"],
+    "pooltotal": ["where pool = test", "sum minutes"],
+    "memoryleader": ["maximum memory", "show id"],
+    "retrycount": ["where retries >= 2", "count"],
+    "longestruns": ["where status = running", "where pool = prod", "top 2 by minutes", "sum minutes"],
+    "memorycount": ["where pool != test", "where memory >= 32", "where retries < 3", "count"],
+    "fewestretries": ["where status = paused", "where minutes > 60", "minimum retries", "show id"],
+    "memorypeaks": ["where status = running", "where retries <= 2", "where minutes >= 60", "sum memory"],
+    "thresholdfirst": ["where id = birch", "where pool = prod", "where priority = normal", "where retries >= 4", "apply pause"],
+    "thresholdsecond": ["where id = birch", "where pool = prod", "where priority = normal", "where retries >= 4", "apply pause"],
+    "selectionfirst": ["where status = paused", "where pool = prod", "where memory < 64", "minimum retries", "apply resume"],
+    "selectionsecond": ["where status = paused", "where pool = prod", "where memory < 64", "minimum retries", "apply resume"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "cabins": {
+    "station": ["where id = ivy", "show distance"],
+    "visibility": ["where id = heron", "show status"],
+    "reveal": ["where id = otter", "apply publish"],
+    "withdraw": ["where id = bluff", "apply hide"],
+    "visiblecount": ["where status = published", "count"],
+    "coastbeds": ["where region = coast", "sum beds"],
+    "budget": ["minimum rate", "show id"],
+    "capacity": ["maximum beds", "show id"],
+    "premiumbeds": ["where status = published", "where region = coast", "top 2 by rate", "sum beds"],
+    "railcount": ["where status = published", "where beds >= 4", "where distance <= 10", "count"],
+    "inlandbeds": ["where region != coast", "where rate < 150", "where distance > 2", "sum beds"],
+    "nearest": ["where status = published", "where beds >= 5", "minimum distance", "show id"],
+    "pricefirst": ["where id = mist", "where region = hills", "where rate <= 95", "apply publish"],
+    "pricesecond": ["where id = mist", "where region = hills", "where rate <= 95", "apply publish"],
+    "ratefirst": ["where status = published", "where region = coast", "where beds >= 4", "maximum rate", "apply hide"],
+    "ratesecond": ["where status = published", "where region = coast", "where beds >= 4", "maximum rate", "apply hide"]
+  }
+}

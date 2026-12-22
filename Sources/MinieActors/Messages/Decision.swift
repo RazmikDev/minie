@@ -39,6 +39,14 @@ struct Decision: Codable, Sendable, Hashable {
 
         /// Used when a verdict omits `action`: a worker can always find out.
         static var defaultValue: Kind { .worker }
+
+        var label: String {
+            switch self {
+            case .respond: "Reply"
+            case .tools: "Lookup"
+            case .worker: "Worker"
+            }
+        }
     }
 
     var kind: Kind
@@ -54,6 +62,20 @@ struct Decision: Codable, Sendable, Hashable {
     var work: WorkRequest?
     /// Why, in a few words (for progress and diagnostics), e.g. "change request", "model: answer directly".
     var reason: String
+
+    /// Describe only what the harness can establish about this decision.
+    var routeReason: String {
+        if fileLookup != nil { return "The request gives an exact search pattern." }
+        switch kind {
+        case .respond:
+            return reason == "model: answer directly" ? "The model chose to reply from context." : reason
+        case .tools:
+            return calls.count == 1 ? "One read-only call fits." : "\(calls.count) read-only calls fit."
+        case .worker:
+            if work?.mayChange == true { return "Only a worker can make changes." }
+            return reason == "no lookup fits" ? "No read-only lookup fit." : "The model delegated the task."
+        }
+    }
     /// How much of the window the chat took in the thinker's decision prompt.
     var contextUse: ContextUse?
 
