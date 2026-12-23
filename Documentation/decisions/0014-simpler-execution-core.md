@@ -10,7 +10,7 @@ paused while approvals were open, per-task budgets, a generation limit, dependen
 interactive and background priorities with anti-starvation, and a network policy with scopes and consent modes
 next to the `--offline` flag. Each ran on every turn and changed nothing: no deadline or per-task budget was set,
 the generation limit was `nil`, no task declared a dependency, every task was interactive, and the CLI only ever
-chose "offline" or "ask". The actors carried a dozen "can we afford another generation" checks that always passed.
+chose "offline" or "ask". The actors checked the generation budget in a dozen places. Every check passed.
 
 ## Decision
 - **Timeouts, not deadlines.** No session deadline and no pausing clock. Every generation, tool call and approval

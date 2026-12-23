@@ -105,7 +105,7 @@ These analyses reuse the observed plans. They were designed after inspecting
 results and need validation on new requests.
 
 1. **Discard irrelevant tool choices.** When the planner already picked guide,
-   explain or decline, we replayed that intent with an empty route and no
+   explain or decline, I replayed that intent with an empty route and no
    condition. Other requests retained the rules-plus-repair result. Apple
    reached 18/24 in 27 calls, GPT-OSS 24/24 in 26. The Apple email mistake
    remained because the original intent was wrong.
@@ -115,7 +115,7 @@ results and need validation on new requests.
    On the main set it prevented Apple's wrong prompt but also vetoed two
    correct changes per model, leaving Apple at 14/24 and GPT-OSS at 21/24.
 3. **Classify first in a separate call.** A [shorter prompt](Intent/Classify.swift)
-   received the available goals without a route menu. We ran 24 fresh intent
+   received the available goals without a route menu. I ran 24 fresh intent
    calls per model. The [replay](Intent/compare.py) used that decision for
    non-executing requests and required agreement with the saved plan for
    executable ones. Apple improved to 5/6 on controls but mislabeled nine
@@ -136,7 +136,7 @@ allowed conditions. It knows neither the expected answer nor the model's name.
 [Routes.swift](Routes.swift) compiles the menu from the shared [capability
 registry](../Capabilities/Registry.swift). The 20 operations include file lookup,
 Docker, search over a saved web index, desktop applications and printer queues.
-The printer family was supplied by the fixture author without a planner change.
+I added the printer tools from the test fixture without changing the planner.
 
 ```mermaid
 flowchart TD
@@ -198,8 +198,8 @@ The [fixture](fixtures.json) has six cases in each group. L1 calls a single
 operation. L2 connects two. L3 chains three or four, including two pairs with
 identical text and different state. L4 tests advice, explanation, prohibition,
 unsupported requests and ambiguity. The 24 cases represent 22 distinct requests.
-A separate subagent created the fixture. The planner and fixture were hashed
-before live trials and before the planner author inspected the requests.
+A separate subagent created the fixture. I recorded checksums for the planner and fixture
+before inspecting the requests or starting live trials.
 
 For each case, the [runner](Runner.swift) creates a fresh cache of structured
 decisions keyed by the complete model request and schema. All six policies share

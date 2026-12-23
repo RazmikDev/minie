@@ -2,13 +2,15 @@
 
 **How far can Apple’s built-in language model go as a Mac agent?**
 
-Minie is a Swift research project for macOS. It runs locally with Apple’s default language model
-through the Foundation Models framework. We varied how much of each task the model decides
-and used two local GPT-OSS models as baselines for the planning experiments.
+By [Razmik Seysyan](https://github.com/RazmikDev) · All research and development powered by **Astra 6.3**
+
+I built Minie in Swift to find out which decisions I could leave to Apple’s on-device model
+and which were better handled in code. Minie runs locally on macOS using the Foundation Models
+framework. I used two local GPT-OSS models as baselines for the planning experiments.
 
 [Research report](#research-report) · [Watch the CLI](#watch-the-real-cli) · [Build and install](#build-and-install) · [Reproduce the experiments](Experiments/README.md)
 
-**With the same Apple model, Minie went from 9/20 to 20/20 on our development requests while
+**With the same Apple model, Minie went from 9/20 to 20/20 on my development requests while
 cutting model calls from 144 to 19.** The model identified the intent. Swift kept the user’s
 exact filenames and checked what the tool actually did.
 
@@ -32,8 +34,8 @@ falls back to the [full planner](Documentation/on-device-evaluation.md#what-chan
 | Original agent | 5/8 | 3/6 | 1/6 | 144 | 208 |
 | Current CLI | **8/8** | **6/6** | **6/6** | **19** | **71** |
 
-The short classification approach passed all 20 checks on three consecutive runs. We used those
-requests during development. After freezing the changes, Minie passed [six fresh checks](Documentation/on-device-evaluation.md#generalization-and-remaining-failures).
+The short classification approach passed all 20 checks on three consecutive runs. I used those
+requests during development. After I froze the changes, Minie passed [six fresh checks](Documentation/on-device-evaluation.md#generalization-and-remaining-failures).
 One preview correctly left the files alone but wrongly described a folder as empty.
 
 ### Where the model needed help
@@ -42,7 +44,7 @@ Breaking a task into smaller decisions helped when Swift kept track of the goal.
 could still mistake a question for an instruction. In one test, Minie proposed copying a file
 when the user wanted to know how to do it in Finder.
 
-| Experiment | What we learned with Apple |
+| Experiment | What I learned with Apple’s model |
 |---|---|
 | [Compound file tasks](Experiments/FileTasks/Composition.md) | Asking for the next tool passed 10/21. A single plan passed 15/21. Focused questions with Swift tracking the goal passed **20/21**. |
 | [When to call the model](Experiments/FileTasks/DecisionStudy.md) | Rules alone passed 10/16 fresh cases. Seven targeted model calls raised that to 14/16. |
@@ -57,11 +59,11 @@ explains which changes reached the CLI.
 
 ### What would a stronger local model buy?
 
-We timed [24 simulated workflows twice](Experiments/Workflows/Timing.md) on one M4 Max.
+I timed [24 simulated workflows twice](Experiments/Workflows/Timing.md) on one M4 Max.
 Apple finished first on 41 of 48 pairs. **GPT-OSS 20B took a median 1.22 seconds longer per
 pair and passed 16 more trials.** Twelve of those gains came from recognizing when to give
-guidance or decline to act. We scored whether the model refrained from acting. We didn’t grade
-the explanation.
+guidance or decline to act. For those requests, I scored whether the model refrained from acting.
+I left the wording of its explanation ungraded.
 
 | Same workflow harness | Apple on device | GPT-OSS 20B |
 |---|---:|---:|
@@ -74,12 +76,12 @@ the explanation.
 | Median wall time | **1.58 s** | 2.87 s |
 
 [GPT-OSS 120B](Experiments/Workflows/Scale/README.md) passed 24/24 at a 2.82 s median in a
-separate single pass. Its failed 27-second warmup was excluded. We couldn’t reliably rank
-the two GPT-OSS sizes by speed on this set.
+separate single pass. I excluded its failed 27-second warmup. These runs don’t establish
+which GPT-OSS model was faster.
 
 ### How far could each model plan?
 
-We ran [48 harder requests](Experiments/Workflows/Depth/Cases.md) twice, reversing the task and
+I ran [48 harder requests](Experiments/Workflows/Depth/Cases.md) twice, reversing the task and
 model order. Each model saw the same prompts, simulated tools, retry rules and response budget
 within each test. Times are medians across successes and failures, excluding warmups.
 
@@ -106,13 +108,13 @@ and matched 0/6 plans. Increasing model size alone gave no clear advantage here.
 
 ### Conclusion
 
-Apple’s model was most useful when we gave it a small choice and let Swift enforce the user’s
+Apple’s model was most useful when I gave it a small choice and let Swift enforce the user’s
 constraints. The hardest decisions were knowing when to leave things alone and preserving every
 condition in an ordered plan. **A stronger local model made a substantial difference even within
 a five-second wait.** The extra time grew on longer tasks.
 
-We tested Apple’s **AFM 3 Core Advanced** on macOS 27.3 with an M4 Max and 128 GiB of unified memory.
-Ollama reported 12 GB loaded for 20B and 64 GB for 120B. We did not measure Apple’s model memory,
+I tested Apple’s **AFM 3 Core Advanced** on macOS 27.3 with an M4 Max and 128 GiB of unified memory.
+Ollama reported 12 GB loaded for 20B and 64 GB for 120B. I did not measure Apple’s model memory,
 peak usage or energy. Whether a future built-in model could deliver similar accuracy within the same
 hardware and battery budget remains open.
 
@@ -120,7 +122,7 @@ hardware and battery budget remains open.
 
 **Verification** covered 296 passing Swift tests and 73 scripted benchmark checks. Replaying
 145 saved single-call decisions reproduced their outcomes. Removing one step at a time still
-gave the right outcome in 33 of 108 attempts, which is why we checked the plans separately.
+gave the right outcome in 33 of 108 attempts, which is why I checked the plans separately.
 
 ### Watch the real CLI
 

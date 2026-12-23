@@ -51,7 +51,7 @@ The harness owns the changing set of candidates and the terminal conditions.
 ## Measurements
 
 The 21 checks include [12 development cases and 3 adversarial variations](CompositionTrials.swift)
-and [6 independently written cases](CompositionHoldout.swift). We inspected the separate six
+and [6 independently written cases](CompositionHoldout.swift). I inspected the separate six
 after designing the first seven rows. Later rows replay those inputs. Each strategy ran once per
 case. Tool calls include discovery and metadata. Generations include all model calls.
 

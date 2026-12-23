@@ -67,11 +67,11 @@ experiments cannot isolate the cause or predict speed on a different Mac.
 On this M4 Max with 128 GiB of unified memory and macOS 27.3, the clients were
 Apple's AFM 3 Core Advanced and local Ollama `gpt-oss:20b` (ID `f38aa0c53da5`).
 Ollama reported a loaded size of 12 GB, 100% GPU and an 8,192-token context.
-We did not measure Apple's memory, peak system memory, energy or battery use.
+I did not measure Apple's memory, peak system memory, energy or battery use.
 
 Both runs used the same rules-plus-repair policy and 24 cases. Each model
 processed one separate warmup request per run. It appears in the CSV and is
-excluded from the summary. We shuffled the case order with a fixed seed and
+excluded from the summary. I shuffled the case order with a fixed seed and
 ran the two clients serially for each case. The first client alternated by
 case, with the opposite order in the [second run](timings-reverse.csv) from
 the [first](timings.csv). Each request started with an empty harness cache.

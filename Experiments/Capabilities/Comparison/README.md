@@ -104,7 +104,7 @@ check was essential. Letting the model invent a missing argument would weaken th
 
 ## What protected the user?
 
-We tested ten requested changes across all three strategies per model. The first run
+I tested ten requested changes across all three strategies per model. The first run
 denied approval. The second returned a successful tool acknowledgement without actually
 changing state. Apple reached the intended proposal on 24 of 30 trials in each condition.
 GPT-OSS reached it on 30 of 30. The remaining Apple runs failed during selection or
@@ -152,15 +152,15 @@ short JSON object such as `{"choice":"read"}`. It sets `maximumResponseTokens` t
 That number limits the generation for one decision. It does not set the input size,
 the number of actions, or the maximum length of an entire conversation.
 
-We first ran the original 48-token configuration on `file-size`, `start` and `advice` under
+I first ran the original 48-token configuration on `file-size`, `start` and `advice` under
 all three strategies. Apple passed 9/9. GPT-OSS hit the output limit before completing
 JSON on all nine. The [Ollama adapter](../../../Sources/MinieModels/OllamaModelClient.swift)
 passes the limit as `num_predict`. GPT-OSS uses reasoning tokens in addition to the final
-answer. A short JSON answer alone is a poor guide to the budget it needs. We measured the
+answer. A short JSON answer alone is a poor guide to the budget it needs. I measured the
 length errors and did not collect private reasoning or infer its exact token count.
 
 The full comparison gives **both clients** a ceiling of 1,024 tokens per decision. The models
-may finish earlier. We kept temperature at zero and the same session budgets. The application
+may finish earlier. I kept temperature at zero and the same session budgets. The application
 prompts, tool registrations, operation order, dependency resolution, dispatcher and grading
 are identical. Model transports differ. Apple uses Foundation Models guided generation.
 Ollama receives the JSON schema in the system message and as its format constraint. The

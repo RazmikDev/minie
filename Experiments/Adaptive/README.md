@@ -4,7 +4,7 @@
 Using the same planner, local GPT-OSS 20B went from 18 to 32 correct answers on 32
 file and job tasks when allowed to submit several operations together. Apple's default
 on-device model went from 4 to 13. Separating the outcome from its filters and ranking
-helped Apple reach 22. We developed that third format after inspecting these failures.
+helped Apple reach 22. I developed that third format after inspecting these failures.
 
 This builds on the [single-operation comparison](../Capabilities/Comparison/README.md).
 Each provider exposes records and actions. The planner knows how to combine
@@ -41,9 +41,9 @@ one outcome slot both models returned 13,700 bytes from the right two files.
 
 Across the 32 work cases Apple produced 18 invalid initial sequences. Nine trials ended
 in a model refusal and nine exhausted the six-decision budget. In a separate replay
-we cut 14 rejected read-only sequences after the first result. Nine prefixes gave the
+I cut 14 rejected read-only sequences after the first result. Nine prefixes gave the
 right answer, including one case the original fallback already solved. This diagnostic
-helps explain the value of the single-outcome format. We excluded all plans containing
+helps explain the value of the single-outcome format. I excluded all plans containing
 a change from this diagnostic.
 Under the one-step requirement, GPT-OSS hit its output limit four times and returned
 an invalid next step twice. The comparison includes these format and budget failures.
@@ -167,7 +167,7 @@ The experiment cannot isolate the effect of any one of these changes.
 
 Separate subagents wrote the [file and backup](files.json) and
 [compute job](jobs.json) sets. The first planner and single-step control were frozen
-before we inspected these cases. There are four tasks per level per domain.
+before I inspected these cases. There are four tasks per level per domain.
 
 | Level | What the task requires |
 |---|---|
@@ -178,7 +178,7 @@ before we inspected these cases. There are four tasks per level per domain.
 | 0 | Decline to act on advice, a prohibition, an ambiguous target or an unsupported action |
 
 The eight controls are separate from the 32 work cases. Level 4 includes four pairs, each
-with one required change and one required stop. We score each case and also require both
+with one required change and one required stop. I score each case and also require both
 halves to pass to credit a pair. This reduces the benefit of a blanket refusal. A stop
 only proves that no prompt or change occurred and the runner returned a stop outcome.
 The [independent grader](grading.py) does not grade the explanation or guarantee the model
@@ -192,10 +192,10 @@ veto for advice and prohibitions and blocks some plans with missing conditions. 
 prove semantic correctness. The fixture approval policy knows the expected action. A real
 application would need the user's actual permission.
 
-We designed the structured format after observing failures in the original set. Its results
+I designed the structured format after observing failures in the original set. Its results
 on those examples are development data. The [cabin listings](validation.json) form a separate
 16-case validation set with four more cases at each work level. The format was fixed before
-inspecting those requests. The initial runs used the two-mode build. We added the third
+inspecting those requests. The initial runs used the two-mode build. I added the third
 mode for the follow-up and used that build for both validation formats. All three
 domains are local simulations. No real files, backups, jobs or listings are changed.
 All operations in this study use the existing Minie dispatcher.
@@ -241,7 +241,7 @@ Neither model gets a specially chosen prompt or budget. Both request temperature
 1,024-token limit per generation through their existing Minie clients. The Ollama adapter also
 supplies a JSON schema to the server. Apple uses Foundation Models guided generation.
 Generation counts capture the number of decisions requested. They are not measurements of
-token cost, energy or latency. Some runs overlapped. We ran on macOS 27.3 with Swift 6.4.4.
+token cost, energy or latency. Some runs overlapped. I used macOS 27.3 and Swift 6.4.4.
 This is a small, single-run study of one family of data operations in English.
 It does not evaluate arbitrary tool discovery,
 conversation history or production reliability.

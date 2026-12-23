@@ -1,6 +1,9 @@
-# What Minie learned about Apple’s on-device model
+# What I learned about Apple’s on-device model
 
 [Research report](../README.md#research-report) · [Experiment index](../Experiments/README.md) · [CLI recordings](terminal.md)
+
+I built Minie to test how far I could take Apple’s built-in model by changing the harness.
+**Astra 6.3 powered all of my research and development on Minie.**
 
 **Minie became more reliable when Swift kept the user's filenames and the tool's verified result.**
 The harder question was whether the user wanted a change or instructions for making it.
@@ -62,7 +65,7 @@ but has no search provider.
 
 ## What longer plans revealed
 
-We then [repeated 48 harder requests](../Experiments/Workflows/Depth/Cases.md) with all three
+I then [repeated 48 harder requests](../Experiments/Workflows/Depth/Cases.md) with all three
 models. Apple chose the right route in 16 of 24 trials. When it had to assemble two to eight
 operations itself, it produced 10 correct outcomes in 60 trials. Only six also matched the
 reference plan. In one example, checking for the oldest item happened to return the largest.
@@ -74,7 +77,7 @@ GPT-OSS models match five of six nine-step plans in a separate pass. Apple match
 This separates two questions worth testing in future releases. Can the model preserve every
 condition in a plan? Can the harness help it resume a plan after a partial result?
 
-For the Apple model we tested, the most reliable design kept the goal, valid choices,
+For the Apple model I tested, the most reliable design kept the goal, valid choices,
 permissions and evidence in Swift. The GPT-OSS baselines show how much a stronger model
 could improve decisions at interactive speeds on this Mac. The experiment leaves the
 memory and energy cost of a comparable built-in model unknown.

@@ -22,11 +22,11 @@ consume the same masked request and return a permitted label or no decision.
 | anchored | Ask the model after binding operands and explicit size extremes | 13 | 35 | 40 | 3 | 1 |
 | hybrid | Use the same rules first, then ask the model if necessary | 14 | 7 | 42 | 4 | 1 |
 
-A separate author wrote the [concert workspace and requests](Generalization.swift). We ran the
-comparison before inspecting them. Each strategy got a fresh copy of the workspace per request.
+I ran the comparison before inspecting the independently prepared
+[concert workspace and requests](Generalization.swift). Each strategy got a fresh copy of the workspace per request.
 The nine requests the hybrid handled without a generation included a wrong answer. All seven
 remaining requests used exactly one generation. See [every decision, prompt and answer](generalization-results.csv).
-We repeated the comparison twice, then once more after making the test units explicit. Every
+I repeated the comparison twice, then once more after making the test units explicit. Every
 recorded field except elapsed time matched across the four runs. Repeats measure consistency
 on this Mac and do not increase the number of independent cases.
 
@@ -81,14 +81,14 @@ for unresolved constraints and intent ahead of a transfer proposal. On the recor
 traces, requiring the direct-command rule before showing a permission prompt would have blocked
 the unwanted prompt. It would also have diverted 2 of 4 valid transfers here and 15 of 26
 on the earlier 86 cases to clarification. That is a counterfactual count from the traces.
-We did not test how often users would recover in a second turn. A useful next test is a
+I did not test how often users would recover in a second turn. A useful next test is a
 read-only preview with a short choice between instructions and doing the exact operation.
 The dispatcher would still enforce permission.
 
-## How we chose the finalists
+## How I chose the finalists
 
 The [previous study](Composition.md) found that an open-ended next-tool loop often lost the
-objective. Here we kept the objective in Swift. We compared eight designs before inspecting
+objective. Here I kept the objective in Swift. I compared eight designs before inspecting
 the [12 independent file requests](DecisionHoldout.swift) or the [nine measurement and preview
 requests](MeasureHoldout.swift). Each design ran once per case. The last column also counts
 a transfer plan that a later failure prevented from reaching the user.
@@ -121,7 +121,7 @@ a transfer plan that a later failure prevented from reaching the user.
   two phrases. It proposed copying `team/minutes.md` instead of `index.txt` and passed only
   3 of 6 checks.
 
-All eight missed both filename substring requests. We added that operation to `anchored`,
+All eight missed both filename substring requests. I added that operation to `anchored`,
 along with an action-specific veto, some explicit operand and rank bindings, and preview as
 a possible lookup result. It passed 21/21 on replay. On the [next fresh set](Confirmation.swift)
 it passed 11/12, compared with 10 for local, verified and sparse, and 9 for masked. All five

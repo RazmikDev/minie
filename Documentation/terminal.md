@@ -100,6 +100,6 @@ unrelated file.
 All three models passed these four checks in a single run each on an M4 Max with 128 GB of memory.
 The first request (CSV) took about 5 seconds on Apple, 10 seconds on 20B and 40 seconds on 120B.
 The remaining 120B requests took about 8, 5 and 5 seconds. These are elapsed times rounded by
-`minie-eval`, including any model loading. We didn’t isolate loading time. The GIFs are separate runs.
+`minie-eval`, including any model loading. I didn’t isolate loading time. The GIFs are separate runs.
 
 [Back to Minie](../README.md) · [Explore the architecture](harness-walkthrough.html) · [On-device experiments](on-device-evaluation.md)

@@ -8,10 +8,10 @@ matched the full plan in only 6 of 60 trials through eight steps. The tasks also
 in subject and difficulty, so these scores describe where it struggled without isolating
 the effect of the menu alone.
 
-We gave three local models **48 requests each, twice**. The first 12 asked the model to
+I gave three local models **48 requests each, twice**. The first 12 asked the model to
 choose between plausible tool routes. Another 30 asked it to assemble an ordered sequence
-from individual operations. We then added six variants that require a second planning turn.
-These measure different skills, so we score them separately.
+from individual operations. I then added six variants that require a second planning turn.
+These measure different skills, so I score them separately.
 
 ![Replay of all three models by difficulty, including the separate nine-slot test](../../../Documentation/media/benchmark.gif)
 
@@ -120,7 +120,7 @@ by a successful rerun cannot establish a six-step limit.
 
 ### What happens beyond the first batch?
 
-We added [six nine-step variants](continuations.json) after seeing the first 20B pass.
+I added [six nine-step variants](continuations.json) after seeing the first 20B pass.
 Each adds one eligibility condition to an eight-step request. Five answers change. The
 sixth remains a required stop. The same planner can propose at most eight operations at
 once, so the complete nine-step solution requires a continuation. The executor can read
@@ -143,8 +143,8 @@ submit eight remaining operations when only a single next step was allowed.
 
 ### One extra slot
 
-After observing the failures, we reran just the six nine-step requests once on each
-model. We changed two occurrences of the same limit in a temporary copy of the Swift
+After observing the failures, I reran just the six nine-step requests once on each
+model. I changed two occurrences of the same limit in a temporary copy of the Swift
 planner. The response schema and validator now both allow nine operations in the first
 batch. The request texts, tool data, scoring, prompts, token limit and one-step recovery
 rule stayed fixed. The [control traces](capacity-1.jsonl) are separate from all two-pass totals.
@@ -161,8 +161,8 @@ downloads instead of 970. Apple's one correct outcome came from checking age ≤
 instead of age < 90. The difference did not affect the 60-day-old target.
 
 **The batch limit is a plausible contributor to the accuracy drop.** Both GPT-OSS models
-improved on exactly the same six requests. One follow-up pass cannot tell us whether the
-improvement would hold with different catalogs or on much longer plans. The next test
+improved on exactly the same six requests. A single follow-up pass cannot establish whether
+the improvement would hold with different catalogs or on much longer plans. The next test
 should let the planner continue with another validated batch and compare it with the
 current single-step recovery on unseen requests. The production CLI is unchanged.
 
@@ -176,23 +176,23 @@ original data. A scripted approver allows only the expected change once, so an i
 proposal can fail a task without changing the fixture. The benchmark never controls a live
 subscription or build system.
 
-**Reference match** is a second, stricter check on successful sequences. We compare the
+**Reference match** is a second, stricter check on successful sequences. I compare the
 executed plan with the reference, ignoring observational reads and allowing adjacent filters
 to commute. Rankings must stay in order. A different but equivalent plan can miss this
-check. We added this diagnostic after inspecting the fixtures, without changing the
+check. I added this diagnostic after inspecting the fixtures, without changing the
 prompts or original outcome checks.
 
-Why keep both? We dropped one nonterminal step at a time and replayed the weakened plans.
+Why keep both? I dropped one nonterminal step at a time and replayed the weakened plans.
 **33 of 108 omissions** still produced the right outcome, spanning **15 of 30 requests**.
 For example, dropping a backup check can be invisible when the winning artifact already has
 a backup. A deep task can therefore pass for the wrong reason.
 
-## How we ran it
+## How I ran it
 
 - One Apple M4 Max with 128 GiB of unified memory, macOS 27.3. Apple reported AFM 3 Core
   Advanced. Ollama served `gpt-oss:20b` (`f38aa0c53da5`) and `gpt-oss:120b` (`714d86958b6e`).
   Its loaded-size snapshots were 12 GB and 64 GB respectively, with 8,192-token contexts
-  and 100% GPU. We did not measure peak memory, Apple model memory, power or battery use.
+  and 100% GPU. I did not measure peak memory, Apple model memory, power or battery use.
 - Each track used one compiled runner for all models. The [build script](build.sh) adds
   a model tag in temporary copies of the frozen runners. There are no model-specific prompts,
   tasks, retries, grading or execution rules. The clients use their native structured-output
@@ -203,7 +203,7 @@ a backup. A deep task can therefore pass for the wrong reason.
   subsequent decisions can supply one operation at a time within six total model turns.
   A rejected first batch therefore leaves too few turns to rebuild an eight-step plan from
   scratch. The results measure the model together with that recovery policy.
-- We shuffled cases once with seed 4242, then reversed both the case order and the model
+- I shuffled cases once with seed 4242, then reversed both the case order and the model
   order on the second pass. Models ran in serial blocks, Apple → 20B → 120B and then the
   reverse. Model runtimes can retain caches. These are repeated observations of the same
   prompts, not independent samples of new requests.

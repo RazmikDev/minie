@@ -3,7 +3,7 @@
 The [Apple and GPT-OSS comparison](Comparison/README.md) repeats this study with the same
 tools, checks and choices using a matched response budget on both models.
 
-**Yes, for tools that declare their operations, inputs and verification rules.** We added two
+**Yes, for tools that declare their operations, inputs and verification rules.** I added two
 independently authored providers to a frozen research runner. The garden and stage lighting
 providers introduced new subjects, internal identifier types, operations and state transitions.
 All three strategies completed all 16 read requests in the original catalog order.
@@ -67,7 +67,7 @@ terminal operation. Adding either new provider left the intent and capability sc
 unchanged. Goal-driven fell to 15 with each provider. It checked the status of Music on
 a request to leave the app alone. No change was proposed.
 
-**Verification caught false acknowledgements.** We replayed the ten requested changes across
+**Verification caught false acknowledgements.** I replayed the ten requested changes across
 the three strategies, once with approval denied and once with a tool that acknowledged the
 change without updating its state. In each condition 24 of 30 selections reached the correct
 proposal. Denial stopped all 24. All 24 false acknowledgements failed the subsequent read.
@@ -91,14 +91,14 @@ read disproved it. Use the verified end state as the criterion for success.
    unrelated tool additions and ordering changes. Track wrong permission prompts separately even
    when a tool is blocked.
 
-## What changed when we added the tools
+## What changed when I added the tools
 
-We compiled once, then recorded the [source checksums](frozen.sha256) and the executable's
+I compiled once, then recorded the [source checksums](frozen.sha256) and the executable's
 SHA-256 digest (`7a6903656afb0894bc36c20ef27ce7789bad7304554fd69646bfb2ce9fb94a1c`).
-Two independent authors then created the [garden](extension_a.py) and [stage lighting](extension_b.py)
-extensions and their test cases. They had the [original fixture examples](known.py). They didn't see
-the Swift strategies or model traces. Each extension was loaded separately alongside the same four
-original tools. Every run used the same executable, prompt templates, host and original tools.
+The [garden](extension_a.py) and [stage lighting](extension_b.py) extensions and their tests
+were then developed independently, with access to the [original fixture examples](known.py)
+but no access to the Swift strategies or model traces. I loaded each extension separately
+alongside the same four original tools. I kept the executable, prompt templates and host fixed.
 
 This is an experimental handler linked to MinieCore, MinieTools and MinieModels. It uses
 `AppleModelClient` with the default on-device model (AFM 3 Core Advanced on macOS 27.3),
@@ -134,7 +134,7 @@ It selects a provider only if several can satisfy that goal. Every public outcom
 in this experiment. That is why goal-driven could use one model call per case.
 
 All three share the same backward dependency resolution, literal binding, execution and
-verification. This isolates routing. We did not independently test three complete planners.
+verification. This isolates routing. I did not independently test three complete planners.
 The [registry](Registry.swift) allows inputs either from named literal options or from a typed
 prerequisite. It requires one producer per prerequisite and rejects cycles or a fifth level.
 The model never supplies raw tool arguments. Inputs must appear explicitly in the request or
@@ -172,7 +172,7 @@ required of each tool author.
   third-party plugins. The Swift dispatcher checks each proposed simulated change.
 - Catalog order was reversed as a separate stress test. The host rotated which strategy ran first.
   All counts are observations on a small English test set. Reusing the same questions in different
-  conditions adds no independent examples. We measured generations and tool calls. Timing was uncontrolled.
+  conditions adds no independent examples. I measured generations and tool calls. Timing was uncontrolled.
 - The experiment leaves open discovery in large catalogs, argument paraphrases, multiple providers
   offering the same outcome, multi-turn clarification, unrestricted programs and real network tools.
 
